@@ -1,148 +1,186 @@
-// Beispiel-Song für Schritt 1.
-// Noch kein Klang: nur Daten, damit die Zeitleiste etwas zum Anzeigen hat.
+// Der Song: Bausteine, Ebenen, Abschnitte und Clips. Wird im Browser gespeichert.
 //
-// Zeit wird in Schlägen gemessen. 4 Schläge sind 1 Takt.
-// Ein Baustein ist eine wiederverwendbare Einheit mit Name, Farbe, Symbol,
-// Länge und einer Lautstärke-Kurve (Werte von 0 bis 1, gleichmäßig über die Länge verteilt).
-// Ein Clip ist eine Referenz auf einen Baustein an einer Stelle in einer Spur.
+// Zeit wird in Schlägen gemessen. 4 Schläge sind 1 Takt, ein Schlag hat 4 Schritte im Raster.
+// Ein Baustein ist ein Drum-Raster mit Name, Farbe und Symbol.
+// Ein Clip ist eine Referenz auf einen Baustein an einer Stelle in einer Ebene.
+// Ändert man den Baustein, ändern sich alle Clips mit, weil sie nur auf ihn zeigen.
+
+import { INSTRUMENTS } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
+export const STEPS_PER_BEAT = 4;
+export const STEPS_PER_BAR = BEATS_PER_BAR * STEPS_PER_BEAT;
 
-// Hilfsfunktionen, um Lautstärke-Kurven zu erzeugen.
-const RES = 64; // Punkte pro Takt
+const STORE_KEY = 'webaudiotool.song.v2';
+const OLD_NAMES_KEY = 'webaudiotool.ebenen';
 
-function hits(bars, perBar, decay, peak = 1) {
-  // Kurze Schläge, z. B. Kick oder Hi-Hat: schnell laut, dann abklingend.
-  const n = bars * RES;
-  const step = RES / perBar;
-  return Array.from({ length: n }, (_, i) => peak * Math.exp(-(i % step) / decay));
-}
+export const COLORS = ['#ff4d6d', '#f78c6b', '#ffd166', '#ffe8a3', '#06d6a0', '#4cc9f0', '#4895ef', '#9b8cff', '#c77dff', '#f15bb5', '#e6e9f0'];
+export const SYMBOLS = ['🥁', '👊', '💥', '✨', '🔥', '⚡', '🌀', '💣', '🔨', '🚀', '🌋', '☁️', '🎤', '⭐', '🖤', '🎯'];
 
-function offbeat(bars, peak = 0.6) {
-  // Schläge genau zwischen den Kicks.
-  const n = bars * RES;
-  const step = RES / 4;
-  return Array.from({ length: n }, (_, i) => {
-    const p = (i + step / 2) % step;
-    return peak * Math.exp(-p / 1.5);
-  });
-}
+// ---------- Beispiel-Song ----------
 
-function swell(bars, shape = 'hill') {
-  // Flächen: leise, dann laut, dann wieder leise (oder nur ansteigend).
-  const n = bars * RES;
-  return Array.from({ length: n }, (_, i) => {
-    const t = i / (n - 1);
-    if (shape === 'rise') return 0.08 + 0.92 * t * t;
-    if (shape === 'fall') return Math.pow(1 - t, 1.6);
-    return Math.sin(Math.PI * t) ** 1.3;
-  });
-}
-
-function pulse(bars, perBar, sustain) {
-  // Töne, die eine Weile gehalten werden, z. B. Bass oder Lead.
-  const n = bars * RES;
-  const step = RES / perBar;
-  return Array.from({ length: n }, (_, i) => {
-    const p = (i % step) / step;
-    return p < sustain ? 0.95 - 0.35 * (p / sustain) : 0.05;
-  });
-}
-
-function roll(bars) {
-  // Trommelwirbel, der immer dichter und lauter wird.
-  const n = bars * RES;
-  return Array.from({ length: n }, (_, i) => {
-    const t = i / n;
-    const perBar = 4 + Math.floor(t * 4) * 4; // 4, 8, 12, 16 pro Takt
-    const step = RES / perBar;
-    return (0.25 + 0.75 * t) * Math.exp(-(i % step) / 1.2);
-  });
-}
-
-function voice(bars) {
-  const n = bars * RES;
-  return Array.from({ length: n }, (_, i) => {
-    const t = i / n;
-    if (t > 0.55) return 0.02;
-    return 0.85 * Math.sin(Math.PI * (t / 0.55)) * (0.75 + 0.25 * Math.sin(t * 60));
-  });
-}
-
-export const bausteine = {
-  bumm:   { name: 'Bumm',        symbol: '🥁', color: '#ff4d6d', bars: 1, curve: hits(1, 4, 6) },
-  hihat:  { name: 'Hi-Hat',      symbol: '✨', color: '#ffd166', bars: 1, curve: offbeat(1) },
-  rolle:  { name: 'Wirbel',      symbol: '🌀', color: '#f78c6b', bars: 4, curve: roll(4) },
-  crash:  { name: 'Crash',       symbol: '💥', color: '#ffe8a3', bars: 2, curve: swell(2, 'fall') },
-  grollen:{ name: 'Bass-Grollen',symbol: '🌋', color: '#06d6a0', bars: 2, curve: pulse(2, 8, 0.7) },
-  hoover: { name: 'Hoover',      symbol: '🚀', color: '#4cc9f0', bars: 4, curve: pulse(4, 2, 0.85) },
-  pad:    { name: 'Nebel',       symbol: '☁️', color: '#9b8cff', bars: 8, curve: swell(8) },
-  anlauf: { name: 'Anlauf',      symbol: '📈', color: '#c77dff', bars: 8, curve: swell(8, 'rise') },
-  hey:    { name: 'Hey!',        symbol: '🎤', color: '#f15bb5', bars: 1, curve: voice(1) },
-};
-
-// Ebenen sind neutrale Zeilen von oben nach unten. Ein Baustein kann beliebige Klänge
-// enthalten, deshalb sind Ebenen nicht an ein Instrument gebunden. Namen sind frei änderbar.
-export const tracks = [1, 2, 3, 4, 5].map((n) => ({ id: 'e' + n, name: 'Ebene ' + n }));
-
-// Abschnitte des Songs, in Takten. Nur zur Orientierung oben in der Zeitleiste.
-export const sections = [
-  { name: 'Intro',   from: 0,  to: 16 },
-  { name: 'Aufbau',  from: 16, to: 32 },
-  { name: 'Drop',    from: 32, to: 64 },
-  { name: 'Pause',   from: 64, to: 80 },
-  { name: 'Drop 2',  from: 80, to: 112 },
-  { name: 'Outro',   from: 112, to: 128 },
-];
-
-export const songBars = 128;
-
-// Clips erzeugen: "wiederhole Baustein X in Spur Y von Takt a bis Takt b".
-const clips = [];
-function repeat(track, baustein, fromBar, toBar) {
-  const len = bausteine[baustein].bars;
-  for (let bar = fromBar; bar + len <= toBar; bar += len) {
-    clips.push({ track, baustein, start: bar * BEATS_PER_BAR });
+// Raster in Textform: x = Schlag an, . = aus. Leerzeichen dienen nur der Lesbarkeit.
+function rows(spec, bars = 1) {
+  const steps = bars * STEPS_PER_BAR;
+  const pattern = {};
+  for (const inst of INSTRUMENTS) {
+    const s = (spec[inst.id] || '').replace(/\s/g, '');
+    pattern[inst.id] = Array.from({ length: steps }, (_, i) => (s[i % Math.max(1, s.length)] === 'x' ? 1 : 0));
+    if (!s) pattern[inst.id].fill(0);
   }
-}
-function once(track, baustein, bar) {
-  clips.push({ track, baustein, start: bar * BEATS_PER_BAR });
+  return { steps, pattern };
 }
 
-// Intro
-repeat('e1', 'bumm', 0, 28);
-repeat('e2', 'hihat', 8, 28);
-repeat('e4', 'pad', 0, 16);
-// Aufbau
-repeat('e3', 'grollen', 16, 30);
-once('e4', 'anlauf', 24);
-once('e2', 'rolle', 28);
-once('e5', 'hey', 31);
-// Drop
-once('e2', 'crash', 32);
-repeat('e1', 'bumm', 32, 64);
-repeat('e2', 'hihat', 34, 64);
-repeat('e3', 'grollen', 32, 64);
-repeat('e4', 'hoover', 32, 64);
-once('e5', 'hey', 47);
-once('e5', 'hey', 63);
-// Pause
-repeat('e4', 'pad', 64, 72);
-repeat('e2', 'hihat', 72, 76);
-once('e4', 'anlauf', 72);
-once('e2', 'rolle', 76);
-once('e5', 'hey', 79);
-// Drop 2
-once('e2', 'crash', 80);
-repeat('e1', 'bumm', 80, 112);
-repeat('e2', 'hihat', 82, 112);
-repeat('e3', 'grollen', 80, 112);
-repeat('e4', 'hoover', 80, 112);
-once('e5', 'hey', 95);
-once('e5', 'hey', 111);
-// Outro
-repeat('e1', 'bumm', 112, 124);
-repeat('e2', 'hihat', 112, 120);
-repeat('e4', 'pad', 112, 128);
+function demoSong() {
+  const bausteine = {
+    bumm:   { name: 'Bumm',    symbol: '🥁', color: '#ff4d6d', ...rows({ kick: 'x... x... x... x...' }) },
+    hihat:  { name: 'Hi-Hat',  symbol: '✨', color: '#ffd166', ...rows({ hat: '..x. ..x. ..x. ..xx', openhat: '' }) },
+    groove: { name: 'Groove',  symbol: '👊', color: '#f78c6b', ...rows({
+      kick:    'x... x... x... x...',
+      clap:    '.... x... .... x...',
+      hat:     '..x. ..x. ..x. ..x.',
+      openhat: '.... .... .... ...x',
+    }) },
+    gabber: { name: 'Gabber',  symbol: '🔨', color: '#06d6a0', ...rows({
+      gabber:  'x... x... x... x.x.',
+      hat:     '..x. ..x. ..x. ..x.',
+    }) },
+    wirbel: { name: 'Wirbel',  symbol: '🌀', color: '#c77dff', ...rows({
+      snare: 'x.x. x.x. x.x. x.x. xxxx xxxx xxxx xxxx',
+      kick:  'x... .... x... .... x... .... x... ....',
+    }, 2) },
+    crash:  { name: 'Anlauf',  symbol: '🚀', color: '#4cc9f0', ...rows({
+      kick:    'x... .... .... ....',
+      openhat: 'x... .... x... ....',
+      clap:    '.... .... .... x.xx',
+    }) },
+  };
 
-export { clips };
+  const tracks = [1, 2, 3, 4, 5].map((n) => ({ id: 'e' + n, name: 'Ebene ' + n }));
+  const sections = [
+    { name: 'Intro',  from: 0,   to: 16 },
+    { name: 'Aufbau', from: 16,  to: 32 },
+    { name: 'Drop',   from: 32,  to: 64 },
+    { name: 'Pause',  from: 64,  to: 80 },
+    { name: 'Drop 2', from: 80,  to: 112 },
+    { name: 'Outro',  from: 112, to: 128 },
+  ];
+
+  const clips = [];
+  const bars = (id) => bausteine[id].steps / STEPS_PER_BAR;
+  const repeat = (track, id, from, to) => {
+    for (let bar = from; bar + bars(id) <= to; bar += bars(id)) clips.push({ track, baustein: id, start: bar * BEATS_PER_BAR });
+  };
+  const once = (track, id, bar) => clips.push({ track, baustein: id, start: bar * BEATS_PER_BAR });
+
+  repeat('e1', 'bumm', 0, 16);
+  repeat('e2', 'hihat', 8, 16);
+  repeat('e1', 'groove', 16, 30);
+  once('e3', 'wirbel', 30);
+  once('e3', 'crash', 32);
+  repeat('e1', 'gabber', 32, 64);
+  repeat('e2', 'groove', 40, 64);
+  repeat('e2', 'hihat', 64, 76);
+  once('e3', 'wirbel', 78);
+  once('e3', 'crash', 80);
+  repeat('e1', 'gabber', 80, 112);
+  repeat('e2', 'groove', 80, 112);
+  repeat('e1', 'bumm', 112, 124);
+  repeat('e2', 'hihat', 112, 120);
+
+  return { tempo: 150, songBars: 128, bausteine, tracks, sections, clips, nextId: 1 };
+}
+
+// ---------- Laden und Speichern ----------
+
+export function loadSong() {
+  let song = null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (raw && raw.bausteine && Array.isArray(raw.clips) && Array.isArray(raw.tracks)) song = raw;
+  } catch { /* kaputter Speicher: Beispiel laden */ }
+  if (!song) {
+    song = demoSong();
+    // Ebenen-Namen aus Schritt 1 übernehmen.
+    try {
+      const names = JSON.parse(localStorage.getItem(OLD_NAMES_KEY) || '{}');
+      for (const t of song.tracks) if (names[t.id]) t.name = names[t.id];
+    } catch { /* egal */ }
+  }
+  song.BEATS_PER_BAR = BEATS_PER_BAR;
+  for (const b of Object.values(song.bausteine)) normalize(b);
+  song.clips = song.clips.filter((c) => song.bausteine[c.baustein]);
+  return song;
+}
+
+export function resetSong() {
+  localStorage.removeItem(STORE_KEY);
+  return loadSong();
+}
+
+export function saveSong(song) {
+  const bausteine = {};
+  for (const [id, b] of Object.entries(song.bausteine)) {
+    bausteine[id] = { name: b.name, symbol: b.symbol, color: b.color, steps: b.steps, pattern: b.pattern };
+  }
+  const data = {
+    tempo: song.tempo, songBars: song.songBars, nextId: song.nextId,
+    bausteine, tracks: song.tracks, sections: song.sections,
+    clips: song.clips.map(({ track, baustein, start }) => ({ track, baustein, start })),
+  };
+  localStorage.setItem(STORE_KEY, JSON.stringify(data));
+}
+
+// Fehlende Zeilen ergänzen und abgeleitete Werte (Länge in Takten, Vorschau-Kurve) berechnen.
+export function normalize(b) {
+  b.steps = [16, 32, 64].includes(b.steps) ? b.steps : 16;
+  b.pattern = b.pattern || {};
+  for (const inst of INSTRUMENTS) {
+    const row = b.pattern[inst.id] || [];
+    b.pattern[inst.id] = Array.from({ length: b.steps }, (_, i) => (row[i] ? 1 : 0));
+  }
+  b.bars = b.steps / STEPS_PER_BAR;
+  b.curve = curveOf(b);
+  return b;
+}
+
+// Länge ändern: beim Verlängern wird das Vorhandene wiederholt, beim Kürzen abgeschnitten.
+export function setLength(b, steps) {
+  for (const inst of INSTRUMENTS) {
+    const row = b.pattern[inst.id];
+    b.pattern[inst.id] = Array.from({ length: steps }, (_, i) => row[i % row.length]);
+  }
+  b.steps = steps;
+  normalize(b);
+}
+
+export function newBaustein(song, from) {
+  let id;
+  do { id = 'b' + song.nextId++; } while (song.bausteine[id]);
+  const count = Object.keys(song.bausteine).length + 1;
+  const b = from
+    ? { name: from.name + ' Kopie', symbol: from.symbol, color: from.color, steps: from.steps, pattern: structuredClone(from.pattern) }
+    : { name: 'Baustein ' + count, symbol: SYMBOLS[count % SYMBOLS.length], color: COLORS[count % COLORS.length], steps: 16, pattern: {} };
+  song.bausteine[id] = normalize(b);
+  return id;
+}
+
+// Lautstärke-Kurve für die Vorschau: jeder Schlag ist ein kurzer Ausschlag, der abklingt.
+const RES_PER_STEP = 4;
+function curveOf(b) {
+  const n = b.steps * RES_PER_STEP;
+  const curve = new Array(n).fill(0);
+  for (const inst of INSTRUMENTS) {
+    const row = b.pattern[inst.id];
+    for (let s = 0; s < b.steps; s++) {
+      if (!row[s]) continue;
+      const start = s * RES_PER_STEP;
+      for (let i = start; i < n; i++) {
+        const v = inst.peak * Math.exp(-(i - start) / inst.decay);
+        if (v < 0.01) break;
+        if (v > curve[i]) curve[i] = v;
+      }
+    }
+  }
+  return curve;
+}
