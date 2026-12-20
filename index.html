@@ -7,17 +7,6 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="toolbar">
-    <h1>WebAudioTool</h1>
-    <div class="zoom">
-      <button id="zoom-out" type="button" title="Herauszoomen (−)">−</button>
-      <button id="zoom-in" type="button" title="Hineinzoomen (+)">+</button>
-      <button id="zoom-fit" type="button" title="Ganzen Song zeigen (0)">Ganzer Song</button>
-      <span id="view-info" class="view-info"></span>
-    </div>
-    <p class="hint">Mausrad: zoomen · Shift + Mausrad oder seitlich wischen: verschieben · Ziehen: verschieben · Doppelklick: hineinzoomen</p>
-  </header>
-
   <main class="arranger">
     <aside class="track-heads" id="track-heads"></aside>
     <div class="lanes">
@@ -29,6 +18,7 @@
     <div class="overview-label">Übersicht</div>
     <canvas id="minimap"></canvas>
   </section>
+  <p class="hint">Mausrad: zoomen · Shift + Mausrad oder seitlich wischen: verschieben · Ziehen: verschieben · Doppelklick: hineinzoomen · Taste 0: ganzer Song · Ebenen-Namen anklicken zum Umbenennen</p>
 
   <section class="library">
     <h2>Bausteine</h2>
