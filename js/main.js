@@ -1,4 +1,4 @@
-import { loadSong, saveSong, resetSong, newBaustein, resolveAll, snapOf, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, resolveAll, snapOf, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
 import { INSTRUMENTS } from './instruments.js';
 import { Timeline } from './timeline.js';
@@ -21,7 +21,7 @@ function changed() {
   if (editor.id) editor.refresh();
   renderLibrary();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveSong(song), 300);
+  saveTimer = setTimeout(() => { saveTimer = 0; saveSong(song); }, 300);
 }
 
 // ---------- Ebenen links ----------
@@ -397,30 +397,171 @@ function ghostAt(ev) {
 
 setView(localStorage.getItem(VIEW_KEY) === 'steps' ? 'steps' : 'curve'); // zeichnet auch die Bibliothek
 
-// Beispiel-Song wiederherstellen (zweimal klicken, damit nichts aus Versehen verloren geht).
-const resetBtn = document.getElementById('reset');
-let resetArmed = false;
-resetBtn.addEventListener('click', () => {
-  if (!resetArmed) {
-    resetArmed = true;
-    resetBtn.textContent = 'Wirklich? Deine Änderungen gehen verloren';
-    resetBtn.classList.add('danger');
-    setTimeout(() => { resetArmed = false; resetBtn.textContent = 'Beispiel-Song wiederherstellen'; resetBtn.classList.remove('danger'); }, 3000);
-    return;
-  }
+// ---------- Songs: wechseln, anlegen, umbenennen, löschen, Export, Import ----------
+
+// Noch nicht geschriebene Änderungen sofort speichern (vor dem Wechseln und beim Schließen der Seite).
+function flushSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  saveSong(song);
+}
+window.addEventListener('pagehide', flushSave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+
+// Einen anderen Song öffnen. Das Song-Objekt bleibt dasselbe (Zeitleiste, Editor und Player zeigen darauf),
+// nur sein Inhalt wird ausgetauscht.
+function openSong(id) {
+  flushSave();
   player.stop();
   editor.close();
-  const fresh = resetSong();
+  const fresh = loadSong(id);
   Object.keys(song).forEach((k) => delete song[k]);
   Object.assign(song, fresh);
   tempoInput.value = song.tempo;
   timeline.setSong(song);
   timeline.resize();
   timeline.cursorBeat = 0;
+  timeline.fit();
   renderHeads();
   renderLibrary();
   updatePosition(0);
-  resetArmed = false;
-  resetBtn.textContent = 'Beispiel-Song wiederherstellen';
-  resetBtn.classList.remove('danger');
+  renderSongMenu();
+}
+
+const songBtn = document.getElementById('song-btn');
+const songPanel = document.getElementById('song-panel');
+const songName = document.getElementById('song-name');
+const songList = document.getElementById('song-list');
+const songMsg = document.getElementById('song-msg');
+const songFile = document.getElementById('song-file');
+
+function showSongMsg(text, bad = false) {
+  songMsg.textContent = text;
+  songMsg.classList.toggle('bad', bad);
+  songMsg.hidden = !text;
+}
+
+const fmtDate = (t) => {
+  const d = new Date(t);
+  const today = new Date().toDateString() === d.toDateString();
+  return today
+    ? 'heute ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+};
+
+function renderSongMenu() {
+  songBtn.textContent = `🎵 ${song.name} ▾`;
+  if (document.activeElement !== songName) songName.value = song.name;
+  songList.innerHTML = '';
+  for (const s of listSongs()) {
+    const row = document.createElement('div');
+    row.className = 'song-row';
+    if (s.id === song.id) row.classList.add('current');
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'song-open';
+    open.title = s.id === song.id ? 'Dieser Song ist gerade offen' : 'Öffnen';
+    const n = document.createElement('span');
+    n.className = 'song-row-name';
+    n.textContent = s.id === song.id ? song.name : s.name;
+    const t = document.createElement('span');
+    t.className = 'muted';
+    t.textContent = fmtDate(s.updated);
+    open.append(n, t);
+    open.addEventListener('click', () => {
+      if (s.id !== song.id) { openSong(s.id); showSongMsg(''); }
+    });
+    // Löschen: zweimal klicken, damit nichts aus Versehen verloren geht.
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'mini-btn song-del';
+    del.textContent = '🗑';
+    del.title = 'Song löschen';
+    let armed = false;
+    del.addEventListener('click', () => {
+      if (!armed) {
+        armed = true;
+        del.textContent = 'Wirklich löschen?';
+        del.classList.add('danger');
+        setTimeout(() => { armed = false; del.textContent = '🗑'; del.classList.remove('danger'); }, 3000);
+        return;
+      }
+      const wasCurrent = s.id === song.id;
+      if (wasCurrent) { clearTimeout(saveTimer); saveTimer = 0; }
+      const next = deleteSong(s.id);
+      if (wasCurrent || next !== song.id) openSong(next); else renderSongMenu();
+      showSongMsg(`„${s.name}" gelöscht.`);
+    });
+    row.append(open, del);
+    songList.appendChild(row);
+  }
+}
+
+function setPanel(open) {
+  songPanel.hidden = !open;
+  songBtn.setAttribute('aria-expanded', String(open));
+  if (open) { flushSave(); showSongMsg(''); renderSongMenu(); }
+}
+songBtn.addEventListener('click', () => setPanel(songPanel.hidden));
+document.addEventListener('pointerdown', (e) => {
+  if (!songPanel.hidden && !e.target.closest('.song-menu')) setPanel(false);
 });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !songPanel.hidden) setPanel(false); });
+
+function renameTo(value) {
+  const v = value.trim().slice(0, 80);
+  if (v && v !== song.name) { song.name = v; changed(); }
+  songName.value = song.name;
+  renderSongMenu();
+}
+songName.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); songName.blur(); }
+  if (e.key === 'Escape') { songName.value = song.name; songName.blur(); }
+});
+songName.addEventListener('change', () => renameTo(songName.value));
+songName.addEventListener('input', () => { songBtn.textContent = `🎵 ${songName.value.trim() || song.name} ▾`; });
+
+const addSong = (kind) => {
+  flushSave();
+  openSong(createSong(kind, song));
+  showSongMsg(`„${song.name}" angelegt.`);
+  songName.focus();
+  songName.select();
+};
+document.getElementById('song-new').addEventListener('click', () => addSong('empty'));
+document.getElementById('song-copy').addEventListener('click', () => addSong('copy'));
+document.getElementById('song-demo').addEventListener('click', () => addSong('demo'));
+
+document.getElementById('song-export').addEventListener('click', () => {
+  flushSave();
+  const blob = new Blob([exportSong(song)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const safe = song.name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'song';
+  a.download = `${safe}.webaudiotool.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  showSongMsg(`Gespeichert als „${a.download}" (im Download-Ordner).`);
+});
+
+document.getElementById('song-import').addEventListener('click', () => songFile.click());
+songFile.addEventListener('change', async () => {
+  const file = songFile.files[0];
+  songFile.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const base = file.name.replace(/\.json$/i, '').replace(/\.webaudiotool$/i, '');
+    flushSave();
+    const id = importSong(text, base);
+    openSong(id);
+    showSongMsg(`„${song.name}" importiert und geöffnet.`);
+  } catch (err) {
+    showSongMsg(err.message || 'Import hat nicht geklappt.', true);
+  }
+});
+
+renderSongMenu();
