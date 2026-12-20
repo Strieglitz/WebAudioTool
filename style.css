@@ -1,0 +1,114 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #0e1015;
+  color: #e6e9f0;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #232733;
+}
+.toolbar h1 { font-size: 1.1rem; margin: 0; letter-spacing: 0.02em; }
+.zoom { display: flex; align-items: center; gap: 0.4rem; }
+.zoom button {
+  min-width: 2.2rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid #343a4a;
+  border-radius: 6px;
+  background: #1b1f29;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.zoom button:hover { background: #262b38; }
+.view-info { margin-left: 0.5rem; color: #9aa3b8; font-variant-numeric: tabular-nums; }
+.hint { margin: 0; color: #6f788d; font-size: 12px; }
+
+.arranger {
+  display: flex;
+  border-bottom: 1px solid #232733;
+}
+.track-heads {
+  flex: 0 0 120px;
+  border-right: 1px solid #232733;
+  background: #13161d;
+}
+.head-spacer { height: 46px; border-bottom: 1px solid #2b3040; }
+.track-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
+  font-weight: 600;
+  border-bottom: 1px solid #1f2330;
+}
+.track-head span { font-size: 1.1rem; }
+.lanes { flex: 1; min-width: 0; }
+#timeline {
+  display: block;
+  width: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+#timeline.dragging { cursor: grabbing; }
+
+.overview {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid #232733;
+}
+.overview-label {
+  flex: 0 0 120px;
+  display: flex;
+  align-items: center;
+  padding: 0 0.75rem;
+  color: #9aa3b8;
+  font-size: 12px;
+  border-right: 1px solid #232733;
+  background: #13161d;
+}
+#minimap {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: 56px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.library { padding: 1rem; }
+.library h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+.library-list { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.card {
+  width: 184px;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--c) 60%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--c) 12%, #151820);
+  cursor: default;
+}
+.card:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 22%, #151820); }
+.card-title { font-weight: 600; margin-bottom: 0.4rem; }
+.card-curve { display: block; }
+.card-meta { margin-top: 0.4rem; color: #9aa3b8; font-size: 12px; }
+
+.tooltip {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #343a4a;
+  border-radius: 6px;
+  background: rgba(16, 18, 26, 0.95);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tooltip .muted { color: #8a93a8; }

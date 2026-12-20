@@ -1,0 +1,443 @@
+// Zeitleiste: zeichnet Spuren, Takt-Lineal, Abschnitte und Clips auf ein Canvas.
+// Zoom mit Mausrad oder Touchpad, Verschieben mit Ziehen, seitlichem Scrollen oder der Übersicht unten.
+
+import { BEATS_PER_BAR } from './data.js';
+
+const RULER_H = 46;       // Höhe von Abschnitten + Takt-Lineal
+const SECTION_H = 20;
+const MIN_PX_PER_BEAT_LIMIT = 0.5;
+const MAX_PX_PER_BEAT = 480; // so nah, dass man einzelne Sechzehntel sieht
+
+export class Timeline {
+  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover }) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.minimap = minimap;
+    this.mctx = minimap.getContext('2d');
+    this.song = song;
+    this.rowHeight = rowHeight;
+    this.onViewChange = onViewChange || (() => {});
+    this.onHover = onHover || (() => {});
+
+    this.songBeats = song.songBars * BEATS_PER_BAR;
+    this.startBeat = 0;     // linker Rand der Ansicht
+    this.pxPerBeat = 10;
+    this.hover = null;      // Clip unter der Maus
+    this.trackIndex = new Map(song.tracks.map((t, i) => [t.id, i]));
+    this.useCount = {};
+    for (const c of song.clips) this.useCount[c.baustein] = (this.useCount[c.baustein] || 0) + 1;
+
+    this._raf = 0;
+    this._bindEvents();
+    this.resize();
+    this.fit();
+  }
+
+  // ---------- Ansicht ----------
+
+  get width() { return this.canvas.clientWidth; }
+  get visibleBeats() { return this.width / this.pxPerBeat; }
+  get minPxPerBeat() { return Math.max(MIN_PX_PER_BEAT_LIMIT, this.width / this.songBeats); }
+
+  fit() {
+    this.pxPerBeat = this.minPxPerBeat;
+    this.startBeat = 0;
+    this._changed();
+  }
+
+  zoomAt(factor, x) {
+    const beatAtCursor = this.startBeat + x / this.pxPerBeat;
+    this.pxPerBeat = clamp(this.pxPerBeat * factor, this.minPxPerBeat, MAX_PX_PER_BEAT);
+    this.startBeat = beatAtCursor - x / this.pxPerBeat;
+    this._changed();
+  }
+
+  panBy(beats) {
+    this.startBeat += beats;
+    this._changed();
+  }
+
+  centerOn(beat) {
+    this.startBeat = beat - this.visibleBeats / 2;
+    this._changed();
+  }
+
+  _clampView() {
+    this.pxPerBeat = clamp(this.pxPerBeat, this.minPxPerBeat, MAX_PX_PER_BEAT);
+    this.startBeat = clamp(this.startBeat, 0, Math.max(0, this.songBeats - this.visibleBeats));
+  }
+
+  _changed() {
+    this._clampView();
+    this.onViewChange(this.viewInfo());
+    this.requestDraw();
+  }
+
+  viewInfo() {
+    const fromBar = this.startBeat / BEATS_PER_BAR;
+    const toBar = Math.min(this.song.songBars, (this.startBeat + this.visibleBeats) / BEATS_PER_BAR);
+    return { fromBar, toBar, pxPerBeat: this.pxPerBeat, whole: this.pxPerBeat <= this.minPxPerBeat * 1.001 };
+  }
+
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const h = RULER_H + this.song.tracks.length * this.rowHeight;
+    for (const [c, height] of [[this.canvas, h], [this.minimap, this.minimap.clientHeight || 56]]) {
+      c.style.height = height + 'px';
+      c.width = Math.round(c.clientWidth * dpr);
+      c.height = Math.round(height * dpr);
+    }
+    this.dpr = dpr;
+    this._changed();
+  }
+
+  requestDraw() {
+    if (this._raf) return;
+    this._raf = requestAnimationFrame(() => {
+      this._raf = 0;
+      this.draw();
+      this.drawMinimap();
+    });
+  }
+
+  // ---------- Eingabe ----------
+
+  _bindEvents() {
+    const c = this.canvas;
+
+    // Mausrad und Touchpad.
+    // Hoch/runter scrollen = zoomen (an der Mausposition).
+    // Seitlich scrollen oder Shift + Rad = verschieben. Pinch auf dem Touchpad = zoomen.
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const x = e.offsetX;
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.width : 1;
+      const dx = e.deltaX * unit;
+      const dy = e.deltaY * unit;
+      if (e.shiftKey && !e.ctrlKey) {
+        this.panBy((dy || dx) / this.pxPerBeat);
+      } else if (e.ctrlKey) {
+        this.zoomAt(Math.exp(-dy * 0.01), x); // Pinch-Geste
+      } else if (Math.abs(dx) > Math.abs(dy)) {
+        this.panBy(dx / this.pxPerBeat);
+      } else {
+        this.zoomAt(Math.exp(-dy * 0.002), x);
+      }
+    }, { passive: false });
+
+    // Ziehen zum Verschieben, zwei Finger zum Zoomen (Touchscreen).
+    const pointers = new Map();
+    let lastPinch = null;
+    c.addEventListener('pointerdown', (e) => {
+      c.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+      c.classList.add('dragging');
+    });
+    c.addEventListener('pointermove', (e) => {
+      const prev = pointers.get(e.pointerId);
+      if (!prev) {
+        this._updateHover(e.offsetX, e.offsetY, e.clientX, e.clientY);
+        return;
+      }
+      const cur = { x: e.offsetX, y: e.offsetY };
+      pointers.set(e.pointerId, cur);
+      if (pointers.size === 1) {
+        this.panBy(-(cur.x - prev.x) / this.pxPerBeat);
+      } else if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        const mid = (a.x + b.x) / 2;
+        if (lastPinch) this.zoomAt(dist / lastPinch, mid);
+        lastPinch = dist;
+      }
+    });
+    const end = (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) lastPinch = null;
+      if (pointers.size === 0) c.classList.remove('dragging');
+    };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    c.addEventListener('pointerleave', () => { if (!pointers.size) this._setHover(null); });
+
+    // Doppelklick: auf diese Stelle hineinzoomen.
+    c.addEventListener('dblclick', (e) => this.zoomAt(2.5, e.offsetX));
+
+    // Übersicht unten: klicken oder ziehen springt an die Stelle.
+    const m = this.minimap;
+    let mDrag = false;
+    const jump = (e) => this.centerOn((e.offsetX / m.clientWidth) * this.songBeats);
+    m.addEventListener('pointerdown', (e) => { mDrag = true; m.setPointerCapture(e.pointerId); jump(e); });
+    m.addEventListener('pointermove', (e) => { if (mDrag) jump(e); });
+    m.addEventListener('pointerup', () => { mDrag = false; });
+    m.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.zoomAt(Math.exp(-e.deltaY * 0.002), this.width / 2);
+    }, { passive: false });
+
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  clipAt(x, y) {
+    if (y < RULER_H) return null;
+    const row = Math.floor((y - RULER_H) / this.rowHeight);
+    const track = this.song.tracks[row];
+    if (!track) return null;
+    const beat = this.startBeat + x / this.pxPerBeat;
+    for (const clip of this.song.clips) {
+      if (clip.track !== track.id) continue;
+      const len = this.song.bausteine[clip.baustein].bars * BEATS_PER_BAR;
+      if (beat >= clip.start && beat < clip.start + len) return clip;
+    }
+    return null;
+  }
+
+  _updateHover(x, y, clientX, clientY) {
+    this._setHover(this.clipAt(x, y), clientX, clientY);
+  }
+
+  _setHover(clip, clientX, clientY) {
+    const changed = clip !== this.hover;
+    this.hover = clip;
+    if (changed) this.requestDraw();
+    this.onHover(clip ? {
+      clip,
+      baustein: this.song.bausteine[clip.baustein],
+      uses: this.useCount[clip.baustein],
+      clientX, clientY,
+    } : null);
+  }
+
+  // ---------- Zeichnen ----------
+
+  draw() {
+    const { ctx, dpr } = this;
+    const w = this.width;
+    const h = this.canvas.height / dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    // Spurhintergründe
+    this.song.tracks.forEach((t, i) => {
+      ctx.fillStyle = i % 2 ? '#181b22' : '#1c2029';
+      ctx.fillRect(0, RULER_H + i * this.rowHeight, w, this.rowHeight);
+    });
+
+    this._drawGrid(w, h);
+    this._drawClips(w);
+    this._drawSections(w);
+    this._drawRuler(w);
+  }
+
+  // Wie fein das Raster ist, hängt vom Zoom ab.
+  _steps() {
+    const ppb = this.pxPerBeat;
+    const candidates = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256];
+    const label = candidates.find((s) => s * ppb >= 56 && (s >= 4 ? s % 4 === 0 : true)) || 256;
+    const minor = candidates.find((s) => s * ppb >= 10) || 256;
+    return { label, minor };
+  }
+
+  _x(beat) { return (beat - this.startBeat) * this.pxPerBeat; }
+
+  _drawGrid(w, h) {
+    const { ctx } = this;
+    const { minor } = this._steps();
+    const first = Math.floor(this.startBeat / minor) * minor;
+    const last = this.startBeat + this.visibleBeats;
+    for (let b = first; b <= last; b += minor) {
+      const x = Math.round(this._x(b)) + 0.5;
+      const isBar = b % BEATS_PER_BAR === 0;
+      const isPhrase = b % (BEATS_PER_BAR * 4) === 0; // alle 4 Takte
+      ctx.strokeStyle = isPhrase ? 'rgba(255,255,255,0.14)' : isBar ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.03)';
+      ctx.beginPath();
+      ctx.moveTo(x, RULER_H);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+  }
+
+  _drawSections(w) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    this.song.sections.forEach((s, i) => {
+      const x0 = this._x(s.from * BEATS_PER_BAR);
+      const x1 = this._x(s.to * BEATS_PER_BAR);
+      if (x1 < 0 || x0 > w) return;
+      ctx.fillStyle = i % 2 ? '#2a2f3b' : '#323847';
+      ctx.fillRect(x0, 0, x1 - x0, SECTION_H);
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(Math.round(x0), 0, 1, SECTION_H);
+      const label = s.name;
+      const textX = Math.max(x0, 0) + 6;
+      if (x1 - textX > ctx.measureText(label).width + 4) {
+        ctx.fillStyle = '#dfe3ec';
+        ctx.fillText(label, textX, SECTION_H / 2 + 1);
+      }
+    });
+    ctx.restore();
+  }
+
+  _drawRuler(w) {
+    const { ctx } = this;
+    const { label, minor } = this._steps();
+    ctx.save();
+    ctx.fillStyle = '#12141a';
+    ctx.fillRect(0, SECTION_H, w, RULER_H - SECTION_H);
+    ctx.fillStyle = '#2b3040';
+    ctx.fillRect(0, RULER_H - 1, w, 1);
+
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textBaseline = 'top';
+    const first = Math.floor(this.startBeat / minor) * minor;
+    const last = this.startBeat + this.visibleBeats;
+    for (let b = first; b <= last; b += minor) {
+      const x = Math.round(this._x(b)) + 0.5;
+      const isLabel = Math.abs(b / label - Math.round(b / label)) < 1e-6;
+      ctx.fillStyle = isLabel ? '#8a93a8' : '#3a4052';
+      ctx.fillRect(x - 0.5, RULER_H - (isLabel ? 10 : 5), 1, isLabel ? 10 : 5);
+      if (isLabel) {
+        ctx.fillStyle = '#c7cddb';
+        ctx.fillText(barLabel(b), x + 3, SECTION_H + 5);
+      }
+    }
+    ctx.restore();
+  }
+
+  _drawClips(w) {
+    const { ctx } = this;
+    const hoverId = this.hover && this.hover.baustein;
+    const pad = 6;
+    for (const clip of this.song.clips) {
+      const b = this.song.bausteine[clip.baustein];
+      const len = b.bars * BEATS_PER_BAR;
+      const x0 = this._x(clip.start);
+      const x1 = this._x(clip.start + len);
+      if (x1 < 0 || x0 > w) continue;
+      const row = this.trackIndex.get(clip.track);
+      const y = RULER_H + row * this.rowHeight + pad;
+      const h = this.rowHeight - pad * 2;
+      const gap = x1 - x0 > 6 ? 1 : 0;
+      const bw = Math.max(1, x1 - x0 - gap);
+      const dim = hoverId && hoverId !== clip.baustein;
+      const isHover = hoverId === clip.baustein;
+
+      ctx.save();
+      ctx.globalAlpha = dim ? 0.35 : 1;
+      roundRect(ctx, x0, y, bw, h, Math.min(6, bw / 2));
+      ctx.fillStyle = withAlpha(b.color, isHover ? 0.42 : 0.26);
+      ctx.fill();
+      ctx.clip();
+
+      // Lautstärke-Kurve
+      this._drawCurve(b, x0, y, bw, h, isHover);
+
+      // Kopfzeile mit Symbol und Name, nur wenn Platz ist
+      if (bw > 18) {
+        ctx.fillStyle = withAlpha(b.color, 0.85);
+        ctx.fillRect(x0, y, bw, 18);
+        ctx.fillStyle = '#10121a';
+        ctx.font = '600 11px system-ui, sans-serif';
+        ctx.textBaseline = 'middle';
+        // Name bleibt am linken Rand sichtbar, auch wenn der Anfang des Clips außerhalb liegt.
+        const visibleW = Math.min(x0 + bw, w) - Math.max(x0, 0);
+        const text = visibleW > 70 ? `${b.symbol} ${b.name}` : b.symbol;
+        ctx.fillText(text, Math.max(x0, 0) + 5, y + 9.5);
+      }
+      ctx.restore();
+
+      // Rahmen
+      ctx.save();
+      ctx.globalAlpha = dim ? 0.35 : 1;
+      roundRect(ctx, x0 + 0.5, y + 0.5, bw - 1, h - 1, Math.min(6, bw / 2));
+      ctx.strokeStyle = isHover ? '#ffffff' : withAlpha(b.color, 0.9);
+      ctx.lineWidth = isHover ? 2 : 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  _drawCurve(b, x0, y, bw, h, isHover) {
+    const { ctx } = this;
+    const top = bw > 18 ? y + 20 : y + 2;
+    const bottom = y + h - 2;
+    const ch = bottom - top;
+    if (ch < 4) return;
+    const pts = b.curve;
+    const n = pts.length;
+    // Höchstens ein Punkt pro Pixel, beim Herauszoomen wird die Kurve zusammengefasst (Maximum).
+    const steps = Math.max(2, Math.min(n, Math.floor(bw)));
+    ctx.beginPath();
+    ctx.moveTo(x0, bottom);
+    for (let i = 0; i < steps; i++) {
+      const a = Math.floor((i / steps) * n);
+      const e = Math.max(a + 1, Math.floor(((i + 1) / steps) * n));
+      let v = 0;
+      for (let k = a; k < e; k++) v = Math.max(v, pts[k]);
+      const x = x0 + ((i + 0.5) / steps) * bw;
+      ctx.lineTo(x, bottom - v * ch);
+    }
+    ctx.lineTo(x0 + bw, bottom);
+    ctx.closePath();
+    ctx.fillStyle = withAlpha(b.color, isHover ? 0.95 : 0.75);
+    ctx.fill();
+  }
+
+  drawMinimap() {
+    const { mctx: ctx, dpr, minimap: m } = this;
+    const w = m.clientWidth;
+    const h = m.height / dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#12141a';
+    ctx.fillRect(0, 0, w, h);
+    const scale = w / this.songBeats;
+    const rowH = (h - 4) / this.song.tracks.length;
+    const hoverId = this.hover && this.hover.baustein;
+    for (const clip of this.song.clips) {
+      const b = this.song.bausteine[clip.baustein];
+      const row = this.trackIndex.get(clip.track);
+      ctx.fillStyle = hoverId && hoverId !== clip.baustein ? withAlpha(b.color, 0.25) : b.color;
+      ctx.fillRect(clip.start * scale, 2 + row * rowH, Math.max(1, b.bars * BEATS_PER_BAR * scale - 0.5), rowH - 1);
+    }
+    // sichtbarer Bereich
+    const vx = this.startBeat * scale;
+    const vw = Math.max(4, this.visibleBeats * scale);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(0, 0, vx, h);
+    ctx.fillRect(vx + vw, 0, w - vx - vw, h);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(vx + 0.75, 0.75, vw - 1.5, h - 1.5);
+  }
+}
+
+// ---------- Hilfsfunktionen ----------
+
+function barLabel(beat) {
+  const bar = Math.floor(beat / BEATS_PER_BAR) + 1;
+  const inBar = beat - (bar - 1) * BEATS_PER_BAR;
+  if (Math.abs(inBar) < 1e-6) return String(bar);
+  const beatNo = Math.floor(inBar) + 1;
+  const sixteenth = Math.round((inBar - Math.floor(inBar)) * 4) + 1;
+  return sixteenth === 1 ? `${bar}.${beatNo}` : `${bar}.${beatNo}.${sixteenth}`;
+}
+
+function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+function withAlpha(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
