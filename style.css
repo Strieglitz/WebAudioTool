@@ -8,29 +8,7 @@ body {
   font-size: 14px;
 }
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1.5rem;
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid #232733;
-}
-.toolbar h1 { font-size: 1.1rem; margin: 0; letter-spacing: 0.02em; }
-.zoom { display: flex; align-items: center; gap: 0.4rem; }
-.zoom button {
-  min-width: 2.2rem;
-  padding: 0.35rem 0.7rem;
-  border: 1px solid #343a4a;
-  border-radius: 6px;
-  background: #1b1f29;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.zoom button:hover { background: #262b38; }
-.view-info { margin-left: 0.5rem; color: #9aa3b8; font-variant-numeric: tabular-nums; }
-.hint { margin: 0; color: #6f788d; font-size: 12px; }
+.hint { margin: 0; padding: 0.5rem 1rem 0; color: #6f788d; font-size: 12px; }
 
 .arranger {
   display: flex;
@@ -50,7 +28,16 @@ body {
   font-weight: 600;
   border-bottom: 1px solid #1f2330;
 }
-.track-head span { font-size: 1.1rem; }
+.track-name {
+  padding: 0.15rem 0.3rem;
+  margin-left: -0.3rem;
+  border-radius: 4px;
+  outline: none;
+  cursor: text;
+  min-width: 2rem;
+}
+.track-name:hover { background: #1f2330; }
+.track-name:focus { background: #262b38; box-shadow: 0 0 0 1px #4a5268; }
 .lanes { flex: 1; min-width: 0; }
 #timeline {
   display: block;

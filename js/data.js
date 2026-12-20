@@ -81,13 +81,9 @@ export const bausteine = {
   hey:    { name: 'Hey!',        symbol: '🎤', color: '#f15bb5', bars: 1, curve: voice(1) },
 };
 
-export const tracks = [
-  { id: 'drums', name: 'Drums',  symbol: '🥁' },
-  { id: 'perc',  name: 'Extras', symbol: '✨' },
-  { id: 'bass',  name: 'Bass',   symbol: '🌋' },
-  { id: 'synth', name: 'Synth',  symbol: '🎹' },
-  { id: 'voice', name: 'Stimme', symbol: '🎤' },
-];
+// Ebenen sind neutrale Zeilen von oben nach unten. Ein Baustein kann beliebige Klänge
+// enthalten, deshalb sind Ebenen nicht an ein Instrument gebunden. Namen sind frei änderbar.
+export const tracks = [1, 2, 3, 4, 5].map((n) => ({ id: 'e' + n, name: 'Ebene ' + n }));
 
 // Abschnitte des Songs, in Takten. Nur zur Orientierung oben in der Zeitleiste.
 export const sections = [
@@ -114,39 +110,39 @@ function once(track, baustein, bar) {
 }
 
 // Intro
-repeat('drums', 'bumm', 0, 28);
-repeat('perc', 'hihat', 8, 28);
-repeat('synth', 'pad', 0, 16);
+repeat('e1', 'bumm', 0, 28);
+repeat('e2', 'hihat', 8, 28);
+repeat('e4', 'pad', 0, 16);
 // Aufbau
-repeat('bass', 'grollen', 16, 30);
-once('synth', 'anlauf', 24);
-once('perc', 'rolle', 28);
-once('voice', 'hey', 31);
+repeat('e3', 'grollen', 16, 30);
+once('e4', 'anlauf', 24);
+once('e2', 'rolle', 28);
+once('e5', 'hey', 31);
 // Drop
-once('perc', 'crash', 32);
-repeat('drums', 'bumm', 32, 64);
-repeat('perc', 'hihat', 34, 64);
-repeat('bass', 'grollen', 32, 64);
-repeat('synth', 'hoover', 32, 64);
-once('voice', 'hey', 47);
-once('voice', 'hey', 63);
+once('e2', 'crash', 32);
+repeat('e1', 'bumm', 32, 64);
+repeat('e2', 'hihat', 34, 64);
+repeat('e3', 'grollen', 32, 64);
+repeat('e4', 'hoover', 32, 64);
+once('e5', 'hey', 47);
+once('e5', 'hey', 63);
 // Pause
-repeat('synth', 'pad', 64, 72);
-repeat('perc', 'hihat', 72, 76);
-once('synth', 'anlauf', 72);
-once('perc', 'rolle', 76);
-once('voice', 'hey', 79);
+repeat('e4', 'pad', 64, 72);
+repeat('e2', 'hihat', 72, 76);
+once('e4', 'anlauf', 72);
+once('e2', 'rolle', 76);
+once('e5', 'hey', 79);
 // Drop 2
-once('perc', 'crash', 80);
-repeat('drums', 'bumm', 80, 112);
-repeat('perc', 'hihat', 82, 112);
-repeat('bass', 'grollen', 80, 112);
-repeat('synth', 'hoover', 80, 112);
-once('voice', 'hey', 95);
-once('voice', 'hey', 111);
+once('e2', 'crash', 80);
+repeat('e1', 'bumm', 80, 112);
+repeat('e2', 'hihat', 82, 112);
+repeat('e3', 'grollen', 80, 112);
+repeat('e4', 'hoover', 80, 112);
+once('e5', 'hey', 95);
+once('e5', 'hey', 111);
 // Outro
-repeat('drums', 'bumm', 112, 124);
-repeat('perc', 'hihat', 112, 120);
-repeat('synth', 'pad', 112, 128);
+repeat('e1', 'bumm', 112, 124);
+repeat('e2', 'hihat', 112, 120);
+repeat('e4', 'pad', 112, 128);
 
 export { clips };

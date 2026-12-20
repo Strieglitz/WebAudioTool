@@ -3,14 +3,36 @@ import { Timeline } from './timeline.js';
 
 const ROW_H = 76;
 
-// Spurköpfe links
+// Ebenen links. Namen lassen sich anklicken und umbenennen, sie bleiben im Browser gespeichert.
+const NAMES_KEY = 'webaudiotool.ebenen';
+const savedNames = JSON.parse(localStorage.getItem(NAMES_KEY) || '{}');
 const heads = document.getElementById('track-heads');
-heads.innerHTML = '<div class="head-spacer"></div>' + song.tracks
-  .map((t) => `<div class="track-head" style="height:${ROW_H}px"><span>${t.symbol}</span>${t.name}</div>`)
-  .join('');
+heads.innerHTML = '<div class="head-spacer"></div>';
+for (const t of song.tracks) {
+  if (savedNames[t.id]) t.name = savedNames[t.id];
+  const head = document.createElement('div');
+  head.className = 'track-head';
+  head.style.height = ROW_H + 'px';
+  const label = document.createElement('span');
+  label.className = 'track-name';
+  label.contentEditable = 'plaintext-only';
+  label.spellcheck = false;
+  label.title = 'Klicken zum Umbenennen';
+  label.textContent = t.name;
+  label.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); label.blur(); }
+  });
+  label.addEventListener('blur', () => {
+    t.name = label.textContent.trim() || t.name;
+    label.textContent = t.name;
+    savedNames[t.id] = t.name;
+    localStorage.setItem(NAMES_KEY, JSON.stringify(savedNames));
+  });
+  head.appendChild(label);
+  heads.appendChild(head);
+}
 
 const tooltip = document.getElementById('tooltip');
-const viewInfo = document.getElementById('view-info');
 
 const fmt = (n) => (Math.round(n * 10) / 10).toLocaleString('de-DE');
 const taktWort = (n) => (n === 1 ? 'Takt' : 'Takte');
@@ -20,11 +42,6 @@ const timeline = new Timeline({
   minimap: document.getElementById('minimap'),
   song,
   rowHeight: ROW_H,
-  onViewChange: ({ fromBar, toBar, whole }) => {
-    viewInfo.textContent = whole
-      ? `Ganzer Song · ${song.songBars} Takte`
-      : `Takt ${fmt(fromBar + 1)} bis ${fmt(toBar + 1)} · ${fmt(toBar - fromBar)} Takte sichtbar`;
-  },
   onHover: (info) => {
     if (!info) { tooltip.hidden = true; return; }
     const { baustein: b, uses, clip, clientX, clientY } = info;
@@ -38,13 +55,10 @@ const timeline = new Timeline({
   },
 });
 
-// Knöpfe und Tasten
+// Tasten
 const zoomCenter = (f) => timeline.zoomAt(f, timeline.width / 2);
-document.getElementById('zoom-in').addEventListener('click', () => zoomCenter(1.6));
-document.getElementById('zoom-out').addEventListener('click', () => zoomCenter(1 / 1.6));
-document.getElementById('zoom-fit').addEventListener('click', () => timeline.fit());
 window.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, textarea')) return;
+  if (e.target.closest('input, textarea, [contenteditable]')) return;
   if (e.key === '+' || e.key === '=') zoomCenter(1.6);
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '0') timeline.fit();
