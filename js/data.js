@@ -111,21 +111,95 @@ function demoSong() {
 }
 
 // ---------- Laden und Speichern ----------
+//
+// Mehrere Songs im Browser: eine Liste (Name, zuletzt geändert) unter INDEX_KEY,
+// jeder Song selbst unter SONG_PREFIX + id. Der alte Einzel-Song (STORE_KEY) wird beim
+// ersten Start automatisch als "Mein Song" übernommen und bleibt als Sicherheitskopie liegen.
 
-export function loadSong() {
-  let song = null;
+const INDEX_KEY = 'webaudiotool.songs.v1';
+const SONG_PREFIX = 'webaudiotool.song.';
+export const FILE_FORMAT = 'webaudiotool-song';
+
+function readIndex() {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (raw && raw.bausteine && Array.isArray(raw.clips) && Array.isArray(raw.tracks)) song = raw;
-  } catch { /* kaputter Speicher: Beispiel laden */ }
-  if (!song) {
-    song = demoSong();
-    // Ebenen-Namen aus Schritt 1 übernehmen.
+    const idx = JSON.parse(localStorage.getItem(INDEX_KEY));
+    if (idx && Array.isArray(idx.songs)) return idx;
+  } catch { /* neu anlegen */ }
+  return null;
+}
+function writeIndex(idx) { localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); }
+
+function songKey(id) { return SONG_PREFIX + id; }
+
+function validData(raw) {
+  return !!(raw && typeof raw === 'object' && raw.bausteine && typeof raw.bausteine === 'object'
+    && Array.isArray(raw.clips) && Array.isArray(raw.tracks));
+}
+
+// Beim ersten Start: Liste anlegen und den bisherigen Song übernehmen (oder den Beispiel-Song).
+function ensureIndex() {
+  let idx = readIndex();
+  if (idx && idx.songs.length) return idx;
+  idx = { current: null, songs: [], nextId: 1 };
+  let data = null, name = 'Beispiel-Song';
+  try {
+    const old = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (validData(old)) { data = old; name = 'Mein Song'; }
+  } catch { /* kaputt: Beispiel */ }
+  if (!data) {
+    data = demoSong();
     try {
       const names = JSON.parse(localStorage.getItem(OLD_NAMES_KEY) || '{}');
-      for (const t of song.tracks) if (names[t.id]) t.name = names[t.id];
+      for (const t of data.tracks) if (names[t.id]) t.name = names[t.id];
     } catch { /* egal */ }
   }
+  const id = addToIndex(idx, name, data);
+  idx.current = id;
+  writeIndex(idx);
+  return idx;
+}
+
+function addToIndex(idx, name, data) {
+  let id;
+  do { id = 's' + idx.nextId++; } while (idx.songs.some((s) => s.id === id));
+  localStorage.setItem(songKey(id), JSON.stringify(data));
+  idx.songs.push({ id, name, updated: Date.now() });
+  return id;
+}
+
+// Alle Songs, zuletzt geänderter zuerst.
+export function listSongs() {
+  const idx = ensureIndex();
+  return [...idx.songs].sort((a, b) => b.updated - a.updated);
+}
+
+export function uniqueName(name) {
+  const names = new Set(ensureIndex().songs.map((s) => s.name));
+  if (!names.has(name)) return name;
+  for (let n = 2; ; n++) if (!names.has(`${name} ${n}`)) return `${name} ${n}`;
+}
+
+// Einen Song laden (ohne id: den zuletzt offenen).
+export function loadSong(id) {
+  const idx = ensureIndex();
+  let entry = idx.songs.find((s) => s.id === (id || idx.current)) || idx.songs[0];
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(songKey(entry.id))); } catch { /* unten */ }
+  if (!validData(raw)) raw = demoSong();
+  if (idx.current !== entry.id) { idx.current = entry.id; writeIndex(idx); }
+  const song = hydrate(raw);
+  song.id = entry.id;
+  song.name = entry.name;
+  return song;
+}
+
+// Gespeicherte Form in den Arbeits-Song umwandeln (fehlende Teile ergänzen, Raster ausrechnen).
+function hydrate(raw) {
+  const song = structuredClone(raw);
+  song.tempo = Number.isFinite(song.tempo) ? song.tempo : 150;
+  song.songBars = Number.isFinite(song.songBars) && song.songBars > 0 ? song.songBars : 128;
+  song.nextId = Number.isFinite(song.nextId) ? song.nextId : 1;
+  song.sections = Array.isArray(song.sections) ? song.sections : [];
   song.BEATS_PER_BAR = BEATS_PER_BAR;
   for (const b of Object.values(song.bausteine)) normalize(b);
   song.clips = song.clips.filter((c) => song.bausteine[c.baustein]);
@@ -143,26 +217,92 @@ export function loadSong() {
   return song;
 }
 
-export function resetSong() {
-  localStorage.removeItem(STORE_KEY);
-  return loadSong();
-}
-
-export function saveSong(song) {
+// Arbeits-Song in die speicherbare Form bringen (ohne ausgerechnete Werte).
+function serialize(song) {
   const bausteine = {};
   for (const [id, b] of Object.entries(song.bausteine)) {
     bausteine[id] = b.kind === 'kombi'
       ? { name: b.name, symbol: b.symbol, color: b.color, kind: 'kombi', steps: b.steps, children: b.children }
       : { name: b.name, symbol: b.symbol, color: b.color, steps: b.steps, pattern: b.pattern };
   }
-  const data = {
+  return {
     tempo: song.tempo, songBars: song.songBars, nextId: song.nextId,
     bausteine, tracks: song.tracks, sections: song.sections,
     clips: song.clips.map(({ track, baustein, start }) => ({ track, baustein, start })),
     free: Object.fromEntries(Object.entries(song.free).map(([id, row]) => [id, [...row.keys()].filter((i) => row[i])])),
     soundLane: song.soundLane,
   };
-  localStorage.setItem(STORE_KEY, JSON.stringify(data));
+}
+
+export function saveSong(song) {
+  const idx = ensureIndex();
+  const entry = idx.songs.find((s) => s.id === song.id);
+  if (!entry) return; // Song wurde inzwischen gelöscht
+  localStorage.setItem(songKey(song.id), JSON.stringify(serialize(song)));
+  entry.updated = Date.now();
+  entry.name = song.name;
+  idx.current = song.id;
+  writeIndex(idx);
+}
+
+function emptySong() {
+  return {
+    tempo: 150, songBars: 64, nextId: 1, bausteine: {}, clips: [], sections: [],
+    tracks: [1, 2, 3, 4, 5].map((n) => ({ id: 'e' + n, name: 'Ebene ' + n })),
+  };
+}
+
+// Neuen Song anlegen: 'empty', 'demo' oder eine Kopie von `from` (Arbeits-Song). Gibt die id zurück.
+export function createSong(kind, from) {
+  const idx = ensureIndex();
+  let data, name;
+  if (kind === 'copy') { data = serialize(from); name = uniqueName(from.name + ' Kopie'); }
+  else if (kind === 'demo') { data = demoSong(); name = uniqueName('Beispiel-Song'); }
+  else { data = emptySong(); name = uniqueName('Neuer Song'); }
+  const id = addToIndex(idx, name, data);
+  writeIndex(idx);
+  return id;
+}
+
+// Song löschen. Gibt die id des Songs zurück, der danach offen sein soll.
+export function deleteSong(id) {
+  const idx = ensureIndex();
+  idx.songs = idx.songs.filter((s) => s.id !== id);
+  localStorage.removeItem(songKey(id));
+  if (!idx.songs.length) {
+    const nid = addToIndex(idx, 'Neuer Song', emptySong());
+    idx.current = nid;
+  } else if (idx.current === id) {
+    idx.current = [...idx.songs].sort((a, b) => b.updated - a.updated)[0].id;
+  }
+  writeIndex(idx);
+  return idx.current;
+}
+
+// ---------- Export und Import als Datei ----------
+
+export function exportSong(song) {
+  const file = {
+    format: FILE_FORMAT, version: 1, app: 'WebAudioTool',
+    name: song.name, exported: new Date().toISOString(),
+    song: serialize(song),
+  };
+  return JSON.stringify(file, null, 1);
+}
+
+// Datei-Inhalt prüfen und als neuen Song anlegen. Wirft einen Fehler mit verständlicher Meldung.
+export function importSong(text, fallbackName = 'Import') {
+  let file;
+  try { file = JSON.parse(text); } catch { throw new Error('Die Datei ist kein gültiger Song (kein JSON).'); }
+  // Auch einen "nackten" Song ohne Hülle akzeptieren.
+  const data = file && file.format === FILE_FORMAT ? file.song : file;
+  if (!validData(data)) throw new Error('In der Datei steckt kein Song von diesem Tool.');
+  try { hydrate(data); } catch { throw new Error('Der Song in der Datei ist beschädigt.'); }
+  const name = uniqueName(String((file && file.format === FILE_FORMAT && file.name) || fallbackName).trim().slice(0, 80) || 'Import');
+  const idx = ensureIndex();
+  const id = addToIndex(idx, name, data);
+  writeIndex(idx);
+  return id;
 }
 
 // Fehlende Zeilen ergänzen und abgeleitete Werte (Länge in Takten) berechnen.

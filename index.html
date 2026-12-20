@@ -8,6 +8,29 @@
 </head>
 <body>
   <header class="transport">
+    <div class="song-menu">
+      <button id="song-btn" class="btn song-btn" type="button" title="Songs: wechseln, neu anlegen, umbenennen, löschen, exportieren, importieren" aria-expanded="false"></button>
+      <div id="song-panel" class="song-panel" hidden>
+        <label class="song-rename">
+          <span class="muted">Name</span>
+          <input id="song-name" type="text" maxlength="80" spellcheck="false">
+        </label>
+        <div class="song-section-title muted">Deine Songs (hier im Browser gespeichert)</div>
+        <div id="song-list" class="song-list"></div>
+        <div class="song-actions">
+          <button id="song-new" class="btn small" type="button" title="Leerer Song ohne Bausteine">+ New song</button>
+          <button id="song-copy" class="btn small" type="button" title="Kopie vom offenen Song, um eine Variante auszuprobieren">⧉ Duplicate</button>
+          <button id="song-demo" class="btn small ghost" type="button" title="Den Beispiel-Song als neuen Song anlegen">+ Beispiel-Song</button>
+        </div>
+        <div class="song-section-title muted">Als Datei (Backup oder auf ein anderes Gerät mitnehmen)</div>
+        <div class="song-actions">
+          <button id="song-export" class="btn small" type="button" title="Den offenen Song als Datei herunterladen, mit allen Bausteinen und Kombis">⬇ Export</button>
+          <button id="song-import" class="btn small" type="button" title="Eine Song-Datei laden. Sie wird als neuer Song angelegt, nichts wird überschrieben.">⬆ Import</button>
+          <input id="song-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <div id="song-msg" class="song-msg" hidden></div>
+      </div>
+    </div>
     <button id="play" class="btn play" type="button" title="Abspielen ab dem grünen Startpunkt (Leertaste)">▶ Abspielen</button>
     <span id="position" class="position">Takt 1</span>
     <label class="tempo" title="Tempo in Beats per Minute. Techno ca. 130, Hardtech ca. 150, Gabber ab 170.">
@@ -36,8 +59,6 @@
     <div class="library-head">
       <h2>Bausteine</h2>
       <span class="muted">Klicken zum Bearbeiten, in die Zeitleiste ziehen zum Benutzen</span>
-      <span class="ed-spacer"></span>
-      <button id="reset" class="btn ghost small" type="button">Beispiel-Song wiederherstellen</button>
     </div>
     <div id="library" class="library-list"></div>
   </section>

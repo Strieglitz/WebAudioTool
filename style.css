@@ -402,3 +402,62 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .view-toggle button + button { border-left: 1px solid #3a4152; }
 .view-toggle button:hover { color: #ffffff; background: #1f2330; }
 .view-toggle button.on { color: #10121a; background: #e6e9f0; }
+
+/* ---------- Songs ---------- */
+.song-menu { position: relative; }
+.song-btn { font-weight: 600; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  width: 22rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.75rem;
+  background: #171a22;
+  border: 1px solid #3a4152;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.song-rename { display: flex; align-items: center; gap: 0.5rem; }
+.song-rename input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: #1c2029;
+  border: 1px solid #3a4152;
+  border-radius: 5px;
+  padding: 0.3rem 0.5rem;
+}
+.song-section-title { font-size: 12px; margin-top: 0.25rem; }
+.song-list { display: flex; flex-direction: column; gap: 2px; max-height: 15rem; overflow-y: auto; }
+.song-row { display: flex; align-items: center; gap: 0.25rem; border-radius: 5px; }
+.song-row:hover { background: #1f2330; }
+.song-row.current { background: #262b38; box-shadow: inset 3px 0 0 #2e9a68; }
+.song-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0.35rem 0.5rem;
+  cursor: pointer;
+}
+.song-row.current .song-open { cursor: default; }
+.song-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-open .muted { flex: none; font-size: 12px; }
+.song-del { flex: none; width: 24px; height: 22px; font-size: 12px; }
+.song-del.danger { border-color: #ff4d6d; color: #ff8fa3; width: auto; padding: 0 0.4rem; }
+.song-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.song-msg { font-size: 12px; color: #7fe0b0; }
+.song-msg.bad { color: #ff8fa3; }
