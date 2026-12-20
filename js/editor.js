@@ -1,8 +1,15 @@
-// Baustein bearbeiten: Name, Farbe, Symbol, Länge und das Drum-Raster.
+// Baustein bearbeiten: Name, Farbe, Symbol, Länge und das Drum-Raster
+// bzw. bei einer Kombi die kleine Zeitleiste mit ihren Teilen.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
 import { INSTRUMENTS } from './instruments.js';
-import { COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, normalize, setLength, newBaustein } from './data.js';
+import {
+  COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, DRUM_LENGTHS, KOMBI_LENGTHS,
+  normalize, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
+} from './data.js';
+import { drawCurve } from './preview.js';
+
+const LANE_H = 48;
 
 export class Editor {
   constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount }) {
@@ -10,12 +17,15 @@ export class Editor {
     this.id = null;
     this.cells = [];
     this.lastStep = -1;
+    this.back = [];       // Kombis, aus denen man per Doppelklick in ein Teil gesprungen ist
     this._build();
   }
 
   get baustein() { return this.song.bausteine[this.id]; }
 
-  open(id) {
+  open(id, keepBack = false) {
+    if (!keepBack) this.back = [];
+    if (this.player.mode === 'baustein' && this.player.bausteinId !== id) this.player.stop();
     this.id = id;
     this.root.hidden = false;
     this.render();
@@ -24,6 +34,7 @@ export class Editor {
   close() {
     if (this.player.mode === 'baustein') this.player.stop();
     this.id = null;
+    this.back = [];
     this.root.hidden = true;
     this.onClose();
   }
@@ -32,14 +43,11 @@ export class Editor {
     const r = this.root;
     r.innerHTML = `
       <div class="ed-head">
+        <button class="ed-back btn ghost small" type="button" hidden></button>
         <span class="ed-badge"></span>
         <input class="ed-name" maxlength="40" aria-label="Name" title="Name des Bausteins">
         <label class="ed-len">Länge
-          <select>
-            <option value="16">1 Takt</option>
-            <option value="32">2 Takte</option>
-            <option value="64">4 Takte</option>
-          </select>
+          <select></select>
         </label>
         <button class="ed-play btn" type="button">▶ Anhören</button>
         <span class="ed-spacer"></span>
@@ -52,6 +60,10 @@ export class Editor {
         <div class="ed-symbols"></div>
       </div>
       <div class="ed-grid-wrap"><div class="ed-grid"></div></div>
+      <div class="ed-kombi" hidden>
+        <div class="kb-ruler"></div>
+        <div class="kb-lanes"></div>
+      </div>
       <p class="ed-info"></p>`;
 
     this.badge = r.querySelector('.ed-badge');
@@ -61,6 +73,17 @@ export class Editor {
     this.delBtn = r.querySelector('.ed-del');
     this.grid = r.querySelector('.ed-grid');
     this.info = r.querySelector('.ed-info');
+    this.gridWrap = r.querySelector('.ed-grid-wrap');
+    this.kombi = r.querySelector('.ed-kombi');
+    this.kbRuler = r.querySelector('.kb-ruler');
+    this.kbLanes = r.querySelector('.kb-lanes');
+    this.backBtn = r.querySelector('.ed-back');
+    this.backBtn.addEventListener('click', () => {
+      const stack = this.back.slice(0, -1);
+      const id = this.back[this.back.length - 1];
+      if (id && this.song.bausteine[id]) this._goto(id, stack);
+    });
+    this._bindKombi();
 
     this.nameInput.addEventListener('input', () => {
       this.baustein.name = this.nameInput.value.trim() || 'Ohne Namen';
@@ -134,16 +157,35 @@ export class Editor {
   render() {
     const b = this.baustein;
     if (!b) { this.close(); return; }
+    const isKombi = b.kind === 'kombi';
+    this.root.classList.toggle('is-kombi', isKombi);
     this.root.style.setProperty('--c', b.color);
     this.nameInput.value = b.name;
+    this.lenSelect.innerHTML = '';
+    for (const steps of isKombi ? KOMBI_LENGTHS : DRUM_LENGTHS) {
+      const bars = steps / STEPS_PER_BAR;
+      this.lenSelect.add(new Option(`${bars} ${bars === 1 ? 'Takt' : 'Takte'}`, String(steps)));
+    }
     this.lenSelect.value = String(b.steps);
+    const prev = this.back.length && this.song.bausteine[this.back[this.back.length - 1]];
+    this.backBtn.hidden = !prev;
+    if (prev) this.backBtn.textContent = `← ${prev.symbol} ${prev.name}`;
+    this.gridWrap.hidden = isKombi;
+    this.kombi.hidden = !isKombi;
     this.picker.value = b.color;
     this.symOwn.value = SYMBOLS.includes(b.symbol) ? '' : b.symbol;
     for (const sw of this.root.querySelectorAll('.swatch')) sw.classList.toggle('on', sw.dataset.color === b.color);
     for (const s of this.root.querySelectorAll('.sym')) s.classList.toggle('on', s.textContent === b.symbol);
     this._renderHeader();
-    this._renderGrid();
+    if (isKombi) { this.cells = []; this._renderKombi(); } else this._renderGrid();
     this.updatePlayButton();
+  }
+
+  // Nach Änderungen von außen (z. B. etwas in die Kombi gezogen).
+  refresh() {
+    if (!this.baustein) return;
+    this._renderHeader();
+    if (this.baustein.kind === 'kombi' && !this.moving) this._renderKombi();
   }
 
   _renderHeader() {
@@ -151,10 +193,18 @@ export class Editor {
     this.badge.textContent = b.symbol;
     this.root.style.setProperty('--c', b.color);
     const uses = this.useCount()[this.id] || 0;
-    this.info.textContent = uses
-      ? `Kommt ${uses}× im Song vor. Jede Änderung hier wirkt an allen ${uses} Stellen.`
-      : 'Noch nicht im Song. Zieh den Baustein unten aus der Bibliothek in die Zeitleiste.';
-    this.delBtn.textContent = this.confirmDelete ? (uses ? `Wirklich? (${uses}× im Song)` : 'Wirklich löschen?') : 'Löschen';
+    const inKombis = kombiUses(this.song, this.id);
+    const kombiText = inKombis ? ` Steckt außerdem in ${inKombis} ${inKombis === 1 ? 'Kombi' : 'Kombis'}.` : '';
+    let text = uses
+      ? `Kommt ${uses}× im Song vor. Jede Änderung hier wirkt an allen ${uses} Stellen.${kombiText}`
+      : `Noch nicht im Song. Zieh den Baustein aus der Bibliothek in die Zeitleiste.${kombiText}`;
+    if (b.kind === 'kombi') {
+      text = (this.notice || 'Zieh Bausteine aus der Bibliothek in die Spuren hier. Ziehen: verschieben · Doppelklick: Teil bearbeiten · Rechtsklick: entfernen.') + ' ' + text;
+    }
+    this.info.textContent = text;
+    this.info.classList.toggle('warn', !!this.notice);
+    const where = uses + inKombis;
+    this.delBtn.textContent = this.confirmDelete ? (where ? `Wirklich? (überall ${where}× weg)` : 'Wirklich löschen?') : 'Löschen';
     this.delBtn.classList.toggle('danger', !!this.confirmDelete);
   }
 
@@ -253,8 +303,7 @@ export class Editor {
     this.confirmDelete = false;
     const id = this.id;
     this.close();
-    delete this.song.bausteine[id];
-    this.song.clips = this.song.clips.filter((c) => c.baustein !== id);
+    deleteBaustein(this.song, id);
     this.onChange();
   }
 
@@ -267,10 +316,198 @@ export class Editor {
   // Laufende Spalte hervorheben (-1 = keine).
   setPlayStep(step) {
     if (step === this.lastStep) return;
+    if (this.baustein && this.baustein.kind === 'kombi') {
+      this.lastStep = step;
+      if (!this.kbHead) return;
+      this.kbHead.hidden = step < 0;
+      this.kbHead.style.left = (step / this.baustein.steps) * 100 + '%';
+      return;
+    }
     for (const row of this.cells) {
       if (this.lastStep >= 0 && row[this.lastStep]) row[this.lastStep].classList.remove('now');
       if (step >= 0 && row[step]) row[step].classList.add('now');
     }
     this.lastStep = step;
+  }
+
+  // ---------- Kombi: kleine Zeitleiste aus anderen Bausteinen ----------
+
+  _renderKombi() {
+    const b = this.baustein;
+    const bars = b.bars;
+    const lenBeats = b.steps / STEPS_PER_BEAT;
+    const lanes = Math.max(2, ...b.children.map((c) => c.lane + 2));
+    this.kombi.style.setProperty('--bars', bars);
+
+    this.kbRuler.innerHTML = '';
+    for (let i = 0; i < bars; i++) {
+      const n = document.createElement('span');
+      n.textContent = String(i + 1);
+      n.style.left = (i / bars) * 100 + '%';
+      this.kbRuler.appendChild(n);
+    }
+
+    const L = this.kbLanes;
+    L.innerHTML = '';
+    L.style.height = lanes * LANE_H + 'px';
+    for (let i = 0; i < lanes; i++) {
+      const lane = document.createElement('div');
+      lane.className = 'kb-lane';
+      lane.style.top = i * LANE_H + 'px';
+      L.appendChild(lane);
+    }
+    const width = L.clientWidth;
+    b.children.forEach((c) => {
+      const cb = this.song.bausteine[c.baustein];
+      if (!cb) return;
+      const el = document.createElement('div');
+      el.className = 'kb-child';
+      el.style.setProperty('--c', cb.color);
+      el.title = `${cb.symbol} ${cb.name} · Ziehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
+      this._placeChild(el, c, cb, lenBeats);
+      const label = document.createElement('span');
+      label.className = 'kb-label';
+      label.textContent = `${cb.symbol} ${cb.name}`;
+      const canvas = document.createElement('canvas');
+      el.append(label, canvas);
+      const w = Math.max(1, (cb.steps / STEPS_PER_BEAT / lenBeats) * width - 2);
+      if (width) drawCurve(canvas, cb, w, LANE_H - 26);
+      el.addEventListener('pointerdown', (e) => this._startMove(e, c, el));
+      el.addEventListener('dblclick', () => this._goto(c.baustein, [...this.back, this.id]));
+      el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._removeChild(c); });
+      el.addEventListener('pointerenter', () => { this.hoverChild = c; });
+      el.addEventListener('pointerleave', () => { if (this.hoverChild === c) this.hoverChild = null; });
+      L.appendChild(el);
+    });
+
+    this.kbGhost = document.createElement('div');
+    this.kbGhost.className = 'kb-ghost';
+    this.kbGhost.hidden = true;
+    this.kbHead = document.createElement('div');
+    this.kbHead.className = 'kb-head';
+    this.kbHead.hidden = this.lastStep < 0;
+    if (this.lastStep >= 0) this.kbHead.style.left = (this.lastStep / b.steps) * 100 + '%';
+    L.append(this.kbGhost, this.kbHead);
+  }
+
+  // Anderen Baustein öffnen und dabei merken, wie man zurückkommt.
+  _goto(id, stack) {
+    this.onOpen(id);
+    this.back = stack;
+    this.render();
+  }
+
+  _placeChild(el, c, cb, lenBeats) {
+    el.style.left = (c.start / lenBeats) * 100 + '%';
+    el.style.width = `calc(${(cb.steps / STEPS_PER_BEAT / lenBeats) * 100}% - 2px)`;
+    el.style.top = c.lane * LANE_H + 4 + 'px';
+    el.style.height = LANE_H - 8 + 'px';
+  }
+
+  _bindKombi() {
+    window.addEventListener('resize', () => { if (this.baustein && this.baustein.kind === 'kombi') this._renderKombi(); });
+    window.addEventListener('keydown', (e) => {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && this.hoverChild && !e.target.closest('input, [contenteditable]')) {
+        e.preventDefault();
+        this._removeChild(this.hoverChild);
+      }
+    });
+  }
+
+  // Wohin käme ein Teil, wenn man es an dieser Bildschirmstelle loslässt? null = außerhalb.
+  // offset: an welcher Stelle (in Schlägen) man das Teil festhält. Rastet auf ganze Takte ein.
+  _kombiPos(clientX, clientY, childId, offset = 0) {
+    const b = this.baustein;
+    if (!b || b.kind !== 'kombi' || this.root.hidden) return null;
+    const r = this.kbLanes.getBoundingClientRect();
+    if (clientX < r.left - 10 || clientX > r.right + 10 || clientY < r.top - 10 || clientY > r.bottom + 10) return null;
+    const cb = this.song.bausteine[childId];
+    const lenBeats = b.steps / STEPS_PER_BEAT;
+    const childBeats = cb.steps / STEPS_PER_BEAT;
+    const beat = ((clientX - r.left) / r.width) * lenBeats - offset;
+    const snapped = Math.round(beat / BEATS_PER_BAR) * BEATS_PER_BAR;
+    const lanes = Math.round(r.height / LANE_H);
+    return {
+      start: Math.max(0, Math.min(snapped, lenBeats - childBeats)),
+      lane: Math.max(0, Math.min(lanes - 1, Math.floor((clientY - r.top) / LANE_H))),
+    };
+  }
+
+  // Vorschau beim Hineinziehen aus der Bibliothek. id = null blendet sie aus.
+  showGhost(id, clientX, clientY) {
+    if (!this.kbGhost) return;
+    const pos = id ? this._kombiPos(clientX, clientY, id) : null;
+    if (!pos) { this.kbGhost.hidden = true; return; }
+    const cb = this.song.bausteine[id];
+    const bad = contains(this.song, id, this.id);
+    this.kbGhost.hidden = false;
+    this.kbGhost.classList.toggle('bad', bad);
+    this.kbGhost.textContent = bad ? 'Geht nicht: würde sich selbst enthalten' : `${cb.symbol} ${cb.name}`;
+    this._placeChild(this.kbGhost, pos, cb, this.baustein.steps / STEPS_PER_BEAT);
+  }
+
+  // Baustein aus der Bibliothek in die Kombi fallen lassen. true, wenn er dort gelandet ist.
+  dropAt(id, clientX, clientY) {
+    const pos = this._kombiPos(clientX, clientY, id);
+    if (!pos) return false;
+    if (contains(this.song, id, this.id)) {
+      const cb = this.song.bausteine[id];
+      this._notice(id === this.id
+        ? 'Eine Kombi kann sich nicht selbst enthalten.'
+        : `${cb.name} enthält schon diese Kombi, deshalb geht das nicht (sonst gäbe es eine Endlosschleife).`);
+      return true; // trotzdem "verbraucht", damit nichts in der Zeitleiste landet
+    }
+    this.baustein.children.push({ baustein: id, ...pos });
+    this.notice = null;
+    return true;
+  }
+
+  _notice(text) {
+    this.notice = text;
+    this._renderHeader();
+    clearTimeout(this._noticeTimer);
+    this._noticeTimer = setTimeout(() => { this.notice = null; if (this.id) this._renderHeader(); }, 5000);
+  }
+
+  _removeChild(c) {
+    const b = this.baustein;
+    const i = b.children.indexOf(c);
+    if (i < 0) return;
+    b.children.splice(i, 1);
+    this.hoverChild = null;
+    resolveAll(this.song);
+    this.onChange();
+  }
+
+  _startMove(e, c, el) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    const b = this.baustein;
+    const lenBeats = b.steps / STEPS_PER_BEAT;
+    const r = this.kbLanes.getBoundingClientRect();
+    const offset = ((e.clientX - r.left) / r.width) * lenBeats - c.start;
+    const cb = this.song.bausteine[c.baustein];
+    this.moving = { moved: false };
+    el.classList.add('moving');
+    const move = (ev) => {
+      const pos = this._kombiPos(ev.clientX, ev.clientY, c.baustein, offset);
+      if (!pos || (pos.start === c.start && pos.lane === c.lane)) return;
+      Object.assign(c, pos);
+      this.moving.moved = true;
+      this._placeChild(el, c, cb, lenBeats);
+    };
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      el.classList.remove('moving');
+      const moved = this.moving.moved;
+      this.moving = null;
+      if (moved) this.onChange();
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
   }
 }

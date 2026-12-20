@@ -1,4 +1,5 @@
-import { loadSong, saveSong, resetSong, newBaustein, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, resetSong, newBaustein, resolveAll, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { drawCurve } from './preview.js';
 import { Timeline } from './timeline.js';
 import { Sound } from './sounds.js';
 import { Player } from './player.js';
@@ -14,7 +15,9 @@ const player = new Player(sound, song);
 
 let saveTimer = 0;
 function changed() {
+  resolveAll(song);
   timeline.requestDraw();
+  if (editor.id) editor.refresh();
   renderLibrary();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => saveSong(song), 300);
@@ -67,8 +70,9 @@ const timeline = new Timeline({
     const title = document.createElement('strong');
     title.style.color = b.color;
     title.textContent = `${b.symbol} ${b.name}`;
+    const kombi = b.kind === 'kombi' ? `Kombi aus ${b.children.length} Teilen · ` : '';
     tooltip.append(title, document.createElement('br'),
-      `${b.bars} ${taktWort(b.bars)} lang · kommt ${uses}× vor`, document.createElement('br'));
+      `${kombi}${b.bars} ${taktWort(b.bars)} lang · kommt ${uses}× vor`, document.createElement('br'));
     const muted = document.createElement('span');
     muted.className = 'muted';
     muted.textContent = `startet bei Takt ${startBar} · Doppelklick: bearbeiten`;
@@ -223,24 +227,34 @@ function renderLibrary() {
     canvas.height = 36;
     const meta = document.createElement('div');
     meta.className = 'card-meta';
-    meta.textContent = `${b.bars} ${taktWort(b.bars)} · ${uses[id] || 0}× im Song`;
+    meta.textContent = `${b.kind === 'kombi' ? 'Kombi · ' : ''}${b.bars} ${taktWort(b.bars)} · ${uses[id] || 0}× im Song`;
+    if (b.kind === 'kombi') card.classList.add('kombi-card');
     card.append(title, canvas, meta);
-    drawPreview(canvas, b);
+    drawCurve(canvas, b, 160, 36);
     card.addEventListener('mouseenter', () => { if (!drag) { timeline.hover = { baustein: id }; timeline.requestDraw(); } });
     card.addEventListener('mouseleave', () => { if (!drag) { timeline.hover = null; timeline.requestDraw(); } });
     card.addEventListener('pointerdown', (e) => startCardDrag(e, id, card));
     library.appendChild(card);
   }
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.className = 'card add-card';
-  add.textContent = '+ Neuer Baustein';
-  add.addEventListener('click', () => {
-    const id = newBaustein(song);
-    changed();
-    openEditor(id);
-  });
-  library.appendChild(add);
+  const adds = document.createElement('div');
+  adds.className = 'add-cards';
+  for (const [kind, text, tip] of [
+    ['drum', '+ Neuer Baustein', 'Ein leeres Drum-Raster'],
+    ['kombi', '+ Neue Kombi', 'Ein Baustein, der aus anderen Bausteinen besteht'],
+  ]) {
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'card add-card';
+    add.textContent = text;
+    add.title = tip;
+    add.addEventListener('click', () => {
+      const id = newBaustein(song, null, kind);
+      changed();
+      openEditor(id);
+    });
+    adds.appendChild(add);
+  }
+  library.appendChild(adds);
 }
 
 // Karte in die Zeitleiste ziehen. Ein Klick ohne Ziehen öffnet den Editor.
@@ -269,6 +283,7 @@ function startCardDrag(e, id, card) {
     dragGhost.style.top = ev.clientY + 'px';
     timeline.ghost = ghostAt(ev);
     timeline.requestDraw();
+    editor.showGhost(id, ev.clientX, ev.clientY);
   };
   const up = (ev) => {
     card.removeEventListener('pointermove', move);
@@ -276,12 +291,16 @@ function startCardDrag(e, id, card) {
     card.removeEventListener('pointercancel', up);
     const wasActive = drag.active;
     const g = wasActive ? ghostAt(ev) : null;
+    const k = wasActive && ev.type === 'pointerup' ? editor.dropAt(id, ev.clientX, ev.clientY) : false;
+    editor.showGhost(null);
     drag = null;
     dragGhost.hidden = true;
     document.body.classList.remove('drag-card');
     timeline.ghost = null;
     timeline.hover = null;
-    if (g && ev.type === 'pointerup') {
+    if (k) {
+      changed();
+    } else if (g && ev.type === 'pointerup') {
       song.clips.push({ track: g.track, baustein: id, start: g.start });
       changed();
     } else if (!wasActive && ev.type === 'pointerup') {
@@ -299,31 +318,6 @@ function ghostAt(ev) {
   if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top + 46 || ev.clientY > r.bottom) return null;
   const pos = timeline.positionAt(ev.clientX - r.left, ev.clientY - r.top, song.bausteine[drag.id]);
   return { baustein: drag.id, ...pos };
-}
-
-function drawPreview(canvas, b) {
-  const dpr = window.devicePixelRatio || 1;
-  const w = canvas.width, h = canvas.height;
-  canvas.style.width = w + 'px';
-  canvas.style.height = h + 'px';
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
-  const pts = b.curve;
-  ctx.beginPath();
-  ctx.moveTo(0, h);
-  for (let i = 0; i < w; i++) {
-    const a = Math.floor((i / w) * pts.length);
-    const e = Math.max(a + 1, Math.floor(((i + 1) / w) * pts.length));
-    let v = 0;
-    for (let k = a; k < e; k++) v = Math.max(v, pts[k]);
-    ctx.lineTo(i + 0.5, h - v * (h - 2));
-  }
-  ctx.lineTo(w, h);
-  ctx.closePath();
-  ctx.fillStyle = b.color;
-  ctx.fill();
 }
 
 renderLibrary();

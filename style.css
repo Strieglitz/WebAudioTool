@@ -287,3 +287,58 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .cell.now { box-shadow: inset 0 0 0 2px #ffffff; }
 .cell.on.now { filter: brightness(1.35); }
 .ed-info { margin: 0.5rem 0 0; color: #9aa3b8; font-size: 12px; }
+
+/* ---------- Kombi-Bausteine ---------- */
+.add-cards { display: flex; flex-direction: column; gap: 0.5rem; }
+.add-cards .add-card { min-height: 42px; }
+.ed-kombi { --bars: 4; position: relative; margin-top: 0.3rem; }
+.kb-ruler { position: relative; height: 18px; font-size: 11px; color: #8a93a8; }
+.kb-ruler span { position: absolute; top: 2px; padding-left: 4px; border-left: 1px solid #3a4152; }
+.kb-lanes {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #2c3242;
+  border-radius: 6px;
+  background-image: linear-gradient(to right, rgba(255,255,255,0.09) 1px, transparent 1px);
+  background-size: calc(100% / var(--bars)) 100%;
+}
+.kb-lane { position: absolute; left: 0; right: 0; height: 48px; border-bottom: 1px solid #1f2330; }
+.kb-lane:nth-child(odd) { background: rgba(255,255,255,0.02); }
+.kb-child, .kb-ghost {
+  position: absolute;
+  margin-left: 1px;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--c) 90%, transparent);
+  background: color-mix(in srgb, var(--c) 26%, #151820);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.kb-child:hover { border-color: #ffffff; }
+.kb-child.moving { cursor: grabbing; opacity: 0.85; z-index: 2; }
+.kb-label {
+  display: block;
+  padding: 0 0.35rem;
+  height: 17px;
+  line-height: 17px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c) 85%, transparent);
+  color: #10121a;
+}
+.kb-child canvas { display: block; margin-top: 2px; }
+.kb-ghost {
+  --c: #ffffff;
+  border: 2px dashed #ffffff;
+  background: rgba(255,255,255,0.12);
+  padding: 0.3rem;
+  font-size: 11px;
+  pointer-events: none;
+  z-index: 3;
+}
+.kb-ghost.bad { border-color: #ff4d6d; color: #ff8fa3; background: rgba(255,77,109,0.15); }
+.kb-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ffffff; pointer-events: none; z-index: 4; }
+.ed-info.warn { color: #ff8fa3; }
