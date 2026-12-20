@@ -1,5 +1,6 @@
 // Zeitleiste: zeichnet Spuren, Takt-Lineal, Abschnitte und Clips auf ein Canvas.
 // Zoom mit Mausrad oder Touchpad, Verschieben mit Ziehen, seitlichem Scrollen oder der Übersicht unten.
+// Clips lassen sich ziehen (verschieben), per Rechtsklick entfernen und per Doppelklick bearbeiten.
 
 import { BEATS_PER_BAR } from './data.js';
 
@@ -9,7 +10,7 @@ const MIN_PX_PER_BEAT_LIMIT = 0.5;
 const MAX_PX_PER_BEAT = 480; // so nah, dass man einzelne Sechzehntel sieht
 
 export class Timeline {
-  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover }) {
+  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.minimap = minimap;
@@ -18,14 +19,18 @@ export class Timeline {
     this.rowHeight = rowHeight;
     this.onViewChange = onViewChange || (() => {});
     this.onHover = onHover || (() => {});
+    this.onSeek = onSeek || (() => {});
+    this.onOpen = onOpen || (() => {});
+    this.onChange = onChange || (() => {});
 
     this.songBeats = song.songBars * BEATS_PER_BAR;
     this.startBeat = 0;     // linker Rand der Ansicht
     this.pxPerBeat = 10;
     this.hover = null;      // Clip unter der Maus
+    this.ghost = null;      // Vorschau beim Hineinziehen { baustein, track, start }
+    this.playBeat = null;   // Abspielposition
+    this.cursorBeat = 0;    // Startpunkt fürs Abspielen
     this.trackIndex = new Map(song.tracks.map((t, i) => [t.id, i]));
-    this.useCount = {};
-    for (const c of song.clips) this.useCount[c.baustein] = (this.useCount[c.baustein] || 0) + 1;
 
     this._raf = 0;
     this._bindEvents();
@@ -34,6 +39,20 @@ export class Timeline {
   }
 
   // ---------- Ansicht ----------
+
+  get useCount() {
+    const n = {};
+    for (const c of this.song.clips) n[c.baustein] = (n[c.baustein] || 0) + 1;
+    return n;
+  }
+
+  setSong(song) {
+    this.song = song;
+    this.songBeats = song.songBars * BEATS_PER_BAR;
+    this.trackIndex = new Map(song.tracks.map((t, i) => [t.id, i]));
+    this.hover = null;
+    this._changed();
+  }
 
   get width() { return this.canvas.clientWidth; }
   get visibleBeats() { return this.width / this.pxPerBeat; }
@@ -128,10 +147,28 @@ export class Timeline {
     // Ziehen zum Verschieben, zwei Finger zum Zoomen (Touchscreen).
     const pointers = new Map();
     let lastPinch = null;
+    let move = null; // Clip, der gerade gezogen wird
     c.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      // Klick ins Lineal: Startpunkt setzen.
+      if (e.offsetY < RULER_H && !pointers.size) {
+        const beat = Math.floor((this.startBeat + e.offsetX / this.pxPerBeat) / BEATS_PER_BAR) * BEATS_PER_BAR;
+        this.cursorBeat = clamp(beat, 0, this.songBeats - BEATS_PER_BAR);
+        this.onSeek(this.cursorBeat);
+        this.requestDraw();
+        return;
+      }
       c.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
-      c.classList.add('dragging');
+      const clip = pointers.size === 1 ? this.clipAt(e.offsetX, e.offsetY) : null;
+      if (clip) {
+        const beat = this.startBeat + e.offsetX / this.pxPerBeat;
+        move = { clip, offset: beat - clip.start, start: clip.start, track: clip.track, moved: false };
+        this.onHover(null);
+      } else {
+        move = null;
+        c.classList.add('dragging');
+      }
     });
     c.addEventListener('pointermove', (e) => {
       const prev = pointers.get(e.pointerId);
@@ -141,7 +178,15 @@ export class Timeline {
       }
       const cur = { x: e.offsetX, y: e.offsetY };
       pointers.set(e.pointerId, cur);
-      if (pointers.size === 1) {
+      if (move && pointers.size === 1) {
+        const pos = this.positionAt(e.offsetX, e.offsetY, this.song.bausteine[move.clip.baustein], move.offset);
+        if (pos.start !== move.clip.start || pos.track !== move.clip.track) {
+          move.clip.start = pos.start;
+          move.clip.track = pos.track;
+          move.moved = true;
+          this.requestDraw();
+        }
+      } else if (pointers.size === 1) {
         this.panBy(-(cur.x - prev.x) / this.pxPerBeat);
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
@@ -152,16 +197,33 @@ export class Timeline {
       }
     });
     const end = (e) => {
+      if (!pointers.has(e.pointerId)) return;
       pointers.delete(e.pointerId);
       if (pointers.size < 2) lastPinch = null;
-      if (pointers.size === 0) c.classList.remove('dragging');
+      if (pointers.size === 0) {
+        c.classList.remove('dragging');
+        if (move && move.moved) this.onChange();
+        move = null;
+      }
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
     c.addEventListener('pointerleave', () => { if (!pointers.size) this._setHover(null); });
 
-    // Doppelklick: auf diese Stelle hineinzoomen.
-    c.addEventListener('dblclick', (e) => this.zoomAt(2.5, e.offsetX));
+    // Doppelklick: auf einen Clip = Baustein bearbeiten, sonst hineinzoomen.
+    c.addEventListener('dblclick', (e) => {
+      const clip = this.clipAt(e.offsetX, e.offsetY);
+      if (clip) this.onOpen(clip.baustein);
+      else if (e.offsetY >= RULER_H) this.zoomAt(2.5, e.offsetX);
+    });
+
+    // Rechtsklick auf einen Clip: entfernen.
+    c.addEventListener('contextmenu', (e) => {
+      const clip = this.clipAt(e.offsetX, e.offsetY);
+      if (!clip) return;
+      e.preventDefault();
+      this.removeClip(clip);
+    });
 
     // Übersicht unten: klicken oder ziehen springt an die Stelle.
     const m = this.minimap;
@@ -178,13 +240,33 @@ export class Timeline {
     window.addEventListener('resize', () => this.resize());
   }
 
+  removeClip(clip) {
+    const i = this.song.clips.indexOf(clip);
+    if (i < 0) return;
+    this.song.clips.splice(i, 1);
+    this._setHover(null);
+    this.onChange();
+    this.requestDraw();
+  }
+
+  // Wo würde ein Baustein landen, wenn man ihn hier ablegt? Rastet auf ganze Takte ein.
+  // offset: an welcher Stelle (in Schlägen) man den Baustein festhält.
+  positionAt(x, y, b, offset = 0) {
+    const row = clamp(Math.floor((y - RULER_H) / this.rowHeight), 0, this.song.tracks.length - 1);
+    const len = b.bars * BEATS_PER_BAR;
+    const beat = this.startBeat + x / this.pxPerBeat - offset;
+    const snapped = Math.round(beat / BEATS_PER_BAR) * BEATS_PER_BAR;
+    return { track: this.song.tracks[row].id, start: clamp(snapped, 0, this.songBeats - len) };
+  }
+
   clipAt(x, y) {
     if (y < RULER_H) return null;
     const row = Math.floor((y - RULER_H) / this.rowHeight);
     const track = this.song.tracks[row];
     if (!track) return null;
     const beat = this.startBeat + x / this.pxPerBeat;
-    for (const clip of this.song.clips) {
+    for (let i = this.song.clips.length - 1; i >= 0; i--) {
+      const clip = this.song.clips[i];
       if (clip.track !== track.id) continue;
       const len = this.song.bausteine[clip.baustein].bars * BEATS_PER_BAR;
       if (beat >= clip.start && beat < clip.start + len) return clip;
@@ -193,7 +275,9 @@ export class Timeline {
   }
 
   _updateHover(x, y, clientX, clientY) {
-    this._setHover(this.clipAt(x, y), clientX, clientY);
+    const clip = this.clipAt(x, y);
+    this.canvas.style.cursor = y < RULER_H ? 'pointer' : clip ? 'move' : '';
+    this._setHover(clip, clientX, clientY);
   }
 
   _setHover(clip, clientX, clientY) {
@@ -203,7 +287,7 @@ export class Timeline {
     this.onHover(clip ? {
       clip,
       baustein: this.song.bausteine[clip.baustein],
-      uses: this.useCount[clip.baustein],
+      uses: this.useCount[clip.baustein] || 0,
       clientX, clientY,
     } : null);
   }
@@ -225,8 +309,53 @@ export class Timeline {
 
     this._drawGrid(w, h);
     this._drawClips(w);
+    this._drawGhost();
     this._drawSections(w);
     this._drawRuler(w);
+    this._drawPlayhead(h);
+  }
+
+  _drawGhost() {
+    const g = this.ghost;
+    if (!g) return;
+    const { ctx } = this;
+    const b = this.song.bausteine[g.baustein];
+    const x0 = this._x(g.start);
+    const bw = b.bars * BEATS_PER_BAR * this.pxPerBeat;
+    const y = RULER_H + this.trackIndex.get(g.track) * this.rowHeight + 6;
+    const h = this.rowHeight - 12;
+    ctx.save();
+    roundRect(ctx, x0 + 1, y + 1, bw - 2, h - 2, Math.min(6, bw / 2));
+    ctx.fillStyle = withAlpha(b.color, 0.3);
+    ctx.fill();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawPlayhead(h) {
+    const { ctx } = this;
+    // Startpunkt: kleines Dreieck im Lineal
+    const cx = Math.round(this._x(this.cursorBeat)) + 0.5;
+    ctx.save();
+    ctx.fillStyle = '#7ee0a1';
+    ctx.beginPath();
+    ctx.moveTo(cx - 6, SECTION_H);
+    ctx.lineTo(cx + 6, SECTION_H);
+    ctx.lineTo(cx, SECTION_H + 9);
+    ctx.closePath();
+    ctx.fill();
+    if (this.playBeat != null) {
+      const x = Math.round(this._x(this.playBeat)) + 0.5;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x - 1, SECTION_H, 2, h - SECTION_H);
+    } else {
+      ctx.fillStyle = 'rgba(126,224,161,0.5)';
+      ctx.fillRect(cx - 0.5, RULER_H, 1, h - RULER_H);
+    }
+    ctx.restore();
   }
 
   // Wie fein das Raster ist, hängt vom Zoom ab.
@@ -411,6 +540,10 @@ export class Timeline {
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(vx + 0.75, 0.75, vw - 1.5, h - 1.5);
+    if (this.playBeat != null) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(this.playBeat * scale - 1, 0, 2, h);
+    }
   }
 }
 

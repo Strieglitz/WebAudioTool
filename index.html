@@ -3,10 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WebAudioTool – Zeitleiste</title>
+  <title>WebAudioTool</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <header class="transport">
+    <button id="play" class="btn play" type="button" title="Abspielen ab dem grünen Startpunkt (Leertaste)">▶ Abspielen</button>
+    <span id="position" class="position">Takt 1</span>
+    <label class="tempo" title="Wie schnell der Song läuft, in Schlägen pro Minute. Techno ca. 130, Hardtech ca. 150, Gabber ab 170.">
+      Tempo <input id="tempo" type="number" min="60" max="260" step="1"> <span class="muted">Schläge/Min.</span>
+    </label>
+  </header>
+
   <main class="arranger">
     <aside class="track-heads" id="track-heads"></aside>
     <div class="lanes">
@@ -18,14 +26,22 @@
     <div class="overview-label">Übersicht</div>
     <canvas id="minimap"></canvas>
   </section>
-  <p class="hint">Mausrad: zoomen · Shift + Mausrad oder seitlich wischen: verschieben · Ziehen: verschieben · Doppelklick: hineinzoomen · Taste 0: ganzer Song · Ebenen-Namen anklicken zum Umbenennen</p>
+  <p class="hint">Mausrad: zoomen · Shift + Mausrad, seitlich wischen oder freie Fläche ziehen: verschieben · Baustein ziehen: umsetzen · Doppelklick auf Baustein: bearbeiten · Rechtsklick oder Entf: entfernen · Klick ins Lineal: Startpunkt · Leertaste: Play/Stopp · Taste 0: ganzer Song</p>
 
   <section class="library">
-    <h2>Bausteine</h2>
+    <div class="library-head">
+      <h2>Bausteine</h2>
+      <span class="muted">Klicken zum Bearbeiten, in die Zeitleiste ziehen zum Benutzen</span>
+      <span class="ed-spacer"></span>
+      <button id="reset" class="btn ghost small" type="button">Beispiel-Song wiederherstellen</button>
+    </div>
     <div id="library" class="library-list"></div>
   </section>
 
+  <section id="editor" class="editor" hidden></section>
+
   <div id="tooltip" class="tooltip" hidden></div>
+  <div id="drag-ghost" class="drag-ghost" hidden></div>
 
   <script type="module" src="js/main.js"></script>
 </body>
