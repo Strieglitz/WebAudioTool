@@ -122,6 +122,16 @@ export function loadSong() {
   song.BEATS_PER_BAR = BEATS_PER_BAR;
   for (const b of Object.values(song.bausteine)) normalize(b);
   song.clips = song.clips.filter((c) => song.bausteine[c.baustein]);
+  // Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Gespeichert als Liste der Schritte.
+  const total = song.songBars * STEPS_PER_BAR;
+  const free = song.free || {};
+  song.free = {};
+  for (const inst of INSTRUMENTS) {
+    const row = new Uint8Array(total);
+    for (const s of free[inst.id] || []) if (s >= 0 && s < total) row[s] = 1;
+    song.free[inst.id] = row;
+  }
+  song.soundLane = { pos: 'bottom', big: false, ...(song.soundLane || {}) };
   resolveAll(song);
   return song;
 }
@@ -142,6 +152,8 @@ export function saveSong(song) {
     tempo: song.tempo, songBars: song.songBars, nextId: song.nextId,
     bausteine, tracks: song.tracks, sections: song.sections,
     clips: song.clips.map(({ track, baustein, start }) => ({ track, baustein, start })),
+    free: Object.fromEntries(Object.entries(song.free).map(([id, row]) => [id, [...row.keys()].filter((i) => row[i])])),
+    soundLane: song.soundLane,
   };
   localStorage.setItem(STORE_KEY, JSON.stringify(data));
 }

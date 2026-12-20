@@ -1,5 +1,6 @@
 import { loadSong, saveSong, resetSong, newBaustein, resolveAll, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawCurve } from './preview.js';
+import { INSTRUMENTS } from './instruments.js';
 import { Timeline } from './timeline.js';
 import { Sound } from './sounds.js';
 import { Player } from './player.js';
@@ -28,6 +29,7 @@ function changed() {
 const heads = document.getElementById('track-heads');
 function renderHeads() {
   heads.innerHTML = '<div class="head-spacer"></div>';
+  if (song.soundLane.pos === 'top') heads.appendChild(soundHead());
   for (const t of song.tracks) {
     const head = document.createElement('div');
     head.className = 'track-head';
@@ -49,9 +51,59 @@ function renderHeads() {
     head.appendChild(label);
     heads.appendChild(head);
   }
+  if (song.soundLane.pos !== 'top') heads.appendChild(soundHead());
 }
-renderHeads();
 
+// Kopf der Sound-Ebene: Name, Knöpfe (oben/unten, größer/kleiner) und die Namen der Sounds.
+function soundHead() {
+  const head = document.createElement('div');
+  head.className = 'sound-head';
+  head.style.height = timeline.soundH + 'px';
+  head.style.setProperty('--row', timeline.soundRowH + 'px');
+  const side = document.createElement('div');
+  side.className = 'sound-side';
+  const name = document.createElement('span');
+  name.className = 'sound-title';
+  name.textContent = 'Sounds';
+  name.title = 'Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Hineinzoomen und Kästchen anklicken.';
+  const btn = (text, title, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mini-btn';
+    b.textContent = text;
+    b.title = title;
+    b.addEventListener('click', fn);
+    return b;
+  };
+  const top = song.soundLane.pos === 'top';
+  side.append(name,
+    btn(top ? '⤓' : '⤒', top ? 'Sound-Ebene nach unten' : 'Sound-Ebene nach oben', () => {
+      song.soundLane.pos = top ? 'bottom' : 'top';
+      layoutChanged();
+    }),
+    btn(song.soundLane.big ? '−' : '+', song.soundLane.big ? 'Sound-Ebene kleiner' : 'Sound-Ebene größer', () => {
+      song.soundLane.big = !song.soundLane.big;
+      layoutChanged();
+    }));
+  const names = document.createElement('div');
+  names.className = 'sound-names';
+  for (const inst of INSTRUMENTS) {
+    const n = document.createElement('button');
+    n.type = 'button';
+    n.textContent = inst.name;
+    n.title = `${inst.name} · Klicken zum Anhören`;
+    n.addEventListener('click', () => sound.play(inst.id));
+    names.appendChild(n);
+  }
+  head.append(side, names);
+  return head;
+}
+
+function layoutChanged() {
+  timeline.resize();
+  renderHeads();
+  changed();
+}
 // ---------- Zeitleiste ----------
 
 const tooltip = document.getElementById('tooltip');
@@ -87,7 +139,9 @@ const timeline = new Timeline({
   },
   onOpen: (id) => openEditor(id),
   onChange: changed,
+  onPreview: (id) => { if (!player.playing) sound.play(id); },
 });
+renderHeads();
 
 // ---------- Baustein-Editor ----------
 
@@ -316,6 +370,7 @@ function startCardDrag(e, id, card) {
 function ghostAt(ev) {
   const r = timeline.canvas.getBoundingClientRect();
   if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top + 46 || ev.clientY > r.bottom) return null;
+  if (timeline.inSound(ev.clientY - r.top)) return null;
   const pos = timeline.positionAt(ev.clientX - r.left, ev.clientY - r.top, song.bausteine[drag.id]);
   return { baustein: drag.id, ...pos };
 }
@@ -340,6 +395,7 @@ resetBtn.addEventListener('click', () => {
   Object.assign(song, fresh);
   tempoInput.value = song.tempo;
   timeline.setSong(song);
+  timeline.resize();
   timeline.cursorBeat = 0;
   renderHeads();
   renderLibrary();
