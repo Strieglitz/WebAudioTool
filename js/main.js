@@ -1,4 +1,4 @@
-import { loadSong, saveSong, resetSong, newBaustein, resolveAll, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, resetSong, newBaustein, resolveAll, snapOf, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
 import { INSTRUMENTS } from './instruments.js';
 import { Timeline } from './timeline.js';
@@ -117,7 +117,11 @@ const timeline = new Timeline({
   onHover: (info) => {
     if (!info) { tooltip.hidden = true; return; }
     const { baustein: b, uses, clip, clientX, clientY } = info;
-    const startBar = clip.start / BEATS_PER_BAR + 1;
+    const bar = Math.floor(clip.start / BEATS_PER_BAR) + 1;
+    const inBar = clip.start - (bar - 1) * BEATS_PER_BAR;
+    const beatNo = Math.floor(inBar) + 1;
+    const stepNo = Math.round((inBar - Math.floor(inBar)) * STEPS_PER_BEAT) + 1;
+    const startBar = inBar === 0 ? `Takt ${bar}` : `Takt ${bar}, Beat ${beatNo}${stepNo > 1 ? `, Step ${stepNo}` : ''}`;
     tooltip.innerHTML = '';
     const title = document.createElement('strong');
     title.style.color = b.color;
@@ -127,7 +131,7 @@ const timeline = new Timeline({
       `${kombi}${b.bars} ${taktWort(b.bars)} lang · kommt ${uses}× vor`, document.createElement('br'));
     const muted = document.createElement('span');
     muted.className = 'muted';
-    muted.textContent = `startet bei Takt ${startBar} · Doppelklick: bearbeiten`;
+    muted.textContent = `startet bei ${startBar} · Doppelklick: bearbeiten`;
     tooltip.append(muted);
     tooltip.hidden = false;
     tooltip.style.left = clientX + 14 + 'px';
@@ -353,7 +357,7 @@ function startCardDrag(e, id, card) {
     dragGhost.style.top = ev.clientY + 'px';
     timeline.ghost = ghostAt(ev);
     timeline.requestDraw();
-    editor.showGhost(id, ev.clientX, ev.clientY);
+    editor.showGhost(id, ev.clientX, ev.clientY, snapOf(ev));
   };
   const up = (ev) => {
     card.removeEventListener('pointermove', move);
@@ -361,7 +365,7 @@ function startCardDrag(e, id, card) {
     card.removeEventListener('pointercancel', up);
     const wasActive = drag.active;
     const g = wasActive ? ghostAt(ev) : null;
-    const k = wasActive && ev.type === 'pointerup' ? editor.dropAt(id, ev.clientX, ev.clientY) : false;
+    const k = wasActive && ev.type === 'pointerup' ? editor.dropAt(id, ev.clientX, ev.clientY, snapOf(ev)) : false;
     editor.showGhost(null);
     drag = null;
     dragGhost.hidden = true;
@@ -387,7 +391,7 @@ function ghostAt(ev) {
   const r = timeline.canvas.getBoundingClientRect();
   if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top + 46 || ev.clientY > r.bottom) return null;
   if (timeline.inSound(ev.clientY - r.top)) return null;
-  const pos = timeline.positionAt(ev.clientX - r.left, ev.clientY - r.top, song.bausteine[drag.id]);
+  const pos = timeline.positionAt(ev.clientX - r.left, ev.clientY - r.top, song.bausteine[drag.id], 0, snapOf(ev));
   return { baustein: drag.id, ...pos };
 }
 

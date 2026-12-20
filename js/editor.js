@@ -5,7 +5,7 @@
 import { INSTRUMENTS } from './instruments.js';
 import {
   COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, DRUM_LENGTHS, KOMBI_LENGTHS,
-  normalize, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
+  snapOf, normalize, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
 } from './data.js';
 import { drawPreview } from './preview.js';
 
@@ -416,8 +416,8 @@ export class Editor {
   }
 
   // Wohin käme ein Teil, wenn man es an dieser Bildschirmstelle loslässt? null = außerhalb.
-  // offset: an welcher Stelle (in Schlägen) man das Teil festhält. Rastet auf ganze Takte ein.
-  _kombiPos(clientX, clientY, childId, offset = 0) {
+  // offset: an welcher Stelle (in Schlägen) man das Teil festhält. Rastet auf Takte, Beats oder Steps ein (snapOf).
+  _kombiPos(clientX, clientY, childId, offset = 0, snap = BEATS_PER_BAR) {
     const b = this.baustein;
     if (!b || b.kind !== 'kombi' || this.root.hidden) return null;
     const r = this.kbLanes.getBoundingClientRect();
@@ -426,7 +426,7 @@ export class Editor {
     const lenBeats = b.steps / STEPS_PER_BEAT;
     const childBeats = cb.steps / STEPS_PER_BEAT;
     const beat = ((clientX - r.left) / r.width) * lenBeats - offset;
-    const snapped = Math.round(beat / BEATS_PER_BAR) * BEATS_PER_BAR;
+    const snapped = Math.round(beat / snap) * snap;
     const lanes = Math.round(r.height / LANE_H);
     return {
       start: Math.max(0, Math.min(snapped, lenBeats - childBeats)),
@@ -435,9 +435,9 @@ export class Editor {
   }
 
   // Vorschau beim Hineinziehen aus der Bibliothek. id = null blendet sie aus.
-  showGhost(id, clientX, clientY) {
+  showGhost(id, clientX, clientY, snap) {
     if (!this.kbGhost) return;
-    const pos = id ? this._kombiPos(clientX, clientY, id) : null;
+    const pos = id ? this._kombiPos(clientX, clientY, id, 0, snap) : null;
     if (!pos) { this.kbGhost.hidden = true; return; }
     const cb = this.song.bausteine[id];
     const bad = contains(this.song, id, this.id);
@@ -448,8 +448,8 @@ export class Editor {
   }
 
   // Baustein aus der Bibliothek in die Kombi fallen lassen. true, wenn er dort gelandet ist.
-  dropAt(id, clientX, clientY) {
-    const pos = this._kombiPos(clientX, clientY, id);
+  dropAt(id, clientX, clientY, snap) {
+    const pos = this._kombiPos(clientX, clientY, id, 0, snap);
     if (!pos) return false;
     if (contains(this.song, id, this.id)) {
       const cb = this.song.bausteine[id];
@@ -492,7 +492,7 @@ export class Editor {
     this.moving = { moved: false };
     el.classList.add('moving');
     const move = (ev) => {
-      const pos = this._kombiPos(ev.clientX, ev.clientY, c.baustein, offset);
+      const pos = this._kombiPos(ev.clientX, ev.clientY, c.baustein, offset, snapOf(ev));
       if (!pos || (pos.start === c.start && pos.lane === c.lane)) return;
       Object.assign(c, pos);
       this.moving.moved = true;

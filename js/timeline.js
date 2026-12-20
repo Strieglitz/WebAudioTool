@@ -2,7 +2,7 @@
 // Zoom mit Mausrad oder Touchpad, Verschieben mit Ziehen, seitlichem Scrollen oder der Übersicht unten.
 // Clips lassen sich ziehen (verschieben), per Rechtsklick entfernen und per Doppelklick bearbeiten.
 
-import { BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
 import { drawSteps } from './preview.js';
 
@@ -229,7 +229,7 @@ export class Timeline {
       const cur = { x: e.offsetX, y: e.offsetY };
       pointers.set(e.pointerId, cur);
       if (move && pointers.size === 1) {
-        const pos = this.positionAt(e.offsetX, e.offsetY, this.song.bausteine[move.clip.baustein], move.offset);
+        const pos = this.positionAt(e.offsetX, e.offsetY, this.song.bausteine[move.clip.baustein], move.offset, snapOf(e));
         if (pos.start !== move.clip.start || pos.track !== move.clip.track) {
           move.clip.start = pos.start;
           move.clip.track = pos.track;
@@ -304,13 +304,14 @@ export class Timeline {
     this.requestDraw();
   }
 
-  // Wo würde ein Baustein landen, wenn man ihn hier ablegt? Rastet auf ganze Takte ein.
-  // offset: an welcher Stelle (in Schlägen) man den Baustein festhält.
-  positionAt(x, y, b, offset = 0) {
+  // Wo würde ein Baustein landen, wenn man ihn hier ablegt?
+  // offset: an welcher Stelle (in Beats) man den Baustein festhält.
+  // snap: Raster in Beats (4 = ganzer Takt, 1 = Beat, 0.25 = Step).
+  positionAt(x, y, b, offset = 0, snap = BEATS_PER_BAR) {
     const row = clamp(Math.floor((y - this.tracksTop) / this.rowHeight), 0, this.song.tracks.length - 1);
     const len = b.bars * BEATS_PER_BAR;
     const beat = this.startBeat + x / this.pxPerBeat - offset;
-    const snapped = Math.round(beat / BEATS_PER_BAR) * BEATS_PER_BAR;
+    const snapped = Math.round(beat / snap) * snap;
     return { track: this.song.tracks[row].id, start: clamp(snapped, 0, this.songBeats - len) };
   }
 

@@ -18,6 +18,13 @@ export const STEPS_PER_BAR = BEATS_PER_BAR * STEPS_PER_BEAT;
 const STORE_KEY = 'webaudiotool.song.v2';
 const OLD_NAMES_KEY = 'webaudiotool.ebenen';
 
+// Einrasten beim Ziehen: normal auf ganze Takte, mit Shift auf Beats, mit Strg/Alt/Cmd auf einzelne Steps.
+export function snapOf(e) {
+  if (e && (e.ctrlKey || e.altKey || e.metaKey)) return 1 / STEPS_PER_BEAT;
+  if (e && e.shiftKey) return 1;
+  return BEATS_PER_BAR;
+}
+
 export const DRUM_LENGTHS = [16, 32, 64];
 export const KOMBI_LENGTHS = [16, 32, 64, 128, 256];
 
