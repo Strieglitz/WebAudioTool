@@ -66,23 +66,21 @@ export class Player {
 
   _schedule(step, time) {
     const { bausteine, clips } = this.song;
+    const hits = new Set(); // jeder Klang höchstens einmal pro Schritt, auch wenn er mehrfach vorkommt
+    const add = (b, local) => { for (const inst of INSTRUMENTS) if (b.resolved[inst.id][local]) hits.add(inst.id); };
     if (this.mode === 'baustein') {
       const b = bausteine[this.bausteinId];
-      if (!b) return;
-      this._hits(b, step % b.steps, time);
-      return;
+      if (b) add(b, step % b.steps);
+    } else {
+      for (const clip of clips) {
+        const b = bausteine[clip.baustein];
+        const local = step - clip.start * STEPS_PER_BEAT;
+        if (local >= 0 && local < b.steps) add(b, local);
+      }
+      // Sound-Ebene: einzelne Schläge direkt im Song.
+      for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hits.add(inst.id);
     }
-    for (const clip of clips) {
-      const b = bausteine[clip.baustein];
-      const local = step - clip.start * STEPS_PER_BEAT;
-      if (local >= 0 && local < b.steps) this._hits(b, local, time);
-    }
-  }
-
-  _hits(b, local, time) {
-    for (const inst of INSTRUMENTS) {
-      if (b.resolved[inst.id][local]) this.sound.play(inst.id, time);
-    }
+    for (const id of hits) this.sound.play(id, time);
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.

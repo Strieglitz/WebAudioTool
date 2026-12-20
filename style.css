@@ -16,6 +16,9 @@ body {
 }
 .track-heads {
   flex: 0 0 120px;
+  width: 120px;
+  min-width: 0;
+  overflow: hidden;
   border-right: 1px solid #232733;
   background: #13161d;
 }
@@ -342,3 +345,45 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .kb-ghost.bad { border-color: #ff4d6d; color: #ff8fa3; background: rgba(255,77,109,0.15); }
 .kb-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ffffff; pointer-events: none; z-index: 4; }
 .ed-info.warn { color: #ff8fa3; }
+
+/* ---------- Sound-Ebene ---------- */
+.sound-head {
+  display: flex;
+  border-top: 1px solid #2b3040;
+  border-bottom: 1px solid #2b3040;
+  background: #101218;
+  overflow: hidden;
+}
+.sound-side { flex: 0 0 44px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 4px 0 0 0.5rem; }
+.sound-title { font-size: 11px; font-weight: 600; color: #c7cddb; cursor: help; }
+.mini-btn {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  width: 20px;
+  height: 16px;
+  padding: 0;
+  color: #9aa3b8;
+  background: #1c2029;
+  border: 1px solid #3a4152;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.mini-btn:hover { color: #ffffff; background: #262b38; }
+.sound-names { flex: 1; display: flex; flex-direction: column; padding: 5px 0.4rem 5px 0; min-width: 0; }
+.sound-names button {
+  height: var(--row);
+  font: inherit;
+  font-size: min(11px, calc(var(--row) - 1.5px));
+  text-overflow: ellipsis;
+  line-height: var(--row);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  padding: 0;
+  color: #8a93a8;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.sound-names button:hover { color: #ffffff; }
