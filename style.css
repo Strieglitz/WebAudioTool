@@ -305,7 +305,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   background-image: linear-gradient(to right, rgba(255,255,255,0.09) 1px, transparent 1px);
   background-size: calc(100% / var(--bars)) 100%;
 }
-.kb-lane { position: absolute; left: 0; right: 0; height: 48px; border-bottom: 1px solid #1f2330; }
+.kb-lane { position: absolute; left: 0; right: 0; height: 58px; border-bottom: 1px solid #1f2330; }
 .kb-lane:nth-child(odd) { background: rgba(255,255,255,0.02); }
 .kb-child, .kb-ghost {
   position: absolute;
@@ -387,3 +387,18 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   cursor: pointer;
 }
 .sound-names button:hover { color: #ffffff; }
+
+/* ---------- Ansicht: Kurve oder Raster ---------- */
+.view-toggle { display: inline-flex; border: 1px solid #3a4152; border-radius: 6px; overflow: hidden; }
+.view-toggle button {
+  font: inherit;
+  font-size: 13px;
+  color: #9aa3b8;
+  background: transparent;
+  border: none;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+.view-toggle button + button { border-left: 1px solid #3a4152; }
+.view-toggle button:hover { color: #ffffff; background: #1f2330; }
+.view-toggle button.on { color: #10121a; background: #e6e9f0; }

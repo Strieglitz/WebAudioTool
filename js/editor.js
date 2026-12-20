@@ -7,9 +7,9 @@ import {
   COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, DRUM_LENGTHS, KOMBI_LENGTHS,
   normalize, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
 } from './data.js';
-import { drawCurve } from './preview.js';
+import { drawPreview } from './preview.js';
 
-const LANE_H = 48;
+const LANE_H = 58;
 
 export class Editor {
   constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount }) {
@@ -17,6 +17,7 @@ export class Editor {
     this.id = null;
     this.cells = [];
     this.lastStep = -1;
+    this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
     this.back = [];       // Kombis, aus denen man per Doppelklick in ein Teil gesprungen ist
     this._build();
   }
@@ -371,7 +372,7 @@ export class Editor {
       const canvas = document.createElement('canvas');
       el.append(label, canvas);
       const w = Math.max(1, (cb.steps / STEPS_PER_BEAT / lenBeats) * width - 2);
-      if (width) drawCurve(canvas, cb, w, LANE_H - 26);
+      if (width) drawPreview(canvas, this.song, cb, w, LANE_H - 26, this.view);
       el.addEventListener('pointerdown', (e) => this._startMove(e, c, el));
       el.addEventListener('dblclick', () => this._goto(c.baustein, [...this.back, this.id]));
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._removeChild(c); });
