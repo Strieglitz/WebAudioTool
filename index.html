@@ -3,55 +3,40 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WebAudioTool – Hello World</title>
-  <style>
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 1.5rem;
-      background: #111;
-      color: #eee;
-      font-family: system-ui, sans-serif;
-      text-align: center;
-    }
-    h1 { font-size: 2.5rem; margin: 0; }
-    button {
-      font-size: 1.25rem;
-      padding: 1rem 2rem;
-      border: none;
-      border-radius: 0.5rem;
-      background: #e0245e;
-      color: #fff;
-      cursor: pointer;
-    }
-    button:active { transform: scale(0.97); }
-  </style>
+  <title>WebAudioTool – Zeitleiste</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Hello World 👋</h1>
-  <p>Das WebAudioTool läuft auf GitHub Pages.</p>
-  <button id="kick" type="button">Kick abspielen</button>
+  <header class="toolbar">
+    <h1>WebAudioTool</h1>
+    <div class="zoom">
+      <button id="zoom-out" type="button" title="Herauszoomen (−)">−</button>
+      <button id="zoom-in" type="button" title="Hineinzoomen (+)">+</button>
+      <button id="zoom-fit" type="button" title="Ganzen Song zeigen (0)">Ganzer Song</button>
+      <span id="view-info" class="view-info"></span>
+    </div>
+    <p class="hint">Mausrad: zoomen · Shift + Mausrad oder seitlich wischen: verschieben · Ziehen: verschieben · Doppelklick: hineinzoomen</p>
+  </header>
 
-  <script>
-    // Ein einzelner Kick-Drum-Schlag mit der Web Audio API.
-    let ctx;
-    document.getElementById('kick').addEventListener('click', () => {
-      ctx = ctx || new AudioContext();
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.setValueAtTime(150, now);
-      osc.frequency.exponentialRampToValueAtTime(40, now + 0.15);
-      gain.gain.setValueAtTime(1, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.4);
-    });
-  </script>
+  <main class="arranger">
+    <aside class="track-heads" id="track-heads"></aside>
+    <div class="lanes">
+      <canvas id="timeline"></canvas>
+    </div>
+  </main>
+
+  <section class="overview">
+    <div class="overview-label">Übersicht</div>
+    <canvas id="minimap"></canvas>
+  </section>
+
+  <section class="library">
+    <h2>Bausteine</h2>
+    <div id="library" class="library-list"></div>
+  </section>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
