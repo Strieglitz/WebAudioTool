@@ -462,6 +462,7 @@ export class Timeline {
 
       // Lautstärke-Kurve
       this._drawCurve(b, x0, y, bw, h, isHover);
+      if (b.kind === 'kombi') this._drawKombiParts(b, x0, y, bw, h);
 
       // Kopfzeile mit Symbol und Name, nur wenn Platz ist
       if (bw > 18) {
@@ -485,6 +486,23 @@ export class Timeline {
       ctx.lineWidth = isHover ? 2 : 1;
       ctx.stroke();
       ctx.restore();
+    }
+  }
+
+  // Bei einer Kombi: unten schmale Streifen in den Farben ihrer Teile, damit man sieht, was drin wohnt.
+  _drawKombiParts(b, x0, y, bw, h) {
+    const { ctx } = this;
+    const lenBeats = b.bars * BEATS_PER_BAR;
+    const lanes = Math.max(1, ...b.children.map((c) => c.lane + 1));
+    const stripH = Math.max(2, Math.min(5, (h - 24) / 2 / lanes));
+    const bottom = y + h - 2;
+    for (const c of b.children) {
+      const cb = this.song.bausteine[c.baustein];
+      if (!cb || c.start >= lenBeats) continue;
+      const cx = x0 + (c.start / lenBeats) * bw;
+      const cw = (Math.min(cb.bars * BEATS_PER_BAR, lenBeats - c.start) / lenBeats) * bw;
+      ctx.fillStyle = cb.color;
+      ctx.fillRect(cx + 0.5, bottom - (lanes - c.lane) * (stripH + 1), Math.max(1, cw - 1), stripH);
     }
   }
 

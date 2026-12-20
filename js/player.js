@@ -81,7 +81,7 @@ export class Player {
 
   _hits(b, local, time) {
     for (const inst of INSTRUMENTS) {
-      if (b.pattern[inst.id][local]) this.sound.play(inst.id, time);
+      if (b.resolved[inst.id][local]) this.sound.play(inst.id, time);
     }
   }
 
