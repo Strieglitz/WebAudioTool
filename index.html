@@ -13,6 +13,10 @@
     <label class="tempo" title="Tempo in Beats per Minute. Techno ca. 130, Hardtech ca. 150, Gabber ab 170.">
       <input id="tempo" type="number" min="60" max="260" step="1"> <span class="muted">BPM</span>
     </label>
+    <div class="view-toggle" title="Wie Bausteine in der Zeitleiste aussehen (Taste V)">
+      <button type="button" data-view="curve">〰 Kurve</button>
+      <button type="button" data-view="steps">▦ Raster</button>
+    </div>
   </header>
 
   <main class="arranger">
@@ -26,7 +30,7 @@
     <div class="overview-label">Übersicht</div>
     <canvas id="minimap"></canvas>
   </section>
-  <p class="hint">Mausrad: zoomen · Shift + Mausrad, seitlich wischen oder freie Fläche ziehen: verschieben · Baustein ziehen: umsetzen · Doppelklick auf Baustein: bearbeiten · Rechtsklick oder Entf: entfernen · Sound-Ebene: reinzoomen und Kästchen anklicken · Klick ins Lineal: Startpunkt · Leertaste: Play/Stopp · Taste 0: ganzer Song</p>
+  <p class="hint">Mausrad: zoomen · Shift + Mausrad, seitlich wischen oder freie Fläche ziehen: verschieben · Baustein ziehen: umsetzen · Doppelklick auf Baustein: bearbeiten · Rechtsklick oder Entf: entfernen · Sound-Ebene: reinzoomen und Kästchen anklicken · Klick ins Lineal: Startpunkt · Leertaste: Play/Stopp · Taste 0: ganzer Song · Taste V: Kurve/Raster</p>
 
   <section class="library">
     <div class="library-head">

@@ -1,5 +1,5 @@
 import { loadSong, saveSong, resetSong, newBaustein, resolveAll, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
-import { drawCurve } from './preview.js';
+import { drawPreview } from './preview.js';
 import { INSTRUMENTS } from './instruments.js';
 import { Timeline } from './timeline.js';
 import { Sound } from './sounds.js';
@@ -143,6 +143,21 @@ const timeline = new Timeline({
 });
 renderHeads();
 
+// ---------- Ansicht: Kurve oder Raster ----------
+
+const VIEW_KEY = 'webaudiotool.view';
+const viewBtns = [...document.querySelectorAll('.view-toggle button')];
+function setView(view) {
+  timeline.view = view;
+  localStorage.setItem(VIEW_KEY, view);
+  for (const b of viewBtns) b.classList.toggle('on', b.dataset.view === view);
+  editor.view = view;
+  if (editor.id) editor.refresh();
+  renderLibrary();
+  timeline.requestDraw();
+}
+for (const b of viewBtns) b.addEventListener('click', () => setView(b.dataset.view));
+
 // ---------- Baustein-Editor ----------
 
 const editor = new Editor({
@@ -247,6 +262,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === '+' || e.key === '=') zoomCenter(1.6);
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '0') timeline.fit();
+  else if (e.key === 'v' || e.key === 'V') setView(timeline.view === 'steps' ? 'curve' : 'steps');
   else if (e.key === 'ArrowRight') timeline.panBy(timeline.visibleBeats * 0.2);
   else if (e.key === 'ArrowLeft') timeline.panBy(-timeline.visibleBeats * 0.2);
   else if ((e.key === 'Delete' || e.key === 'Backspace') && timeline.hover && timeline.hover.start != null) {
@@ -284,7 +300,7 @@ function renderLibrary() {
     meta.textContent = `${b.kind === 'kombi' ? 'Kombi · ' : ''}${b.bars} ${taktWort(b.bars)} · ${uses[id] || 0}× im Song`;
     if (b.kind === 'kombi') card.classList.add('kombi-card');
     card.append(title, canvas, meta);
-    drawCurve(canvas, b, 160, 36);
+    drawPreview(canvas, song, b, 160, 36, timeline.view);
     card.addEventListener('mouseenter', () => { if (!drag) { timeline.hover = { baustein: id }; timeline.requestDraw(); } });
     card.addEventListener('mouseleave', () => { if (!drag) { timeline.hover = null; timeline.requestDraw(); } });
     card.addEventListener('pointerdown', (e) => startCardDrag(e, id, card));
@@ -375,7 +391,7 @@ function ghostAt(ev) {
   return { baustein: drag.id, ...pos };
 }
 
-renderLibrary();
+setView(localStorage.getItem(VIEW_KEY) === 'steps' ? 'steps' : 'curve'); // zeichnet auch die Bibliothek
 
 // Beispiel-Song wiederherstellen (zweimal klicken, damit nichts aus Versehen verloren geht).
 const resetBtn = document.getElementById('reset');

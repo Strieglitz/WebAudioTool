@@ -4,6 +4,7 @@
 
 import { BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
+import { drawSteps } from './preview.js';
 
 const RULER_H = 46;       // Höhe von Abschnitten + Takt-Lineal
 const SECTION_H = 20;
@@ -33,6 +34,7 @@ export class Timeline {
     this.hover = null;      // Clip unter der Maus
     this.ghost = null;      // Vorschau beim Hineinziehen { baustein, track, start }
     this.playBeat = null;   // Abspielposition
+    this.view = 'curve';    // 'curve' = Lautstärke-Kurve, 'steps' = Mini-Raster in den Bausteinen
     this.cursorBeat = 0;    // Startpunkt fürs Abspielen
     this.trackIndex = new Map(song.tracks.map((t, i) => [t.id, i]));
 
@@ -573,9 +575,15 @@ export class Timeline {
       ctx.fill();
       ctx.clip();
 
-      // Lautstärke-Kurve
-      this._drawCurve(b, x0, y, bw, h, isHover);
-      if (b.kind === 'kombi') this._drawKombiParts(b, x0, y, bw, h);
+      if (this.view === 'steps') {
+        // Mini-Raster: was im Baustein angeklickt ist
+        const top = bw > 18 ? y + 21 : y + 3;
+        drawSteps(ctx, this.song, b, x0 + 1, top, bw - 2, y + h - 3 - top);
+      } else {
+        // Lautstärke-Kurve
+        this._drawCurve(b, x0, y, bw, h, isHover);
+        if (b.kind === 'kombi') this._drawKombiParts(b, x0, y, bw, h);
+      }
 
       // Kopfzeile mit Symbol und Name, nur wenn Platz ist
       if (bw > 18) {
