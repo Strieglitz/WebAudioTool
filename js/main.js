@@ -238,10 +238,7 @@ const editor = new Editor({
   useCount: () => timeline.useCount,
   onAddSample: (file) => uploadFiles([file], true),
   onUseSound: (id) => useSound(id),
-  onRemoveSample: (id) => {
-    removeSampleSound(song, id);
-    soundsChanged();
-  },
+  onInstruments: () => soundsChanged(),
   onRenameSample: (id, name) => renameSound(id, name),
 });
 
@@ -288,7 +285,7 @@ async function uploadFiles(files, toSong) {
     try {
       const meta = await uploadSound(f);
       done.push(meta.name);
-      if (toSong) addSampleSound(song, { ...meta });
+      if (toSong) { addSampleSound(song, { ...meta }); editor.add(meta.id, false); }
     } catch (err) {
       soundsChanged();
       note(err.message);
@@ -303,15 +300,18 @@ async function uploadFiles(files, toSong) {
     : `✔ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek.`);
 }
 
-// Sound aus der Bibliothek als Zeile in den offenen Song nehmen.
+// Sound aus der Bibliothek in den Song nehmen, und als Zeile in den offenen Baustein.
 function useSound(id) {
-  if (song.samples.some((x) => x.id === id)) { editor.sampleNote('Dieser Sound ist schon im Raster.'); return; }
-  const meta = listLibrary().find((x) => x.id === id);
+  const meta = listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
   if (!meta) return;
-  addSampleSound(song, { id: meta.id, name: meta.name, peak: meta.peak, decay: meta.decay });
-  loadSongSamples();
-  soundsChanged();
-  editor.sampleNote(`✔ „${meta.name}" ist jetzt eine Zeile im Raster (in allen Bausteinen dieses Songs).`);
+  if (!song.samples.some((x) => x.id === id)) {
+    addSampleSound(song, { id: meta.id, name: meta.name, peak: meta.peak, decay: meta.decay });
+    loadSongSamples();
+  }
+  if (editor.id) {
+    editor.add(id, false);
+    editor.sampleNote(`✔ „${meta.name}" ist jetzt eine Zeile in diesem Baustein.`);
+  } else soundsChanged();
 }
 
 function renameSound(id, name) {
@@ -624,7 +624,7 @@ function renderLibrary() {
   add.type = 'button';
   add.className = 'card add-card';
   add.textContent = '+ Neuer Baustein';
-  add.title = 'Ein leerer Baustein. Darin kannst du Drums, Töne und andere Bausteine kombinieren.';
+  add.title = 'Ein leerer Baustein. Darin kannst du Drums, Bass, Synths und andere Bausteine kombinieren.';
   add.addEventListener('click', () => {
     const id = newBaustein(song, null);
     changed();
@@ -1157,7 +1157,7 @@ function renderSounds() {
     foot.className = 'sound-foot';
     const state = document.createElement('span');
     state.className = 'card-meta';
-    const usedText = used ? '✓ in diesem Song' : 'nicht in diesem Song';
+    const usedText = used ? '✓ im Song' : 'nicht in diesem Song';
     state.textContent = usedText;
     foot.appendChild(state);
     if (!used) {
@@ -1165,9 +1165,25 @@ function renderSounds() {
       use.type = 'button';
       use.className = 'mini-btn sound-use';
       use.textContent = '+ in Song';
-      use.title = 'Als neue Zeile ins Drum-Raster dieses Songs nehmen';
-      use.addEventListener('click', (e) => { e.stopPropagation(); useSound(meta.id); soundNote(`✔ „${meta.name}" ist jetzt eine Zeile im Drum-Raster. Öffne einen Drum-Baustein, um Schläge zu setzen.`); });
+      use.title = 'In diesen Song nehmen (und in den Baustein, der gerade offen ist)';
+      use.addEventListener('click', (e) => { e.stopPropagation(); useSound(meta.id); soundNote(`✔ „${meta.name}" ist jetzt im Song. In einen Baustein kommt er dort über „＋ Hinzufügen“.`); });
       foot.appendChild(use);
+    } else {
+      const out = document.createElement('button');
+      out.type = 'button';
+      out.className = 'mini-btn sound-use';
+      out.textContent = '− aus Song';
+      out.title = 'Aus diesem Song nehmen, mit allen seinen Schlägen. Der Sound bleibt in der Bibliothek.';
+      let sure = false;
+      out.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (sure) { removeSampleSound(song, meta.id); soundsChanged(); return; }
+        sure = true;
+        out.textContent = 'überall weg?';
+        out.classList.add('danger');
+        setTimeout(() => { sure = false; if (out.isConnected) { out.textContent = '− aus Song'; out.classList.remove('danger'); } }, 3000);
+      });
+      foot.appendChild(out);
     }
     const del = document.createElement('button');
     del.type = 'button';
@@ -1185,7 +1201,7 @@ function renderSounds() {
         return;
       }
       removeFromLibrary(meta.id);
-      soundNote(`„${meta.name}" ist aus der Bibliothek raus.${used ? ' In diesem Song bleibt er als Zeile, bis du ihn dort mit ✕ entfernst.' : ''}`);
+      soundNote(`„${meta.name}" ist aus der Bibliothek raus.${used ? ' In diesem Song bleibt er als Zeile, bis du ihn in den Bausteinen mit ✕ entfernst.' : ''}`);
       renderSounds();
       if (editor.id) editor.render();
     });
