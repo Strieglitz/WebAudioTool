@@ -14,6 +14,7 @@ const MIN_PX_PER_BEAT_LIMIT = 0.5;
 const MAX_PX_PER_BEAT = 480; // so nah, dass man einzelne Sechzehntel sieht
 const MIN_CELL_PX = 7;       // ab dieser Breite pro Schritt kann man in der Sound-Ebene klicken
 const SOUND_PAD = 5;
+export const ADD_ROW_H = 30; // Streifen unter der letzten Ebene, links steht dort „+ Ebene“
 
 export class Timeline {
   constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect }) {
@@ -55,6 +56,12 @@ export class Timeline {
     const n = {};
     for (const c of this.song.clips) n[c.baustein] = (n[c.baustein] || 0) + 1;
     return n;
+  }
+
+  // Nach dem Anlegen oder Löschen einer Ebene: Reihenfolge neu merken.
+  tracksChanged() {
+    this.trackIndex = new Map(this.song.tracks.map((t, i) => [t.id, i]));
+    this._setHover(null);
   }
 
   setSong(song) {
@@ -129,7 +136,8 @@ export class Timeline {
 
   get soundRowH() { return this.song.soundLane.big ? 16 : 10; }
   get soundH() { return INSTRUMENTS.length * this.soundRowH + SOUND_PAD * 2; }
-  get soundTop() { return this.song.soundLane.pos === 'top' ? RULER_H : RULER_H + this.song.tracks.length * this.rowHeight; }
+  get soundTop() { return this.song.soundLane.pos === 'top' ? RULER_H : RULER_H + this.tracksH; }
+  get tracksH() { return this.song.tracks.length * this.rowHeight + ADD_ROW_H; }
   get tracksTop() { return this.song.soundLane.pos === 'top' ? RULER_H + this.soundH : RULER_H; }
   get stepPx() { return this.pxPerBeat / STEPS_PER_BEAT; }
   trackY(i) { return this.tracksTop + i * this.rowHeight; }
@@ -188,7 +196,7 @@ export class Timeline {
 
   resize() {
     const dpr = window.devicePixelRatio || 1;
-    const h = RULER_H + this.song.tracks.length * this.rowHeight + this.soundH;
+    const h = RULER_H + this.tracksH + this.soundH;
     for (const [c, height] of [[this.canvas, h], [this.minimap, this.minimap.clientHeight || 56]]) {
       c.style.height = height + 'px';
       c.width = Math.round(c.clientWidth * dpr);

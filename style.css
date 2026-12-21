@@ -41,6 +41,25 @@ body {
 }
 .track-name:hover { background: #1f2330; }
 .track-name:focus { background: #262b38; box-shadow: 0 0 0 1px #4a5268; }
+.track-head .track-name { flex: 0 1 auto; overflow: hidden; }
+.track-del { margin-left: auto; flex: none; opacity: 0; }
+.track-head:hover .track-del, .track-del:focus-visible, .track-del.danger { opacity: 1; }
+.track-del.danger { width: auto; padding: 0 4px; border-color: #ff4d6d; color: #ff8fa3; }
+@media (hover: none) { .track-del { opacity: 0.6; } }
+.track-add {
+  display: block;
+  width: 100%;
+  padding: 0 0.75rem;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  color: #c7cddb;
+  background: #1a1e27;
+  border: none;
+  cursor: pointer;
+}
+.track-add:hover { color: #ffffff; background: #1f2330; }
 .lanes { flex: 1; min-width: 0; }
 #timeline {
   display: block;
