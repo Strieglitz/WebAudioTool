@@ -440,3 +440,34 @@ function curveOf(b) {
   }
   return curve;
 }
+
+// ---------- Ersetzen ----------
+
+// Durch welche Bausteine darf `oldId` überall ersetzt werden?
+// Nicht durch sich selbst und nicht durch einen, der `oldId` (auch über Umwege) enthält,
+// sonst würde eine Kombi am Ende sich selbst enthalten.
+export function replaceCandidates(song, oldId) {
+  return Object.keys(song.bausteine).filter((id) => id !== oldId && !contains(song, id, oldId));
+}
+
+// Clip auf einen anderen Baustein umstellen. Ist der neue länger, rückt er notfalls nach links,
+// damit er nicht übers Song-Ende hinausragt.
+export function setClipBaustein(song, clip, newId) {
+  const len = song.bausteine[newId].bars * BEATS_PER_BAR;
+  clip.baustein = newId;
+  clip.start = Math.max(0, Math.min(clip.start, song.songBars * BEATS_PER_BAR - len));
+}
+
+// Jedes Vorkommen von `oldId` durch `newId` ersetzen: im Song und in allen Kombis.
+// Gibt zurück, wie viele Stellen geändert wurden.
+export function replaceBaustein(song, oldId, newId) {
+  if (oldId === newId || !song.bausteine[newId] || contains(song, newId, oldId)) return 0;
+  let n = 0;
+  for (const c of song.clips) if (c.baustein === oldId) { setClipBaustein(song, c, newId); n++; }
+  for (const b of Object.values(song.bausteine)) {
+    if (b.kind !== 'kombi') continue;
+    for (const c of b.children) if (c.baustein === oldId) { c.baustein = newId; n++; }
+  }
+  resolveAll(song);
+  return n;
+}

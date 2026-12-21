@@ -6,6 +6,7 @@ import { INSTRUMENTS } from './instruments.js';
 import {
   COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, DRUM_LENGTHS, KOMBI_LENGTHS,
   snapOf, normalize, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
+  replaceBaustein, replaceCandidates,
 } from './data.js';
 import { drawPreview } from './preview.js';
 
@@ -26,6 +27,7 @@ export class Editor {
 
   open(id, keepBack = false) {
     if (!keepBack) this.back = [];
+    this.flash = '';
     if (this.player.mode === 'baustein' && this.player.bausteinId !== id) this.player.stop();
     this.id = id;
     this.root.hidden = false;
@@ -52,6 +54,7 @@ export class Editor {
         </label>
         <button class="ed-play btn" type="button">▶ Anhören</button>
         <span class="ed-spacer"></span>
+        <select class="ed-replace btn ghost" title="Jedes Vorkommen dieses Bausteins (im Song und in allen Kombis) durch einen anderen ersetzen"></select>
         <button class="ed-dup btn ghost" type="button" title="Eigenständige Kopie anlegen, die man getrennt ändern kann">Kopie anlegen</button>
         <button class="ed-del btn ghost" type="button">Löschen</button>
         <button class="ed-close btn ghost" type="button" title="Schließen (Esc)">✕</button>
@@ -106,6 +109,8 @@ export class Editor {
       this.onOpen(id);
     });
     this.delBtn.addEventListener('click', () => this._delete());
+    this.replaceSelect = r.querySelector('.ed-replace');
+    this.replaceSelect.addEventListener('change', () => this._replace(this.replaceSelect.value));
     r.querySelector('.ed-close').addEventListener('click', () => this.close());
 
     // Farben
@@ -202,7 +207,9 @@ export class Editor {
     if (b.kind === 'kombi') {
       text = (this.notice || 'Zieh Bausteine aus der Bibliothek in die Spuren hier. Ziehen: verschieben · Doppelklick: Teil bearbeiten · Rechtsklick: entfernen.') + ' ' + text;
     }
+    if (this.flash) text = this.flash + ' ' + text;
     this.info.textContent = text;
+    this._renderReplace();
     this.info.classList.toggle('warn', !!this.notice);
     const where = uses + inKombis;
     this.delBtn.textContent = this.confirmDelete ? (where ? `Wirklich? (überall ${where}× weg)` : 'Wirklich löschen?') : 'Löschen';
@@ -291,6 +298,32 @@ export class Editor {
       for (const s of this.root.querySelectorAll('.sym')) s.classList.toggle('on', s.textContent === this.baustein.symbol);
     }
     this.onChange();
+  }
+
+  // Auswahlliste "Überall ersetzen durch…". Bausteine, die diesen enthalten, fehlen,
+  // sonst würde eine Kombi sich selbst enthalten.
+  _renderReplace() {
+    const sel = this.replaceSelect;
+    if (document.activeElement === sel) return;
+    sel.innerHTML = '';
+    sel.add(new Option('⇄ Überall ersetzen durch…', ''));
+    for (const id of replaceCandidates(this.song, this.id)) {
+      const b = this.song.bausteine[id];
+      sel.add(new Option(`${b.symbol} ${b.name}`, id));
+    }
+    sel.value = '';
+  }
+
+  _replace(newId) {
+    if (!newId) return;
+    const n = replaceBaustein(this.song, this.id, newId);
+    const nb = this.song.bausteine[newId];
+    this.flash = n
+      ? `✔ ${n} ${n === 1 ? 'Stelle nutzt' : 'Stellen nutzen'} jetzt ${nb.symbol} ${nb.name}.`
+      : 'Dieser Baustein kam nirgends vor, es gab nichts zu ersetzen.';
+    this.replaceSelect.blur();
+    this.onChange();
+    this._renderHeader();
   }
 
   _delete() {

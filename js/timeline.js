@@ -1,6 +1,7 @@
 // Zeitleiste: zeichnet Spuren, Takt-Lineal, Abschnitte und Clips auf ein Canvas.
 // Zoom mit Mausrad oder Touchpad, Verschieben mit Ziehen, seitlichem Scrollen oder der Übersicht unten.
-// Clips lassen sich ziehen (verschieben), per Rechtsklick entfernen und per Doppelklick bearbeiten.
+// Clips lassen sich auswählen (Klick, Kästchen ziehen, Doppelklick = alle vom selben Baustein),
+// ziehen (verschieben, auch mehrere auf einmal) und per Rechtsklick oder Entf entfernen.
 
 import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
@@ -14,7 +15,7 @@ const MIN_CELL_PX = 7;       // ab dieser Breite pro Schritt kann man in der Sou
 const SOUND_PAD = 5;
 
 export class Timeline {
-  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview }) {
+  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.minimap = minimap;
@@ -27,6 +28,9 @@ export class Timeline {
     this.onOpen = onOpen || (() => {});
     this.onChange = onChange || (() => {});
     this.onPreview = onPreview || (() => {});
+    this.onSelect = onSelect || (() => {});
+    this.selection = new Set(); // ausgewählte Clips
+    this.box = null;            // Auswahl-Kästchen beim Ziehen { x0, y0, x1, y1 }
 
     this.songBeats = song.songBars * BEATS_PER_BAR;
     this.startBeat = 0;     // linker Rand der Ansicht
@@ -57,7 +61,65 @@ export class Timeline {
     this.songBeats = song.songBars * BEATS_PER_BAR;
     this.trackIndex = new Map(song.tracks.map((t, i) => [t.id, i]));
     this.hover = null;
+    this.selection.clear();
+    this.onSelect();
     this._changed();
+  }
+
+  // ---------- Auswahl ----------
+
+  select(clips, add = false) {
+    if (!add) this.selection.clear();
+    for (const c of clips) this.selection.add(c);
+    this.onSelect();
+    this.requestDraw();
+  }
+
+  clearSelection() {
+    if (!this.selection.size) return;
+    this.selection.clear();
+    this.onSelect();
+    this.requestDraw();
+  }
+
+  // Alle Clips vom selben Baustein wie `clip`.
+  selectSameType(clip, add = false) {
+    this.select(this.song.clips.filter((c) => c.baustein === clip.baustein), add);
+  }
+
+  // Ausgewählte Clips entfernen, die es nicht mehr gibt (z. B. nach Löschen eines Bausteins).
+  pruneSelection() {
+    const alive = new Set(this.song.clips);
+    let gone = false;
+    for (const c of this.selection) if (!alive.has(c)) { this.selection.delete(c); gone = true; }
+    if (gone) this.onSelect();
+  }
+
+  removeSelected() {
+    if (!this.selection.size) return;
+    this.song.clips = this.song.clips.filter((c) => !this.selection.has(c));
+    this.selection.clear();
+    this._setHover(null);
+    this.onSelect();
+    this.onChange();
+    this.requestDraw();
+  }
+
+  // Clips, die das Kästchen (in Canvas-Pixeln) berührt.
+  clipsInBox(x0, y0, x1, y1) {
+    const [xa, xb] = [Math.min(x0, x1), Math.max(x0, x1)];
+    const [ya, yb] = [Math.min(y0, y1), Math.max(y0, y1)];
+    const ba = this.startBeat + xa / this.pxPerBeat;
+    const bb = this.startBeat + xb / this.pxPerBeat;
+    const pad = 6;
+    return this.song.clips.filter((c) => {
+      const row = this.trackIndex.get(c.track);
+      if (row == null) return false;
+      const top = this.trackY(row) + pad;
+      const bottom = this.trackY(row) + this.rowHeight - pad;
+      const len = this.song.bausteine[c.baustein].bars * BEATS_PER_BAR;
+      return c.start < bb && c.start + len > ba && top < yb && bottom > ya;
+    });
   }
 
   get width() { return this.canvas.clientWidth; }
@@ -172,10 +234,13 @@ export class Timeline {
     // Ziehen zum Verschieben, zwei Finger zum Zoomen (Touchscreen).
     const pointers = new Map();
     let lastPinch = null;
-    let move = null; // Clip, der gerade gezogen wird
+    let move = null; // Clip(s), die gerade gezogen werden
     let paint = null; // Malen in der Sound-Ebene { value, pointerId }
+    let boxing = null; // Auswahl-Kästchen { pointerId, add, base }
     c.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      const isMouse = e.pointerType === 'mouse';
+      if (isMouse && e.button !== 0 && e.button !== 1) return;
+      if (isMouse && e.button === 1) e.preventDefault(); // mittlere Taste: verschieben
       // Sound-Ebene: Kästchen an/aus. Zu weit herausgezoomt? Dann erst hineinzoomen.
       if (this.inSound(e.offsetY) && !pointers.size) {
         if (this.stepPx < MIN_CELL_PX) {
@@ -202,13 +267,25 @@ export class Timeline {
       }
       c.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
-      const clip = pointers.size === 1 ? this.clipAt(e.offsetX, e.offsetY) : null;
+      const clip = pointers.size === 1 && e.button === 0 ? this.clipAt(e.offsetX, e.offsetY) : null;
       if (clip) {
+        // Klick auf einen nicht ausgewählten Clip: nur ihn auswählen (mit Shift: dazunehmen).
+        const wasSelected = this.selection.has(clip);
+        if (!wasSelected) this.select([clip], e.shiftKey);
         const beat = this.startBeat + e.offsetX / this.pxPerBeat;
-        move = { clip, offset: beat - clip.start, start: clip.start, track: clip.track, moved: false };
+        const group = [...this.selection].map((cl) => ({ clip: cl, start: cl.start, row: this.trackIndex.get(cl.track) }));
+        move = { clip, offset: beat - clip.start, start: clip.start, row: this.trackIndex.get(clip.track),
+          group, moved: false, wasSelected, shift: e.shiftKey };
         this.onHover(null);
+      } else if (pointers.size === 1 && isMouse && e.button === 0) {
+        // Freie Fläche mit der Maus: Kästchen ziehen zum Auswählen.
+        move = null;
+        boxing = { pointerId: e.pointerId, add: e.shiftKey, base: e.shiftKey ? new Set(this.selection) : new Set() };
+        this.box = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY };
       } else {
         move = null;
+        boxing = null;
+        this.box = null;
         c.classList.add('dragging');
       }
     });
@@ -228,11 +305,31 @@ export class Timeline {
       }
       const cur = { x: e.offsetX, y: e.offsetY };
       pointers.set(e.pointerId, cur);
-      if (move && pointers.size === 1) {
+      if (boxing && pointers.size === 1) {
+        this.box.x1 = e.offsetX;
+        this.box.y1 = e.offsetY;
+        const { x0, y0, x1, y1 } = this.box;
+        if (Math.hypot(x1 - x0, y1 - y0) > 4) {
+          this.selection = new Set([...boxing.base, ...this.clipsInBox(x0, y0, x1, y1)]);
+          this.onSelect();
+        }
+        this.requestDraw();
+      } else if (move && pointers.size === 1) {
         const pos = this.positionAt(e.offsetX, e.offsetY, this.song.bausteine[move.clip.baustein], move.offset, snapOf(e));
-        if (pos.start !== move.clip.start || pos.track !== move.clip.track) {
-          move.clip.start = pos.start;
-          move.clip.track = pos.track;
+        // Alle ausgewählten Clips um denselben Abstand verschieben, ohne dass einer aus dem Song rutscht.
+        let dBeat = pos.start - move.start;
+        let dRow = this.trackIndex.get(pos.track) - move.row;
+        const rows = this.song.tracks.length;
+        for (const g of move.group) {
+          const len = this.song.bausteine[g.clip.baustein].bars * BEATS_PER_BAR;
+          dBeat = clamp(dBeat, -g.start, this.songBeats - len - g.start);
+          dRow = clamp(dRow, -g.row, rows - 1 - g.row);
+        }
+        if (move.clip.start !== move.start + dBeat || this.trackIndex.get(move.clip.track) !== move.row + dRow) {
+          for (const g of move.group) {
+            g.clip.start = g.start + dBeat;
+            g.clip.track = this.song.tracks[g.row + dRow].id;
+          }
           move.moved = true;
           this.requestDraw();
         }
@@ -257,18 +354,32 @@ export class Timeline {
       if (pointers.size < 2) lastPinch = null;
       if (pointers.size === 0) {
         c.classList.remove('dragging');
+        if (boxing) {
+          const { x0, y0, x1, y1 } = this.box;
+          // Nur geklickt, nicht gezogen: Auswahl aufheben.
+          if (Math.hypot(x1 - x0, y1 - y0) <= 4 && !boxing.add) this.clearSelection();
+          boxing = null;
+          this.box = null;
+          this.requestDraw();
+        }
         if (move && move.moved) this.onChange();
+        else if (move && move.wasSelected && e.type === 'pointerup') {
+          // Klick ohne Ziehen auf einen ausgewählten Clip: mit Shift abwählen, sonst nur ihn auswählen.
+          if (move.shift) { this.selection.delete(move.clip); this.onSelect(); this.requestDraw(); }
+          else this.select([move.clip]);
+        }
         move = null;
       }
     };
+    c.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // kein Auto-Scroll
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
     c.addEventListener('pointerleave', () => { if (!pointers.size) this._setHover(null); });
 
-    // Doppelklick: auf einen Clip = Baustein bearbeiten, sonst hineinzoomen.
+    // Doppelklick: auf einen Clip = alle Clips vom selben Baustein auswählen, sonst hineinzoomen.
     c.addEventListener('dblclick', (e) => {
       const clip = this.clipAt(e.offsetX, e.offsetY);
-      if (clip) this.onOpen(clip.baustein);
+      if (clip) this.selectSameType(clip, e.shiftKey);
       else if (e.offsetY >= RULER_H && !this.inSound(e.offsetY)) this.zoomAt(2.5, e.offsetX);
     });
 
@@ -299,6 +410,7 @@ export class Timeline {
     const i = this.song.clips.indexOf(clip);
     if (i < 0) return;
     this.song.clips.splice(i, 1);
+    if (this.selection.delete(clip)) this.onSelect();
     this._setHover(null);
     this.onChange();
     this.requestDraw();
@@ -333,7 +445,7 @@ export class Timeline {
   _updateHover(x, y, clientX, clientY) {
     const clip = this.clipAt(x, y);
     const sound = this.inSound(y);
-    this.canvas.style.cursor = y < RULER_H ? 'pointer' : clip ? 'move' : sound ? (this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : '';
+    this.canvas.style.cursor = y < RULER_H ? 'pointer' : clip ? 'move' : sound ? (this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
     this.canvas.title = sound && this.stepPx < MIN_CELL_PX ? 'Klicken zum Hineinzoomen, dann kannst du einzelne Kästchen setzen' : '';
     this._setHover(clip, clientX, clientY);
   }
@@ -368,10 +480,27 @@ export class Timeline {
     this._drawSound(w);
     this._drawGrid(w, h);
     this._drawClips(w);
+    this._drawBox();
     this._drawGhost();
     this._drawSections(w);
     this._drawRuler(w);
     this._drawPlayhead(h);
+  }
+
+  _drawBox() {
+    const b = this.box;
+    if (!b || Math.hypot(b.x1 - b.x0, b.y1 - b.y0) <= 4) return;
+    const { ctx } = this;
+    const x = Math.min(b.x0, b.x1), y = Math.min(b.y0, b.y1);
+    const w = Math.abs(b.x1 - b.x0), h = Math.abs(b.y1 - b.y0);
+    ctx.save();
+    ctx.fillStyle = 'rgba(126,224,161,0.12)';
+    ctx.fillRect(x, y, w, h);
+    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = '#7ee0a1';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
+    ctx.restore();
   }
 
   _drawGhost() {
@@ -566,13 +695,14 @@ export class Timeline {
       const h = this.rowHeight - pad * 2;
       const gap = x1 - x0 > 6 ? 1 : 0;
       const bw = Math.max(1, x1 - x0 - gap);
-      const dim = hoverId && hoverId !== clip.baustein;
+      const sel = this.selection.has(clip);
+      const dim = hoverId && hoverId !== clip.baustein && !sel;
       const isHover = hoverId === clip.baustein;
 
       ctx.save();
       ctx.globalAlpha = dim ? 0.35 : 1;
       roundRect(ctx, x0, y, bw, h, Math.min(6, bw / 2));
-      ctx.fillStyle = withAlpha(b.color, isHover ? 0.42 : 0.26);
+      ctx.fillStyle = withAlpha(b.color, isHover || sel ? 0.42 : 0.26);
       ctx.fill();
       ctx.clip();
 
@@ -604,9 +734,16 @@ export class Timeline {
       ctx.save();
       ctx.globalAlpha = dim ? 0.35 : 1;
       roundRect(ctx, x0 + 0.5, y + 0.5, bw - 1, h - 1, Math.min(6, bw / 2));
-      ctx.strokeStyle = isHover ? '#ffffff' : withAlpha(b.color, 0.9);
+      ctx.strokeStyle = isHover || sel ? '#ffffff' : withAlpha(b.color, 0.9);
       ctx.lineWidth = isHover ? 2 : 1;
       ctx.stroke();
+      if (sel) {
+        // Ausgewählt: zusätzlicher heller Rahmen außen herum.
+        roundRect(ctx, x0 - 1.5, y - 1.5, bw + 3, h + 3, Math.min(7, bw / 2 + 1.5));
+        ctx.strokeStyle = '#7ee0a1';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
