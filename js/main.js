@@ -390,7 +390,13 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '0') timeline.fit();
   else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) setMixer(mixerPanel.hidden);
   else if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey && timeline.selection.size) repeatSelection();
-  else if (e.key === 'v' || e.key === 'V') setView(timeline.view === 'steps' ? 'curve' : 'steps');
+  else if ((e.key === 'c' || e.key === 'C' || e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey) && timeline.selection.size) {
+    e.preventDefault();
+    copySelection(e.key.toLowerCase() === 'x');
+  } else if ((e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    pasteClips();
+  } else if ((e.key === 'v' || e.key === 'V') && !e.altKey) setView(timeline.view === 'steps' ? 'curve' : 'steps');
   else if (e.key === 'ArrowRight') timeline.panBy(timeline.visibleBeats * 0.2);
   else if (e.key === 'ArrowLeft') timeline.panBy(-timeline.visibleBeats * 0.2);
   else if ((e.key === 'Delete' || e.key === 'Backspace') && timeline.selection.size) {
@@ -477,6 +483,43 @@ function repeatSelection() {
   changed();
 }
 document.getElementById('sel-rep').addEventListener('click', repeatSelection);
+
+// ---------- Kopieren und Einfügen (Strg+C, Strg+X, Strg+V) ----------
+// Gemerkt werden die ausgewählten Clips mit ihrem Abstand zueinander (Zeit und Ebenen).
+let clipboard = null;
+function copySelection(cut) {
+  const sel = [...timeline.selection];
+  const from = Math.min(...sel.map((c) => c.start));
+  const row0 = Math.min(...sel.map((c) => song.tracks.findIndex((t) => t.id === c.track)));
+  clipboard = sel.map((c) => ({ baustein: c.baustein, dt: c.start - from, dr: song.tracks.findIndex((t) => t.id === c.track) - row0 }));
+  if (cut) timeline.removeSelected();
+}
+
+// Einfügen dort, wo die Maus in der Zeitleiste steht (auf Takte eingerastet),
+// sonst direkt hinter der aktuellen Auswahl, sonst am grünen Startpunkt.
+function pasteClips() {
+  if (!clipboard || !clipboard.length) return;
+  const items = clipboard.filter((it) => song.bausteine[it.baustein]);
+  if (!items.length) return;
+  const lenOf = (it) => song.bausteine[it.baustein].steps / STEPS_PER_BEAT;
+  const span = Math.max(...items.map((it) => it.dt + lenOf(it)));
+  const end = song.songBars * BEATS_PER_BAR;
+  let start, row;
+  const at = timeline.mouseSpot();
+  if (at) { start = at.beat; row = at.row; }
+  else if (timeline.selection.size) {
+    const sel = [...timeline.selection];
+    start = Math.max(...sel.map((c) => c.start + song.bausteine[c.baustein].steps / STEPS_PER_BEAT));
+    row = Math.min(...sel.map((c) => song.tracks.findIndex((t) => t.id === c.track)));
+  } else { start = timeline.cursorBeat; row = 0; }
+  start = Math.max(0, Math.min(start, end - span));
+  const maxDr = Math.max(...items.map((it) => it.dr));
+  row = Math.max(0, Math.min(row, song.tracks.length - 1 - maxDr));
+  const clips = items.map((it) => ({ track: song.tracks[row + it.dr].id, baustein: it.baustein, start: start + it.dt }));
+  song.clips.push(...clips);
+  timeline.select(clips);
+  changed();
+}
 document.getElementById('sel-clear').addEventListener('click', () => timeline.clearSelection());
 
 // ---------- Bibliothek ----------
