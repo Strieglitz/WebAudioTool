@@ -82,10 +82,14 @@ const SECTIONS = [
       ['Klick auf den Namen links', 'Sound anhören'],
     ] },
     { name: '🎹 Bass & Synth', rows: [
-      ['Klangfarbe anklicken', 'Diese bearbeiten, die anderen sieht man blass dahinter'],
+      ['Klangfarbe anklicken', 'Diese bearbeiten, die anderen sieht man blasser in ihrer Farbe'],
+      ['Regler an der Klangfarbe', 'Diese Klangfarbe lauter / leiser, nur in diesem Baustein. Doppelklick: 100 %'],
       ['Feld anklicken', 'Ton setzen. Weiter oben = höher'],
       ['Weiterziehen', 'Ton länger, höher oder tiefer machen'],
       ['Klick auf einen Ton', 'Ton entfernen'],
+      ['„Clear“ an der Klangfarbe', 'Alle Töne dieser Klangfarbe löschen'],
+      ['„Clear all“', 'Alle Töne von Bass und Synth in diesem Baustein löschen'],
+      ['Balken unter dem Raster ziehen', 'Einzelnen Ton lauter / leiser. Seitlich weiterziehen: mehrere. Doppelklick: 100 %'],
     ] },
     { name: '📦 Bausteine darin', rows: [
       ['Klick', 'Lautstärke und Tempo nur für diese Stelle (mit `Shift` mehrere auswählen)'],
