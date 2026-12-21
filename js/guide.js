@@ -72,6 +72,9 @@ const SECTIONS = [
       ['Karte ziehen', 'In die Zeitleiste legen oder in einen offenen Baustein hinein'],
       ['✎', 'Umbenennen'],
     ] },
+    { name: 'Farbe und Symbol', rows: [
+      ['Symbol neben dem Namen anklicken', 'Farbe und Emoji aussuchen. Klick daneben oder `Esc` klappt die Auswahl wieder zu'],
+    ] },
     { name: 'Instrumente', rows: [
       ['„＋ Hinzufügen“', 'Drums, Bass, Synths, eigene Sounds oder andere Bausteine dazunehmen'],
       ['✕ am Instrument', 'Aus diesem Baustein nehmen. Andere Bausteine bleiben, wie sie sind'],
