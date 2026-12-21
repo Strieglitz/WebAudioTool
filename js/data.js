@@ -9,9 +9,14 @@
 // Alte Songs mit getrennten Sorten (kind 'drum', 'synth', 'kombi') werden beim Laden umgewandelt.
 // Ein Clip ist eine Referenz auf einen Baustein an einer Stelle in einer Ebene.
 // Ändert man den Baustein, ändern sich alle Clips (und alle Kombis) mit, weil sie nur auf ihn zeigen.
-// b.resolved ist das fertig zusammengerechnete Drum-Raster eines Bausteins, egal welcher Art,
-// b.resolvedNotes sind alle Töne darin (auch aus den Teilen einer Kombi), b.notesAt dieselben nach Start-Step.
+// Clips und enthaltene Bausteine dürfen eigene Werte für Lautstärke und Tempo haben (siehe placement.js).
+//
+// Zusammengerechnet (auch aus allen enthaltenen Bausteinen, mit deren Lautstärke und Tempo):
+//   b.hits: alle Drum-Schläge [{ id: Sound, s: Position in Steps, v: Lautstärke, w: Breite im Raster in Steps }],
+//   b.resolvedNotes: alle Töne, b.hitsAt und b.notesAt: dieselben, sortiert nach ganzem Step.
+// Durch das Tempo können Positionen zwischen zwei Steps liegen (z. B. s = 2.5).
 
+import { cleanProps, propsOf, placeBeats, speedOf, volumeOf } from './placement.js';
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, setSampleSounds, currentSamples } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
@@ -34,8 +39,9 @@ export const LENGTHS = [4, 8, 12, 16, 32, 64, 128, 256];
 // Länge als Text: "1 Beat", "3 Beats", "1 Takt", "4 Takte".
 export function lengthText(steps) {
   const beats = steps / STEPS_PER_BEAT;
-  if (beats < BEATS_PER_BAR) return `${beats} ${beats === 1 ? 'Beat' : 'Beats'}`;
+  if (!Number.isInteger(beats)) return `${steps} ${steps === 1 ? 'Step' : 'Steps'}`;
   const bars = steps / STEPS_PER_BAR;
+  if (!Number.isInteger(bars)) return `${beats} ${beats === 1 ? 'Beat' : 'Beats'}`;
   return `${bars} ${bars === 1 ? 'Takt' : 'Takte'}`;
 }
 
@@ -43,9 +49,9 @@ export function lengthText(steps) {
 export function lengthFull(steps) {
   const beats = steps / STEPS_PER_BEAT;
   const st = `${steps} ${steps === 1 ? 'Step' : 'Steps'}`;
-  if (beats < 1) return st;
+  if (!Number.isInteger(beats)) return st;
   const bt = `${beats} ${beats === 1 ? 'Beat' : 'Beats'}`;
-  if (beats < BEATS_PER_BAR) return `${bt} = ${st}`;
+  if (beats % BEATS_PER_BAR) return `${bt} = ${st}`;
   return `${lengthText(steps)} = ${bt} = ${st}`;
 }
 
@@ -252,7 +258,7 @@ function hydrate(raw) {
   song.samples = cleanSamples(song.samples);
   setSampleSounds(song.samples);
   for (const b of Object.values(song.bausteine)) normalize(b);
-  song.clips = song.clips.filter((c) => song.bausteine[c.baustein]);
+  song.clips = song.clips.filter((c) => song.bausteine[c.baustein]).map(cleanProps);
   // Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Gespeichert als Liste der Schritte.
   const total = song.songBars * STEPS_PER_BAR;
   const free = song.free || {};
@@ -336,7 +342,7 @@ function serialize(song) {
   return {
     tempo: song.tempo, songBars: song.songBars, nextId: song.nextId,
     bausteine, tracks: song.tracks, sections: song.sections,
-    clips: song.clips.map(({ track, baustein, start }) => ({ track, baustein, start })),
+    clips: song.clips.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start, ...propsOf(c) })),
     free: Object.fromEntries(Object.entries(song.free).map(([id, row]) => [id, [...row.keys()].filter((i) => row[i])])),
     soundLane: song.soundLane,
     volumes: song.volumes, muted: song.muted,
@@ -436,7 +442,12 @@ export function normalize(b) {
     b.pattern[inst.id] = Array.from({ length: b.steps }, (_, i) => (row[i] ? 1 : 0));
   }
   b.notes = cleanNotes(b.notes, b.steps);
-  b.children = (b.children || []).map(({ baustein, start, lane }) => ({ baustein, start: start || 0, lane: lane || 0 }));
+  b.children = b.children || [];
+  for (const c of b.children) {
+    c.start = c.start || 0;
+    c.lane = c.lane || 0;
+    cleanProps(c);
+  }
   // Lautstärke des Bausteins (1 = normal, 0 bis 1.5). Gilt für alles darin und an jeder Stelle, an der er vorkommt.
   b.volume = Number.isFinite(b.volume) ? Math.max(0, Math.min(1.5, b.volume)) : 1;
   b.bars = b.steps / STEPS_PER_BAR;
@@ -527,50 +538,58 @@ export function kombiUses(song, id) {
   return n;
 }
 
-// Für alle Bausteine das zusammengerechnete Raster (b.resolved) und die Vorschau-Kurve berechnen.
+// Für alle Bausteine die zusammengerechneten Schläge und Töne (b.hits, b.resolvedNotes) und die Vorschau-Kurve berechnen.
 // Wird nach jeder Änderung aufgerufen; das geht schnell genug.
 export function resolveAll(song) {
   const done = new Map();
-  const notesDone = new Map();
   const resolve = (id, stack) => {
     if (done.has(id)) return done.get(id);
     const b = song.bausteine[id];
-    let res;
-    let notes = [];
-    // Die Werte im zusammengerechneten Raster sind Lautstärken (0 = kein Schlag).
-    // Ganz leise gestellte Schläge behalten einen winzigen Wert, damit man sie im Raster noch sieht.
     const vol = b.volume;
-    const hit = (v) => (v ? Math.max(0.001, v * vol) : 0);
+    // Jeder Sound zählt pro Zeitpunkt nur einmal, der lauteste gewinnt.
+    // Ganz leise gestellte Schläge behalten einen winzigen Wert, damit man sie im Raster noch sieht.
+    const byKey = new Map();
+    const addHit = (sound, s, v, w) => {
+      const key = `${sound}|${s}`;
+      const old = byKey.get(key);
+      const loud = Math.max(0.001, v * vol);
+      if (!old || loud > old.v) byKey.set(key, { id: sound, s, v: loud, w });
+    };
     // Eigene Schläge und Töne …
-    res = {};
-    for (const inst of INSTRUMENTS) res[inst.id] = b.pattern[inst.id].map(hit);
-    notes = b.notes.map((n) => ({ ...n, vol }));
-    // … und alles aus den enthaltenen Bausteinen.
+    for (const inst of INSTRUMENTS) b.pattern[inst.id].forEach((on, s) => { if (on) addHit(inst.id, s, 1, 1); });
+    const notes = b.notes.map((n) => ({ ...n, vol }));
+    // … und alles aus den enthaltenen Bausteinen, mit der Lautstärke und dem Tempo ihrer Stelle.
     stack.add(id);
     for (const c of b.children) {
-      const cb = song.bausteine[c.baustein];
-      if (!cb || stack.has(c.baustein)) continue;
-      const r = resolve(c.baustein, stack);
+      if (!song.bausteine[c.baustein] || stack.has(c.baustein)) continue;
+      const inner = resolve(c.baustein, stack);
       const off = c.start * STEPS_PER_BEAT;
-      for (const inst of INSTRUMENTS) {
-        const src = r[inst.id], dst = res[inst.id];
-        for (let s = 0; s < cb.steps && off + s < b.steps; s++) if (src[s]) dst[off + s] = Math.max(dst[off + s], hit(src[s]));
+      const speed = speedOf(c), cvol = volumeOf(c);
+      for (const h of inner.hits) {
+        const s = off + h.s / speed;
+        if (s < b.steps) addHit(h.id, s, h.v * cvol, h.w / speed);
       }
-      for (const n of notesDone.get(c.baustein)) {
-        const s = off + n.s;
-        if (s < b.steps) notes.push({ ...n, s, len: Math.min(n.len, b.steps - s), vol: n.vol * vol });
+      for (const n of inner.notes) {
+        const s = off + n.s / speed;
+        if (s < b.steps) notes.push({ ...n, s, len: Math.min(n.len / speed, b.steps - s), vol: n.vol * cvol * vol });
       }
     }
     stack.delete(id);
+    const res = { hits: [...byKey.values()].sort((x, y) => x.s - y.s), notes };
     done.set(id, res);
-    notesDone.set(id, notes);
     return res;
   };
+  const byStep = (list, steps) => {
+    const at = new Array(steps);
+    for (const x of list) (at[Math.floor(x.s)] ||= []).push(x);
+    return at;
+  };
   for (const [id, b] of Object.entries(song.bausteine)) {
-    b.resolved = resolve(id, new Set());
-    b.resolvedNotes = notesDone.get(id);
-    b.notesAt = new Array(b.steps);
-    for (const n of b.resolvedNotes) (b.notesAt[n.s] ||= []).push(n);
+    const { hits, notes } = resolve(id, new Set());
+    b.hits = hits;
+    b.hitsAt = byStep(hits, b.steps);
+    b.resolvedNotes = notes;
+    b.notesAt = byStep(notes, b.steps);
     b.curve = curveOf(b);
   }
 }
@@ -580,22 +599,20 @@ const RES_PER_STEP = 4;
 function curveOf(b) {
   const n = b.steps * RES_PER_STEP;
   const curve = new Array(n).fill(0);
-  for (const inst of INSTRUMENTS) {
-    const row = b.resolved[inst.id];
-    for (let s = 0; s < b.steps; s++) {
-      if (!row[s]) continue;
-      const start = s * RES_PER_STEP;
-      for (let i = start; i < n; i++) {
-        const v = Math.min(1, inst.peak * row[s]) * Math.exp(-(i - start) / inst.decay);
-        if (v < 0.01) break;
-        if (v > curve[i]) curve[i] = v;
-      }
+  const sounds = Object.fromEntries(INSTRUMENTS.map((inst) => [inst.id, inst]));
+  for (const h of b.hits) {
+    const inst = sounds[h.id];
+    const start = Math.floor(h.s * RES_PER_STEP);
+    for (let i = start; i < n; i++) {
+      const v = Math.min(1, inst.peak * h.v) * Math.exp(-(i - start) / inst.decay);
+      if (v < 0.01) break;
+      if (v > curve[i]) curve[i] = v;
     }
   }
   // Töne: ein Block, so lang wie der Ton, der leicht abfällt.
   for (const note of b.resolvedNotes) {
-    const start = note.s * RES_PER_STEP;
-    const end = Math.min(n, (note.s + note.len) * RES_PER_STEP);
+    const start = Math.floor(note.s * RES_PER_STEP);
+    const end = Math.min(n, Math.max(start + 1, (note.s + note.len) * RES_PER_STEP));
     for (let i = start; i < end; i++) {
       const v = (0.55 - 0.15 * ((i - start) / Math.max(1, end - start)) + (i === start ? 0.1 : 0)) * Math.min(1.5, note.vol);
       if (v > curve[i]) curve[i] = v;
@@ -616,8 +633,8 @@ export function replaceCandidates(song, oldId) {
 // Clip auf einen anderen Baustein umstellen. Ist der neue länger, rückt er notfalls nach links,
 // damit er nicht übers Song-Ende hinausragt.
 export function setClipBaustein(song, clip, newId) {
-  const len = song.bausteine[newId].bars * BEATS_PER_BAR;
   clip.baustein = newId;
+  const len = placeBeats(song, clip);
   clip.start = Math.max(0, Math.min(clip.start, song.songBars * BEATS_PER_BAR - len));
 }
 

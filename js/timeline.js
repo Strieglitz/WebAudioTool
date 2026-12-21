@@ -6,6 +6,7 @@
 import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
 import { drawSteps } from './preview.js';
+import { badgesOf, placeBeats, propsOf, sameProps, speedOf, volumeOf } from './placement.js';
 
 const RULER_H = 46;       // Höhe von Abschnitten + Takt-Lineal
 const SECTION_H = 20;
@@ -117,7 +118,7 @@ export class Timeline {
       if (row == null) return false;
       const top = this.trackY(row) + pad;
       const bottom = this.trackY(row) + this.rowHeight - pad;
-      const len = this.song.bausteine[c.baustein].bars * BEATS_PER_BAR;
+      const len = placeBeats(this.song, c);
       return c.start < bb && c.start + len > ba && top < yb && bottom > ya;
     });
   }
@@ -271,10 +272,10 @@ export class Timeline {
       const clip = pointers.size === 1 && e.button === 0 ? this.clipAt(e.offsetX, e.offsetY) : null;
       if (clip && (e.altKey || this.atRightEdge(clip, e.offsetX))) {
         // Aufziehen: am rechten Rand anfassen (oder mit Alt irgendwo) und nach rechts ziehen.
-        const len = this.song.bausteine[clip.baustein].steps / STEPS_PER_BEAT;
+        const len = placeBeats(this.song, clip);
         // Gehört der Clip zu einer Reihe direkt aneinanderliegender Wiederholungen? Dann zählt die ganze Reihe:
         // der erste Clip bleibt stehen, die übrigen kann man durch Ziehen nach links wieder wegnehmen.
-        const same = (start) => this.song.clips.find((c) => c.track === clip.track && c.baustein === clip.baustein && Math.abs(c.start - start) < 1e-6);
+        const same = (start) => this.song.clips.find((c) => c.track === clip.track && c.baustein === clip.baustein && sameProps(c, clip) && Math.abs(c.start - start) < 1e-6);
         const chain = [clip];
         for (let prev = same(clip.start - len); prev && !chain.includes(prev); prev = same(prev.start - len)) chain.unshift(prev);
         fill = { clip: chain[0], len, copies: chain.slice(1) };
@@ -331,7 +332,7 @@ export class Timeline {
             this.song.clips.splice(this.song.clips.indexOf(cp), 1);
           }
           while (fill.copies.length < want) {
-            const cp = { track: clip.track, baustein: clip.baustein, start: clip.start + len * (fill.copies.length + 1) };
+            const cp = { track: clip.track, baustein: clip.baustein, start: clip.start + len * (fill.copies.length + 1), ...propsOf(clip) };
             fill.copies.push(cp);
             this.song.clips.push(cp);
           }
@@ -349,14 +350,14 @@ export class Timeline {
         }
         this.requestDraw();
       } else if (move && pointers.size === 1) {
-        const pos = this.positionAt(e.offsetX, e.offsetY, this.song.bausteine[move.clip.baustein], move.offset, snapOf(e));
+        const pos = this.positionAt(e.offsetX, e.offsetY, placeBeats(this.song, move.clip), move.offset, snapOf(e));
         // Alle ausgewählten Clips um denselben Abstand verschieben, ohne dass einer aus dem Song rutscht.
         let dBeat = pos.start - move.start;
         let dRow = this.trackIndex.get(pos.track) - move.row;
         const rows = this.song.tracks.length;
         for (const g of move.group) {
-          const len = this.song.bausteine[g.clip.baustein].bars * BEATS_PER_BAR;
-          dBeat = clamp(dBeat, -g.start, this.songBeats - len - g.start);
+          const len = placeBeats(this.song, g.clip);
+          dBeat = clamp(dBeat, -g.start, Math.max(0, this.songBeats - len - g.start));
           dRow = clamp(dRow, -g.row, rows - 1 - g.row);
         }
         if (move.clip.start !== move.start + dBeat || this.trackIndex.get(move.clip.track) !== move.row + dRow) {
@@ -465,14 +466,13 @@ export class Timeline {
   }
 
   // Wo würde ein Baustein landen, wenn man ihn hier ablegt?
-  // offset: an welcher Stelle (in Beats) man den Baustein festhält.
+  // len: seine Länge in Beats. offset: an welcher Stelle (in Beats) man den Baustein festhält.
   // snap: Raster in Beats (4 = ganzer Takt, 1 = Beat, 0.25 = Step).
-  positionAt(x, y, b, offset = 0, snap = BEATS_PER_BAR) {
+  positionAt(x, y, len, offset = 0, snap = BEATS_PER_BAR) {
     const row = clamp(Math.floor((y - this.tracksTop) / this.rowHeight), 0, this.song.tracks.length - 1);
-    const len = b.bars * BEATS_PER_BAR;
     const beat = this.startBeat + x / this.pxPerBeat - offset;
     const snapped = Math.round(beat / snap) * snap;
-    return { track: this.song.tracks[row].id, start: clamp(snapped, 0, this.songBeats - len) };
+    return { track: this.song.tracks[row].id, start: clamp(snapped, 0, Math.max(0, this.songBeats - len)) };
   }
 
   clipAt(x, y) {
@@ -484,7 +484,7 @@ export class Timeline {
     for (let i = this.song.clips.length - 1; i >= 0; i--) {
       const clip = this.song.clips[i];
       if (clip.track !== track.id) continue;
-      const len = this.song.bausteine[clip.baustein].bars * BEATS_PER_BAR;
+      const len = placeBeats(this.song, clip);
       if (beat >= clip.start && beat < clip.start + len) return clip;
     }
     return null;
@@ -492,7 +492,7 @@ export class Timeline {
 
   // Ist die Maus am rechten Rand eines Clips (dort kann man ihn aufziehen)?
   atRightEdge(clip, x) {
-    const len = this.song.bausteine[clip.baustein].steps / STEPS_PER_BEAT;
+    const len = placeBeats(this.song, clip);
     const x1 = this._x(clip.start + len);
     const w = x1 - this._x(clip.start);
     return x >= x1 - Math.min(10, Math.max(4, w * 0.35)) && x <= x1 + 1;
@@ -637,17 +637,18 @@ export class Timeline {
     }
 
     // Schläge aus den Bausteinen
+    const rowOf = Object.fromEntries(INSTRUMENTS.map((inst, r) => [inst.id, r]));
     for (const clip of this.song.clips) {
       const b = this.song.bausteine[clip.baustein];
       const cs = clip.start * STEPS_PER_BEAT;
-      const from = Math.max(first, cs);
-      const to = Math.min(last, cs + b.steps - 1);
-      if (from > to) continue;
+      const speed = speedOf(clip);
+      if (cs > last || cs + b.steps / speed < first) continue;
       ctx.fillStyle = withAlpha(b.color, 0.55);
-      INSTRUMENTS.forEach((inst, r) => {
-        const row = b.resolved[inst.id];
-        for (let s = from; s <= to; s++) if (row[s - cs]) ctx.fillRect(this._x(s / STEPS_PER_BEAT), rowY(r) + 1, cw, rh - 2);
-      });
+      for (const hit of b.hits) {
+        const s = cs + hit.s / speed;
+        if (s < first || s > last) continue;
+        ctx.fillRect(this._x(s / STEPS_PER_BEAT), rowY(rowOf[hit.id]) + 1, Math.max(1, cw * Math.min(1, hit.w / speed)), rh - 2);
+      }
     }
 
     // Eigene Schläge der Sound-Ebene
@@ -742,7 +743,7 @@ export class Timeline {
     const pad = 6;
     for (const clip of this.song.clips) {
       const b = this.song.bausteine[clip.baustein];
-      const len = b.bars * BEATS_PER_BAR;
+      const len = placeBeats(this.song, clip);
       const x0 = this._x(clip.start);
       const x1 = this._x(clip.start + len);
       if (x1 < 0 || x0 > w) continue;
@@ -768,7 +769,7 @@ export class Timeline {
         drawSteps(ctx, this.song, b, x0 + 1, top, bw - 2, y + h - 3 - top);
       } else {
         // Lautstärke-Kurve
-        this._drawCurve(b, x0, y, bw, h, isHover);
+        this._drawCurve(b, x0, y, bw, h, isHover, volumeOf(clip));
         if (b.children.length) this._drawKombiParts(b, x0, y, bw, h);
       }
 
@@ -776,13 +777,16 @@ export class Timeline {
       if (bw > 18) {
         ctx.fillStyle = withAlpha(b.color, 0.85);
         ctx.fillRect(x0, y, bw, 18);
+      }
+      const used = this._drawBadges(clip, x0, y, bw, w);
+      if (bw > 18) {
         ctx.fillStyle = '#10121a';
         ctx.font = '600 11px system-ui, sans-serif';
         ctx.textBaseline = 'middle';
         // Name bleibt am linken Rand sichtbar, auch wenn der Anfang des Clips außerhalb liegt.
-        const visibleW = Math.min(x0 + bw, w) - Math.max(x0, 0);
+        const visibleW = Math.min(x0 + bw, w) - Math.max(x0, 0) - used;
         const text = visibleW > 70 ? `${b.symbol} ${b.name}` : b.symbol;
-        ctx.fillText(text, Math.max(x0, 0) + 5, y + 9.5);
+        if (!used || visibleW > 18) ctx.fillText(text, Math.max(x0, 0) + used + 5, y + 9.5);
       }
       ctx.restore();
 
@@ -804,6 +808,38 @@ export class Timeline {
     }
   }
 
+  // Zeichen für veränderte Stellen vorn in der Kopfzeile, z. B. "2×  🔊 60 %".
+  // Wird es eng, bleibt erst nur das erste Zeichen, dann eine weiße Ecke.
+  // Gibt zurück, wie viel Platz (in Pixeln) links belegt ist.
+  _drawBadges(clip, x0, y, bw, w) {
+    const badges = badgesOf(clip);
+    if (!badges.length) return 0;
+    const { ctx } = this;
+    const left = Math.max(x0, 0);
+    const visibleW = Math.min(x0 + bw, w) - left;
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    for (const text of [badges.join('  '), badges[0]]) {
+      const tw = ctx.measureText(text).width + 8;
+      if (visibleW < tw + 4) continue;
+      roundRect(ctx, left + 2, y + 2, tw, 14, 4);
+      ctx.fillStyle = '#10121a';
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(text, left + 6, y + 9.5);
+      return tw + 1;
+    }
+    const size = Math.min(10, bw);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(x0 + bw - size, y);
+    ctx.lineTo(x0 + bw, y);
+    ctx.lineTo(x0 + bw, y + size);
+    ctx.closePath();
+    ctx.fill();
+    return 0;
+  }
+
   // Bei einer Kombi: unten schmale Streifen in den Farben ihrer Teile, damit man sieht, was drin wohnt.
   _drawKombiParts(b, x0, y, bw, h) {
     const { ctx } = this;
@@ -815,13 +851,13 @@ export class Timeline {
       const cb = this.song.bausteine[c.baustein];
       if (!cb || c.start >= lenBeats) continue;
       const cx = x0 + (c.start / lenBeats) * bw;
-      const cw = (Math.min(cb.bars * BEATS_PER_BAR, lenBeats - c.start) / lenBeats) * bw;
+      const cw = (Math.min(placeBeats(this.song, c), lenBeats - c.start) / lenBeats) * bw;
       ctx.fillStyle = cb.color;
       ctx.fillRect(cx + 0.5, bottom - (lanes - c.lane) * (stripH + 1), Math.max(1, cw - 1), stripH);
     }
   }
 
-  _drawCurve(b, x0, y, bw, h, isHover) {
+  _drawCurve(b, x0, y, bw, h, isHover, vol) {
     const { ctx } = this;
     const top = bw > 18 ? y + 20 : y + 2;
     const bottom = y + h - 2;
@@ -839,7 +875,7 @@ export class Timeline {
       let v = 0;
       for (let k = a; k < e; k++) v = Math.max(v, pts[k]);
       const x = x0 + ((i + 0.5) / steps) * bw;
-      ctx.lineTo(x, bottom - v * ch);
+      ctx.lineTo(x, bottom - Math.min(1, v * vol) * ch);
     }
     ctx.lineTo(x0 + bw, bottom);
     ctx.closePath();
@@ -862,7 +898,7 @@ export class Timeline {
       const b = this.song.bausteine[clip.baustein];
       const row = this.trackIndex.get(clip.track);
       ctx.fillStyle = hoverId && hoverId !== clip.baustein ? withAlpha(b.color, 0.25) : b.color;
-      ctx.fillRect(clip.start * scale, 2 + row * rowH, Math.max(1, b.bars * BEATS_PER_BAR * scale - 0.5), rowH - 1);
+      ctx.fillRect(clip.start * scale, 2 + row * rowH, Math.max(1, placeBeats(this.song, clip) * scale - 0.5), rowH - 1);
     }
     // sichtbarer Bereich
     const vx = this.startBeat * scale;

@@ -125,6 +125,10 @@ body {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   font-size: 13px;
   white-space: nowrap;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
 }
 .sel-info { font-weight: 600; }
 .selbar select { max-width: 14rem; }
@@ -608,3 +612,21 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .card:hover .card-pen { opacity: 1; }
 .card-pen:hover { color: #ffffff; border-color: #3a4152; background: #1f2330; }
 .card-rename { margin-bottom: 0.4rem; }
+
+/* ---------- Eigenschaften einer Stelle: Lautstärke und Tempo ---------- */
+.place-props { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; font-size: 13px; color: #c7cddb; }
+.place-vol { display: flex; align-items: center; gap: 0.35rem; }
+.place-vol input { width: 7rem; accent-color: #7ee0a1; cursor: pointer; }
+.place-vol-val { font-size: 12px; color: #9aa3b8; min-width: 3.4rem; font-variant-numeric: tabular-nums; }
+.place-speed { display: flex; align-items: center; }
+.place-speed span { margin-right: 0.4rem; }
+.place-speed button { font: inherit; font-size: 12px; min-width: 2.1rem; padding: 0.2rem 0.4rem; color: #c7cddb; background: #1c2029; border: 1px solid #3a4152; cursor: pointer; }
+.place-speed button + button { border-left: none; }
+.place-speed button:first-of-type { border-radius: 5px 0 0 5px; }
+.place-speed button:last-of-type { border-radius: 0 5px 5px 0; }
+.place-speed button:hover { background: #303747; }
+.place-speed button.on { color: #10121a; background: #e6e9f0; font-weight: 600; }
+.kb-badge { margin: 0 0.3rem 0 -0.15rem; padding: 0.05rem 0.3rem; border-radius: 4px; background: #10121a; color: #ffffff; }
+.kb-child.sel { z-index: 1; border-color: #7ee0a1; box-shadow: inset 0 0 0 1px #7ee0a1; }
+.kb-props { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; margin-top: 0.5rem; font-size: 13px; }
+.kb-props-name { font-weight: 600; }

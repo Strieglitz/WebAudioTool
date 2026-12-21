@@ -2,8 +2,9 @@
 
 import { INSTRUMENTS } from './instruments.js';
 import { STEPS_PER_BEAT } from './data.js';
+import { placeSteps, speedOf } from './placement.js';
 
-export function drawCurve(canvas, b, w, h) {
+export function drawCurve(canvas, b, w, h, vol = 1) {
   const dpr = window.devicePixelRatio || 1;
   canvas.style.width = w + 'px';
   canvas.style.height = h + 'px';
@@ -19,7 +20,7 @@ export function drawCurve(canvas, b, w, h) {
     const e = Math.max(a + 1, Math.floor(((i + 1) / w) * pts.length));
     let v = 0;
     for (let k = a; k < e; k++) v = Math.max(v, pts[k]);
-    ctx.lineTo(i + 0.5, h - v * (h - 2));
+    ctx.lineTo(i + 0.5, h - Math.min(1, v * vol) * (h - 2));
   }
   ctx.lineTo(w, h);
   ctx.closePath();
@@ -34,7 +35,7 @@ export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = t
   const n = INSTRUMENTS.length;
   const sw = w / b.steps;
   const cw = Math.max(1, sw >= 4 ? sw - 1 : sw);
-  const hasDrums = INSTRUMENTS.some((inst) => b.resolved[inst.id].some((v) => v));
+  const hasDrums = b.hits.length > 0;
   const all = b.resolvedNotes || [];
   const hasNotes = all.length > 0;
   const drumH = hasNotes ? (hasDrums ? h * 0.55 : 0) : h;
@@ -53,28 +54,28 @@ export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = t
       for (let s = 0; s < b.steps; s += STEPS_PER_BEAT) ctx.fillRect(x + s * sw, noteY, Math.max(1, sw * STEPS_PER_BEAT - 1), noteH);
     }
   }
-  const paint = (src, off, color) => {
+  const rowOf = Object.fromEntries(INSTRUMENTS.map((inst, r) => [inst.id, r]));
+  const paint = (src, off, color, speed = 1) => {
     if (!drumH) return;
     ctx.fillStyle = color;
-    INSTRUMENTS.forEach((inst, r) => {
-      const row = src.resolved[inst.id];
-      for (let s = 0; s < src.steps && off + s < b.steps; s++) {
-        if (row[s]) ctx.fillRect(x + (off + s) * sw, y + r * rh, cw, ch);
-      }
-    });
+    for (const hit of src.hits) {
+      const s = off + hit.s / speed;
+      if (s < b.steps) ctx.fillRect(x + s * sw, y + rowOf[hit.id] * rh, Math.max(1, cw * Math.min(1, hit.w / speed)), ch);
+    }
   };
   // Der Tonbereich passt sich an die Töne an, damit man die Linie auch klein gut sieht.
   let lo = Infinity, hi = -Infinity;
   for (const nt of all) { lo = Math.min(lo, nt.p); hi = Math.max(hi, nt.p); }
   if (hasNotes) { const mid = (lo + hi) / 2, half = Math.max(6, (hi - lo) / 2 + 1); lo = mid - half; hi = mid + half; }
   const nh = Math.max(2, Math.min(noteH / 6, noteH / (hi - lo + 1) * 1.6));
-  const paintNotes = (src, off, color) => {
+  const paintNotes = (src, off, color, speed = 1) => {
     ctx.fillStyle = color;
     for (const nt of src.resolvedNotes || []) {
-      if (off + nt.s >= b.steps) continue;
-      const len = Math.min(nt.len, b.steps - off - nt.s);
+      const s = off + nt.s / speed;
+      if (s >= b.steps) continue;
+      const len = Math.min(nt.len / speed, b.steps - s);
       const ny = noteY + ((hi - nt.p) / (hi - lo)) * (noteH - nh);
-      ctx.fillRect(x + (off + nt.s) * sw, ny, Math.max(1, len * sw - (sw >= 4 ? 1 : 0)), nh);
+      ctx.fillRect(x + s * sw, ny, Math.max(1, len * sw - (sw >= 4 ? 1 : 0)), nh);
     }
   };
   // Erst alles in der Farbe des Bausteins, dann die enthaltenen Bausteine in ihrer Farbe darüber.
@@ -84,11 +85,12 @@ export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = t
     const cb = song.bausteine[c.baustein];
     const off = c.start * STEPS_PER_BEAT;
     if (!cb || off >= b.steps) continue;
-    paint(cb, off, cb.color);
-    paintNotes(cb, off, cb.color);
-    if (outlines && sw * cb.steps > 8) {
+    const len = placeSteps(song, c);
+    paint(cb, off, cb.color, speedOf(c));
+    paintNotes(cb, off, cb.color, speedOf(c));
+    if (outlines && sw * len > 8) {
       const rx = x + off * sw;
-      const rw = Math.min(cb.steps, b.steps - off) * sw;
+      const rw = Math.min(len, b.steps - off) * sw;
       ctx.strokeStyle = cb.color;
       ctx.globalAlpha *= 0.6;
       ctx.lineWidth = 1;
@@ -99,8 +101,9 @@ export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = t
 }
 
 // Vorschau auf ein eigenes kleines Canvas, je nach Ansicht als Kurve oder als Mini-Raster.
-export function drawPreview(canvas, song, b, w, h, view) {
-  if (view !== 'steps') { drawCurve(canvas, b, w, h); return; }
+// vol: Lautstärke der Stelle, macht die Kurve höher oder flacher.
+export function drawPreview(canvas, song, b, w, h, view, vol = 1) {
+  if (view !== 'steps') { drawCurve(canvas, b, w, h, vol); return; }
   const dpr = window.devicePixelRatio || 1;
   canvas.style.width = w + 'px';
   canvas.style.height = h + 'px';
