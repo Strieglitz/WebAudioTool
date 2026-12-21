@@ -155,6 +155,56 @@ export class Sound {
     for (const x of [o, o2]) { x.start(t); x.stop(t + dur + 0.2); }
   }
 
+  // Der harte: Schlag mit schnellem Pitch-Fall, zweimal verzerrt, dazu ein sauberer tiefer Sinus für den Druck.
+  _syn_hardbass(ctx, t, f, dur) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.6, t + 0.003);
+    g.gain.setTargetAtTime(0.42, t + 0.05, 0.05);
+    g.gain.setTargetAtTime(0, t + dur, 0.02);
+    g.connect(this.dest);
+
+    const pre = ctx.createGain();
+    pre.gain.value = 0.6;
+    const drive1 = ctx.createWaveShaper();
+    drive1.curve = this.hardClip;
+    drive1.oversample = '4x';
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 5;
+    lp.frequency.setValueAtTime(5200, t);
+    lp.frequency.exponentialRampToValueAtTime(1100, t + 0.13);
+    const drive2 = ctx.createWaveShaper();
+    drive2.curve = this.softClip;
+    drive2.oversample = '4x';
+    const dirt = ctx.createGain();
+    dirt.gain.value = 0.55;
+    // Die Tiefen kommen nur vom Sinus, sonst löschen sich beide je nach Tonhöhe gegenseitig aus.
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = f * 1.8;
+    pre.connect(drive1).connect(lp).connect(drive2).connect(hp).connect(dirt).connect(g);
+
+    const sub = ctx.createGain();
+    sub.gain.value = 0.7;
+    sub.connect(g);
+
+    const osc = (type, mul, detune, out) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.detune.value = detune;
+      o.frequency.setValueAtTime(f * mul * 5, t);
+      o.frequency.exponentialRampToValueAtTime(f * mul, t + 0.055);
+      o.connect(out);
+      o.start(t);
+      o.stop(t + dur + 0.2);
+    };
+    osc('sawtooth', 1, -8, pre);
+    osc('sawtooth', 1, 8, pre);
+    osc('sine', 1, 0, sub);
+    this._click(ctx, t, 0.5);
+  }
+
   // Reiner, weicher Sinus.
   _syn_sub(ctx, t, f, dur) {
     const o = ctx.createOscillator();

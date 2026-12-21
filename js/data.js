@@ -3,7 +3,8 @@
 // Zeit wird in Schlägen gemessen. 4 Schläge sind 1 Takt, ein Schlag hat 4 Schritte im Raster.
 // Es gibt nur eine Sorte Baustein. Er hat Name, Farbe, Symbol, Länge und Lautstärke und kann gleichzeitig enthalten:
 //   - Drum-Schläge (pattern: eine Zeile pro Sound),
-//   - Töne (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps, sound: Klangfarbe }]),
+//   - Töne (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps, sound: Klangfarbe, v: Lautstärke (fehlt = 1) }]),
+//   - soundVolumes: Lautstärke pro Klangfarbe nur in diesem Baustein ({ acid: 0.6 }, fehlt = 1),
 //   - instruments: welche Instrumente im Editor zu sehen sind (Drum-Zeilen, eigene Sounds und Bass/Synth-Klangfarben),
 //   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
 //     ein Baustein kann also auch Bausteine enthalten, die wieder Bausteine enthalten.
@@ -341,6 +342,7 @@ function serialize(song) {
     for (const [k, row] of Object.entries(b.pattern)) if (row.some((v) => v)) pattern[k] = row;
     if (Object.keys(pattern).length) bausteine[id].pattern = pattern;
     if (b.notes.length) bausteine[id].notes = b.notes;
+    if (Object.keys(b.soundVolumes).length) bausteine[id].soundVolumes = b.soundVolumes;
     if (b.children.length) bausteine[id].children = b.children;
   }
   return {
@@ -453,11 +455,24 @@ export function normalize(b) {
     cleanProps(c);
   }
   b.instruments = cleanInstruments(b);
+  const levels = b.soundVolumes && typeof b.soundVolumes === 'object' ? b.soundVolumes : {};
+  b.soundVolumes = {};
+  for (const id of b.instruments) {
+    const v = cleanLevel(levels[id]);
+    if (SYNTH_BY_ID[id] && v !== 1) b.soundVolumes[id] = v;
+  }
   // Lautstärke des Bausteins (1 = normal, 0 bis 1.5). Gilt für alles darin und an jeder Stelle, an der er vorkommt.
   b.volume = Number.isFinite(b.volume) ? Math.max(0, Math.min(1.5, b.volume)) : 1;
   b.bars = b.steps / STEPS_PER_BAR;
   return b;
 }
+
+// Lautstärke eines Tons oder einer Klangfarbe: 0 bis 1.5, alles Ungültige ist normal laut (1).
+export const MAX_LEVEL = 1.5;
+function cleanLevel(v) { return Number.isFinite(v) ? Math.max(0, Math.min(MAX_LEVEL, v)) : 1; }
+
+export const noteLevel = (n) => n.v ?? 1;
+export const soundLevel = (b, id) => b.soundVolumes[id] ?? 1;
 
 // Welche Instrumente zeigt der Editor? Alles, was benutzt wird, ist immer dabei, dazu das selbst Hinzugefügte.
 // Neue Bausteine und alte Songs (ohne Liste) starten mit den festen Drums, außer sie bestehen nur aus Tönen oder Bausteinen.
@@ -511,7 +526,10 @@ export function cleanNotes(notes, steps) {
     const s = Math.round(n && n.s), p = Math.round(n && n.p), len = Math.round(n && n.len) || 1;
     const sound = n && SYNTH_BY_ID[n.sound] ? n.sound : SYNTHS[0].id;
     if (!(s >= 0 && s < steps) || !(p >= PITCH_MIN && p <= PITCH_MAX)) continue;
-    byStart.set(sound + '|' + s, { s, p, len: Math.max(1, len), sound });
+    const note = { s, p, len: Math.max(1, len), sound };
+    const v = cleanLevel(n.v);
+    if (v !== 1) note.v = v;
+    byStart.set(sound + '|' + s, note);
   }
   const out = [...byStart.values()].sort((a, b) => a.s - b.s);
   out.forEach((n, i) => {
@@ -565,7 +583,7 @@ export function newBaustein(song, from) {
   if (from) {
     b = { name: from.name + ' Kopie', symbol: from.symbol, color: from.color, steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
-      notes: structuredClone(from.notes), volume: from.volume };
+      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, volume: from.volume };
   } else {
     b = { name: 'Baustein ' + count, symbol: SYMBOLS[count % SYMBOLS.length], color: COLORS[count % COLORS.length], steps: 16, pattern: {} };
   }
@@ -623,7 +641,7 @@ export function resolveAll(song) {
     };
     // Eigene Schläge und Töne …
     for (const inst of INSTRUMENTS) b.pattern[inst.id].forEach((on, s) => { if (on) addHit(inst.id, s, 1, 1); });
-    const notes = b.notes.map((n) => ({ ...n, vol }));
+    const notes = b.notes.map((n) => ({ ...n, vol: vol * noteLevel(n) * soundLevel(b, n.sound) }));
     // … und alles aus den enthaltenen Bausteinen, mit der Lautstärke und dem Tempo ihrer Stelle.
     stack.add(id);
     for (const c of b.children) {

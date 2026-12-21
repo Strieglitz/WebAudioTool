@@ -15,12 +15,14 @@ export const INSTRUMENTS = [
 // 0 ist der Grundton, +12 ist derselbe Ton eine Etage höher, −12 eine Etage tiefer.
 // root = Frequenz des Grundtons in Hz. Alle Klangfarben haben denselben Grundton (A),
 // nur in einer anderen Lage, damit Bass und Synth immer zusammenpassen.
+// color = Farbe der Klangfarbe im Ton-Raster, damit man mehrere in einem Baustein auseinanderhält.
 export const SYNTHS = [
-  { id: 'rumble', type: 'bass',  name: 'Rumble-Bass', symbol: '🌋', root: 55,  tip: 'Tiefes, verzerrtes Grollen zwischen den Kicks. Typisch für Hardtechno.' },
-  { id: 'sub',    type: 'bass',  name: 'Sub-Bass',    symbol: '🌊', root: 55,  tip: 'Ganz weicher, tiefer Bass. Man spürt ihn mehr, als man ihn hört.' },
-  { id: 'acid',   type: 'bass',  name: 'Acid',        symbol: '🧪', root: 110, tip: 'Quietschender, zwitschernder Synth-Bass. Klingt am besten mit vielen kurzen Tönen.' },
-  { id: 'hoover', type: 'synth', name: 'Hoover',      symbol: '🌀', root: 220, tip: 'Der fette, schräge Rave-Sound aus Gabber und Hardcore. Gut mit langen Tönen.' },
-  { id: 'stab',   type: 'synth', name: 'Rave-Stab',   symbol: '⚡', root: 220, tip: 'Kurzer, harter Akkord-Schlag. Ein Klick klingt gleich nach mehreren Tönen.' },
+  { id: 'rumble', type: 'bass',  name: 'Rumble-Bass', symbol: '🌋', color: '#ff8c42', root: 55,  tip: 'Tiefes, verzerrtes Grollen zwischen den Kicks. Typisch für Hardtechno.' },
+  { id: 'hardbass', type: 'bass', name: 'Hard-Bass',  symbol: '💥', color: '#ff3d6e', root: 55,  tip: 'Voll auf die Zwölf: harter Schlag am Anfang, dann brutal verzerrter Bass mit viel Druck.' },
+  { id: 'sub',    type: 'bass',  name: 'Sub-Bass',    symbol: '🌊', color: '#4aa8ff', root: 55,  tip: 'Ganz weicher, tiefer Bass. Man spürt ihn mehr, als man ihn hört.' },
+  { id: 'acid',   type: 'bass',  name: 'Acid',        symbol: '🧪', color: '#a4e22e', root: 110, tip: 'Quietschender, zwitschernder Synth-Bass. Klingt am besten mit vielen kurzen Tönen.' },
+  { id: 'hoover', type: 'synth', name: 'Hoover',      symbol: '🌀', color: '#b48cff', root: 220, tip: 'Der fette, schräge Rave-Sound aus Gabber und Hardcore. Gut mit langen Tönen.' },
+  { id: 'stab',   type: 'synth', name: 'Rave-Stab',   symbol: '⚡', color: '#ffe14d', root: 220, tip: 'Kurzer, harter Akkord-Schlag. Ein Klick klingt gleich nach mehreren Tönen.' },
 ];
 export const SYNTH_BY_ID = Object.fromEntries(SYNTHS.map((s) => [s.id, s]));
 

@@ -9,7 +9,7 @@ import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch } f
 import {
   COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
-  replaceBaustein, replaceCandidates, addInstrument, removeInstrument, instrumentUses,
+  replaceBaustein, replaceCandidates, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel,
 } from './data.js';
 import { drawPreview } from './preview.js';
 import { listLibrary } from './samples.js';
@@ -18,6 +18,8 @@ import { badgesOf, placeBeats, placementControls, placeSteps, speedOf, volumeOf 
 export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
 
 const LANE_H = 58;
+const pitchText = (p) => (p === 0 ? 'Grundton' : p > 0 ? '+' + p : '−' + -p);
+const percent = (v) => Math.round(v * 100) + ' %';
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
 
 export class Editor {
@@ -26,6 +28,7 @@ export class Editor {
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
+    this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
     this.back = [];       // Kombis, aus denen man per Doppelklick in ein Teil gesprungen ist
@@ -94,7 +97,8 @@ export class Editor {
           <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
           </label>
-          <span class="muted ed-sec-tip">Klick: Ton setzen oder wegnehmen · nach rechts ziehen: länger · weiter oben = höher</span>
+          <button class="btn small ghost ed-clear-all" type="button" title="Alle Töne von Bass und Synth in diesem Baustein löschen. Klangfarben und Lautstärken bleiben, Drums auch.">Clear all</button>
+          <span class="muted ed-sec-tip">Klick: Ton setzen oder wegnehmen · nach rechts ziehen: länger · weiter oben = höher · Balken unten: Lautstärke pro Ton</span>
         </div>
         <div class="ed-grid-wrap"><div class="ed-grid synth ed-notes"></div></div>
       </div>
@@ -141,6 +145,8 @@ export class Editor {
       for (const inst of this._drums()) if (!instrumentUses(this.baustein, inst.id)) removeInstrument(this.song, this.baustein, inst.id);
       this.onInstruments();
     });
+    this.clearAllBtn = r.querySelector('.ed-clear-all');
+    this._clearButton(this.clearAllBtn, () => true);
     this.showParts = false;
     this.curSound = SYNTHS[0].id;
     this.kbRuler = r.querySelector('.kb-ruler');
@@ -346,7 +352,12 @@ export class Editor {
       return btn;
     };
     const synths = (type) => SYNTHS.filter((x) => x.type === type && !b.instruments.includes(x.id))
-      .map((x) => chip(`${x.symbol} ${x.name}`, x.tip, () => this.add(x.id)));
+      .map((x) => {
+        const btn = chip(`${x.symbol} ${x.name}`, x.tip, () => this.add(x.id));
+        btn.classList.add('ed-add-synth');
+        btn.style.setProperty('--sc', x.color);
+        return btn;
+      });
     group('Bass', synths('bass'));
     group('Synth', synths('synth'));
     group('Drums', INSTRUMENTS.filter((x) => !x.sample && !b.instruments.includes(x.id))
@@ -416,6 +427,7 @@ export class Editor {
     this.lastStep = -1;
     this.drumCells = [];
     this.noteCells = [];
+    this.levelCells = [];
     if (!this.secs.drums.hidden) this._renderDrums(); else this.drumGrid.innerHTML = '';
     if (!this.secs.notes.hidden) this._renderNotes(); else this.noteGrid.innerHTML = '';
     if (!this.secs.parts.hidden) this._renderKombi();
@@ -604,21 +616,82 @@ export class Editor {
       this.noteCells.push(rowCells);
       g.appendChild(row);
     }
+    this._renderLevels(g);
     this._paintNotes();
   }
 
-  // Eine Karteikarte pro Klangfarbe im Baustein. Die gewählte wird im Ton-Raster bearbeitet.
+  // Zeile „Lautstärke“ unter dem Ton-Raster: ein Balken pro Ton der gewählten Klangfarbe.
+  // Hoch- oder runterziehen macht den Ton lauter oder leiser, seitlich weiterziehen malt über mehrere Töne.
+  _renderLevels(g) {
+    const b = this.baustein;
+    const row = document.createElement('div');
+    row.className = 'ed-row ed-levels';
+    const label = document.createElement('span');
+    label.className = 'ed-label ed-levels-label';
+    label.textContent = '🔊 pro Ton';
+    label.title = 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Doppelklick: zurück auf 100 %.';
+    row.appendChild(label);
+    this.levelCells = [];
+    for (let s = 0; s < b.steps; s++) {
+      const cell = document.createElement('div');
+      cell.className = 'level';
+      if (s % STEPS_PER_BAR === 0 && s > 0) cell.classList.add('bar-start');
+      row.appendChild(cell);
+      this.levelCells.push(cell);
+    }
+    let changed = null; // zuletzt veränderter Ton, während gezogen wird
+    const noteAt = (e) => {
+      const s = this.levelCells.findIndex((c) => e.clientX < c.getBoundingClientRect().right);
+      return b.notes.find((n) => n.sound === this.curSound && s >= n.s && s < n.s + n.len);
+    };
+    const apply = (e) => {
+      const note = noteAt(e);
+      if (!note) return;
+      const r = this.levelCells[0].getBoundingClientRect();
+      const v = Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height)) * MAX_LEVEL;
+      this._setNoteLevel(note, Math.round(v * 20) / 20); // in Schritten von 5 %
+      changed = note;
+    };
+    row.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !e.target.classList.contains('level')) return;
+      e.preventDefault();
+      row.setPointerCapture(e.pointerId);
+      changed = null;
+      apply(e);
+    });
+    row.addEventListener('pointermove', (e) => { if (row.hasPointerCapture(e.pointerId)) apply(e); });
+    row.addEventListener('pointerup', () => {
+      if (changed && !this.player.playing) this._previewNote(changed.p, changed.len, noteLevel(changed));
+      changed = null;
+    });
+    row.addEventListener('dblclick', (e) => {
+      const note = e.clientX >= this.levelCells[0].getBoundingClientRect().left && noteAt(e);
+      if (note) this._setNoteLevel(note, 1);
+    });
+    g.appendChild(row);
+  }
+
+  _setNoteLevel(note, v) {
+    if (noteLevel(note) === v) return;
+    if (v === 1) delete note.v; else note.v = v;
+    resolveAll(this.song);
+    this._paintNotes();
+    this.onChange();
+  }
+
+  // Eine Karteikarte pro Klangfarbe im Baustein, in ihrer Farbe und mit eigener Lautstärke. Die gewählte wird im Ton-Raster bearbeitet.
   _renderSoundTabs() {
     this.soundTabs.innerHTML = '';
     for (const syn of this._synths()) {
       const tab = document.createElement('span');
       tab.className = 'ed-sound-tab';
+      tab.style.setProperty('--sc', syn.color);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn small ed-sound';
       btn.dataset.sound = syn.id;
       btn.textContent = `${syn.symbol} ${syn.name}`;
-      btn.title = syn.tip + ' Klicken: diese Klangfarbe bearbeiten (die anderen sieht man blass dahinter).';
+      btn.title = syn.tip + ' Klicken: diese Klangfarbe bearbeiten (die anderen sieht man blasser in ihrer Farbe).';
       btn.classList.toggle('on', syn.id === this.curSound);
       btn.classList.toggle('used', instrumentUses(this.baustein, syn.id) > 0);
       btn.addEventListener('click', () => {
@@ -626,29 +699,139 @@ export class Editor {
         if (!this.player.playing) this._previewNote(0, 4);
         this._renderNotes();
       });
-      tab.append(btn, this._removeButton(syn));
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.className = 'mini-btn ed-clear';
+      clear.dataset.sound = syn.id;
+      clear.title = `Alle Töne von ${syn.name} in diesem Baustein löschen. Die Klangfarbe bleibt.`;
+      clear.textContent = 'Clear';
+      this._clearButton(clear, (n) => n.sound === syn.id);
+      tab.append(btn, this._soundLevel(syn), clear, this._removeButton(syn));
       this.soundTabs.appendChild(tab);
     }
   }
 
-  // Töne der gewählten Klangfarbe kräftig, die der anderen Klangfarben blass dahinter.
+  // Clear-Knopf: löscht nach einer Rückfrage alle Töne, für die match(n) gilt.
+  _clearButton(btn, match) {
+    const text = btn.textContent;
+    let timer = null;
+    const disarm = () => {
+      clearTimeout(timer);
+      timer = null;
+      btn.textContent = text;
+      btn.classList.remove('danger');
+    };
+    btn.addEventListener('click', () => {
+      if (!timer) {
+        btn.textContent = 'Sicher?';
+        btn.classList.add('danger');
+        timer = setTimeout(disarm, 3000);
+        return;
+      }
+      disarm();
+      this.baustein.notes = this.baustein.notes.filter((n) => !match(n));
+      this._notesChanged();
+    });
+    btn.addEventListener('blur', disarm);
+  }
+
+  // Ohne Töne gibt es nichts zu löschen.
+  _updateClearButtons() {
+    const { notes } = this.baustein;
+    this.clearAllBtn.disabled = !notes.length;
+    for (const btn of this.soundTabs.querySelectorAll('.ed-clear')) btn.disabled = !notes.some((n) => n.sound === btn.dataset.sound);
+  }
+
+  // Regler auf der Karteikarte: Lautstärke dieser Klangfarbe, nur in diesem Baustein.
+  _soundLevel(syn) {
+    const b = this.baustein;
+    const box = document.createElement('label');
+    box.className = 'ed-sound-vol';
+    box.title = `Lautstärke von ${syn.name}, nur in diesem Baustein. Doppelklick: zurück auf 100 %.`;
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = '0';
+    input.max = String(MAX_LEVEL * 100);
+    input.step = '1';
+    input.setAttribute('aria-label', `Lautstärke ${syn.name}`);
+    const val = document.createElement('span');
+    const show = () => {
+      input.value = String(Math.round(soundLevel(b, syn.id) * 100));
+      val.textContent = percent(soundLevel(b, syn.id));
+    };
+    const set = (v) => {
+      if (v === 1) delete b.soundVolumes[syn.id]; else b.soundVolumes[syn.id] = v;
+      show();
+      resolveAll(this.song);
+      this.onChange();
+    };
+    input.addEventListener('input', () => set(Number(input.value) / 100));
+    input.addEventListener('dblclick', () => set(1));
+    // Nach dem Ziehen den Fokus abgeben, damit die Leertaste wieder abspielt.
+    input.addEventListener('pointerup', () => input.blur());
+    show();
+    box.append(input, val);
+    return box;
+  }
+
+  // Jede Klangfarbe in ihrer Farbe: die gewählte kräftig, die anderen blasser dahinter.
+  // Am Anfang jedes Tons steht das Symbol seiner Klangfarbe. Leise Töne sind dunkler.
   _paintNotes() {
     const b = this.baustein;
-    this.noteCells.forEach((rowCells) => {
-      for (const c of rowCells) c.classList.remove('on', 'tie', 'end', 'ghost');
-    });
-    const mine = (n) => n.sound === this.curSound;
-    for (const n of [...b.notes.filter((x) => !mine(x)), ...b.notes.filter(mine)]) {
+    this._updateClearButtons();
+    const cur = SYNTH_BY_ID[this.curSound];
+    this.noteGrid.style.setProperty('--sc', cur.color);
+    for (const c of this.noteCells.flat()) {
+      if (!c.title) continue;
+      c.classList.remove('on', 'tie', 'end', 'ghost');
+      c.style.removeProperty('--level');
+      c.style.removeProperty('--ghost');
+      c.textContent = '';
+      c.title = '';
+    }
+    for (const c of this.levelCells) {
+      c.classList.remove('on', 'tie', 'end');
+      c.title = '';
+    }
+    const cells = new Map(); // Kästchen -> alle Töne, die dort klingen
+    for (const n of b.notes) {
       const r = this.pitches.indexOf(n.p);
       if (r < 0) continue;
       for (let s = n.s; s < n.s + n.len; s++) {
         const c = this.noteCells[r][s];
-        if (!c) continue;
-        if (!mine(n)) { if (!c.classList.contains('on')) c.classList.add('ghost'); continue; }
-        c.classList.remove('ghost', 'tie', 'end');
+        if (!cells.has(c)) cells.set(c, { s, notes: [] });
+        cells.get(c).notes.push(n);
+      }
+    }
+    const shape = (c, n, s) => {
+      c.classList.toggle('tie', s > n.s);
+      c.classList.toggle('end', s < n.s + n.len - 1);
+    };
+    for (const [c, { s, notes }] of cells) {
+      const mine = notes.find((n) => n.sound === this.curSound);
+      if (mine) {
         c.classList.add('on');
-        if (s > n.s) c.classList.add('tie');
-        if (s < n.s + n.len - 1) c.classList.add('end');
+        shape(c, mine, s);
+        c.style.setProperty('--level', String(Math.min(1, noteLevel(mine))));
+      } else {
+        // Mehrere andere Klangfarben im selben Kästchen teilen es sich in Streifen.
+        c.classList.add('ghost');
+        const w = 100 / notes.length;
+        const stripes = notes.map((n, i) => `${SYNTH_BY_ID[n.sound].color} ${i * w}% ${(i + 1) * w}%`);
+        c.style.setProperty('--ghost', `linear-gradient(to right, ${stripes.join(', ')})`);
+      }
+      if (b.steps <= 32) c.textContent = notes.filter((n) => n.s === s).map((n) => SYNTH_BY_ID[n.sound].symbol).join('');
+      c.title = notes.map((n) => `${SYNTH_BY_ID[n.sound].symbol} ${SYNTH_BY_ID[n.sound].name} · ${pitchText(n.p)} · ${percent(noteLevel(n))}`).join('\n');
+    }
+    for (const n of b.notes) {
+      if (n.sound !== this.curSound) continue;
+      for (let s = n.s; s < n.s + n.len; s++) {
+        const c = this.levelCells[s];
+        if (!c) continue;
+        c.classList.add('on');
+        shape(c, n, s);
+        c.style.setProperty('--h', (noteLevel(n) / MAX_LEVEL) * 100 + '%');
+        c.title = `Lautstärke dieses Tons: ${percent(noteLevel(n))}`;
       }
     }
   }
@@ -703,9 +886,9 @@ export class Editor {
     this.onChange();
   }
 
-  _previewNote(p, steps) {
+  _previewNote(p, steps, level = 1) {
     const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
-    this.sound.playNote(this.curSound, p, steps * sec);
+    this.sound.playNote(this.curSound, p, steps * sec, undefined, level * soundLevel(this.baustein, this.curSound));
   }
 
   _set(inst, s, v, cell, audible) {
@@ -784,7 +967,7 @@ export class Editor {
       this.kbHead.hidden = step < 0;
       this.kbHead.style.left = (step / this.baustein.steps) * 100 + '%';
     }
-    for (const row of [...this.drumCells, ...this.noteCells]) {
+    for (const row of [...this.drumCells, ...this.noteCells, this.levelCells]) {
       if (this.lastStep >= 0 && row[this.lastStep]) row[this.lastStep].classList.remove('now');
       if (step >= 0 && row[step]) row[step].classList.add('now');
     }
