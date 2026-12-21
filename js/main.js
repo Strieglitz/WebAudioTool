@@ -533,7 +533,8 @@ function renderLibrary() {
     card.className = 'card';
     if (id === editor.id) card.classList.add('editing');
     card.style.setProperty('--c', b.color);
-    card.title = 'Klicken: bearbeiten · Ziehen: in die Zeitleiste legen';
+    card.dataset.id = id;
+    card.title = 'Klicken: bearbeiten · Doppelklick auf den Namen: umbenennen · Ziehen: in die Zeitleiste legen';
     const title = document.createElement('div');
     title.className = 'card-title';
     title.textContent = `${b.symbol} ${b.name}`;
@@ -568,6 +569,39 @@ function renderLibrary() {
   library.appendChild(adds);
 }
 
+let lastCardClick = null;
+
+// Name eines Bausteins direkt auf seiner Karte ändern (Doppelklick auf den Namen).
+function renameCard(id) {
+  const b = song.bausteine[id];
+  const card = library.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+  const title = card && card.querySelector('.card-title');
+  if (!b || !title) return;
+  const input = document.createElement('input');
+  input.className = 'ed-label-edit card-rename';
+  input.value = b.name;
+  input.maxLength = 40;
+  title.replaceWith(input);
+  input.focus();
+  input.select();
+  for (const ev of ['pointerdown', 'pointerup', 'click']) input.addEventListener(ev, (e) => e.stopPropagation());
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    const v = input.value.trim();
+    if (save && v) b.name = v;
+    changed();
+    if (editor.id === id) editor.render();
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
 // Karte in die Zeitleiste ziehen. Ein Klick ohne Ziehen öffnet den Editor.
 let drag = null;
 const dragGhost = document.getElementById('drag-ghost');
@@ -575,7 +609,7 @@ function startCardDrag(e, id, card) {
   if (e.button !== 0) return;
   e.preventDefault();
   card.setPointerCapture(e.pointerId);
-  drag = { id, x: e.clientX, y: e.clientY, active: false };
+  drag = { id, x: e.clientX, y: e.clientY, active: false, onName: !!e.target.closest('.card-title') };
   const move = (ev) => {
     if (!drag.active && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 6) return;
     if (!drag.active) {
@@ -601,6 +635,7 @@ function startCardDrag(e, id, card) {
     card.removeEventListener('pointerup', up);
     card.removeEventListener('pointercancel', up);
     const wasActive = drag.active;
+    const wasOnName = drag.onName;
     const g = wasActive ? ghostAt(ev) : null;
     const k = wasActive && ev.type === 'pointerup' ? editor.dropAt(id, ev.clientX, ev.clientY, snapOf(ev)) : false;
     editor.showGhost(null);
@@ -615,7 +650,16 @@ function startCardDrag(e, id, card) {
       song.clips.push({ track: g.track, baustein: id, start: g.start });
       changed();
     } else if (!wasActive && ev.type === 'pointerup') {
-      openEditor(id);
+      // Zweiter schneller Klick auf den Namen: umbenennen. Sonst: bearbeiten.
+      const now = performance.now();
+      const onName = wasOnName;
+      if (onName && lastCardClick && lastCardClick.id === id && now - lastCardClick.t < 450) {
+        lastCardClick = null;
+        renameCard(id);
+      } else {
+        lastCardClick = { id, t: now };
+        openEditor(id);
+      }
     }
     timeline.requestDraw();
   };
