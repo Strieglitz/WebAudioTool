@@ -42,6 +42,7 @@ export class Editor {
     this.flash = '';
     if (this.player.mode === 'baustein' && this.player.bausteinId !== id) this.player.stop();
     this.id = id;
+    this._showLooks(false);
     this.root.hidden = false;
     this.render();
   }
@@ -56,6 +57,7 @@ export class Editor {
     if (this.player.mode === 'baustein') this.player.stop();
     this.id = null;
     this.back = [];
+    this._showLooks(false);
     this.root.hidden = true;
     this.onClose();
   }
@@ -65,7 +67,13 @@ export class Editor {
     r.innerHTML = `
       <div class="ed-head">
         <button class="ed-back btn ghost small" type="button" hidden></button>
-        <span class="ed-badge"></span>
+        <div class="ed-look">
+          <button class="ed-badge" type="button" title="Farbe und Symbol ändern" aria-label="Farbe und Symbol ändern" aria-expanded="false"></button>
+          <div class="ed-looks" hidden>
+            <div class="ed-colors"></div>
+            <div class="ed-symbols"></div>
+          </div>
+        </div>
         <input class="ed-name" maxlength="40" aria-label="Name" title="Name des Bausteins">
         <label class="ed-len" title="1 Kästchen im Raster = 1 Step · 4 Steps = 1 Beat · 4 Beats = 1 Takt (16 Steps)">Länge
           <select></select>
@@ -80,10 +88,6 @@ export class Editor {
         <button class="ed-dup btn ghost" type="button" title="Eigenständige Kopie anlegen, die man getrennt ändern kann">Kopie anlegen</button>
         <button class="ed-del btn ghost" type="button">Löschen</button>
         <button class="ed-close btn ghost" type="button" title="Schließen (Esc)">✕</button>
-      </div>
-      <div class="ed-looks">
-        <div class="ed-colors"></div>
-        <div class="ed-symbols"></div>
       </div>
       <div class="ed-adds"></div>
       <div class="ed-sec ed-sec-drums">
@@ -113,6 +117,17 @@ export class Editor {
       <p class="ed-info"></p>`;
 
     this.badge = r.querySelector('.ed-badge');
+    // Farbe und Symbol: klappen erst beim Klick auf das Symbol auf. Klick daneben oder Esc klappt sie zu.
+    this.looks = r.querySelector('.ed-looks');
+    this.badge.addEventListener('click', () => this._showLooks(this.looks.hidden));
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.looks.hidden && !e.target.closest('.ed-look')) this._showLooks(false);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || this.looks.hidden) return;
+      e.stopPropagation(); // sonst ginge gleich der ganze Editor zu
+      this._showLooks(false);
+    }, true);
     this.nameInput = r.querySelector('.ed-name');
     this.lenSelect = r.querySelector('.ed-len select');
     this.playBtn = r.querySelector('.ed-play');
@@ -270,6 +285,7 @@ export class Editor {
       const v = own.value.trim();
       if (v) { this.baustein.symbol = v; this._changed(false); }
     });
+    own.addEventListener('keydown', (e) => { if (e.key === 'Enter') this._showLooks(false); });
     symbols.appendChild(own);
     this.symOwn = own;
 
@@ -279,6 +295,13 @@ export class Editor {
       this.paint = null;
       this.noteDrag = null;
     });
+  }
+
+  _showLooks(show) {
+    // Fokus freigeben, damit die Tastenkürzel nach dem Zuklappen gleich wieder gehen.
+    if (!show && this.looks.contains(document.activeElement)) document.activeElement.blur();
+    this.looks.hidden = !show;
+    this.badge.setAttribute('aria-expanded', String(show));
   }
 
   // Drum-Zeilen und Klangfarben, die in diesem Baustein sind.

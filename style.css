@@ -239,7 +239,12 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   border-radius: 8px;
   background: var(--c);
   font-size: 1.2rem;
+  border: none;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
 }
+.ed-badge:hover, .ed-badge[aria-expanded="true"] { box-shadow: 0 0 0 2px #12151c, 0 0 0 4px var(--c); }
 .ed-name {
   font: inherit;
   font-size: 1.1rem;
@@ -262,7 +267,22 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   padding: 0.2rem 0.3rem;
   margin-left: 0.3rem;
 }
-.ed-looks { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin: 0.7rem 0; }
+.ed-look { position: relative; }
+.ed-looks {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  gap: 0.7rem;
+  width: 22.5rem;
+  max-width: calc(100vw - 4rem);
+  padding: 0.8rem;
+  border: 1px solid #3a4152;
+  border-radius: 10px;
+  background: #181c25;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
 .ed-colors, .ed-symbols { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
 .swatch {
   width: 1.3rem;
