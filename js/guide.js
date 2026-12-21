@@ -1,0 +1,198 @@
+// Guide: Bedienungsanleitung mit allen Tastenkürzeln, hinter dem Knopf „? Guide“ oben rechts.
+// Sie liegt als Spalte rechts über dem Tool und bleibt offen, damit man beim Lesen gleich ausprobieren kann.
+// Kommt eine neue Bedienung oder Taste dazu, gehört sie hier in SECTIONS.
+//
+// Eine Zeile ist [Auslöser, was passiert]. Im Auslöser wird `so` Markiertes als Taste gezeichnet.
+
+const SECTIONS = [
+  { id: 'keys', title: 'Tasten', groups: [
+    { name: 'Abspielen & Ansicht', rows: [
+      ['`Leertaste`', 'Play / Stopp'],
+      ['`+` `−`', 'Rein- und rauszoomen'],
+      ['`0`', 'Ganzen Song zeigen'],
+      ['`←` `→`', 'Ansicht nach links / rechts schieben'],
+      ['`V`', 'Kurve oder Raster in den Bausteinen'],
+      ['`M`', 'Mixer auf / zu'],
+      ['`?`', 'Diesen Guide auf / zu'],
+    ] },
+    { name: 'Auswahl in der Zeitleiste', rows: [
+      ['`Strg` + `A`', 'Alles auswählen'],
+      ['`D`', 'Auswahl direkt dahinter wiederholen'],
+      ['`Strg` + `C`', 'Kopieren'],
+      ['`Strg` + `X`', 'Ausschneiden'],
+      ['`Strg` + `V`', 'Einfügen, dort wo die Maus steht'],
+      ['`Entf`', 'Auswahl entfernen. Ohne Auswahl: den Baustein unter der Maus'],
+      ['`Enter`', 'Ausgewählten Baustein bearbeiten'],
+      ['`Esc`', 'Auswahl aufheben, danach Editor schließen'],
+    ] },
+    { name: 'Beim Ziehen gedrückt halten', rows: [
+      ['ohne Taste', 'Rastet auf ganze Takte ein'],
+      ['`Shift`', 'Rastet auf Beats ein'],
+      ['`Strg` oder `Alt`', 'Rastet auf einzelne Steps ein'],
+    ] },
+  ], note: 'Auf dem Mac geht überall auch Cmd statt Strg.' },
+
+  { id: 'timeline', title: 'Zeitleiste', groups: [
+    { name: 'Bewegen', rows: [
+      ['Mausrad', 'Zoomen, dort wo die Maus steht'],
+      ['`Shift` + Mausrad', 'Seitlich verschieben (oder mit dem Touchpad seitlich wischen)'],
+      ['Mittlere Maustaste ziehen', 'Seitlich verschieben'],
+      ['Klick ins Lineal', 'Startpunkt setzen (grünes Dreieck)'],
+      ['Klick in die Übersicht', 'An diese Stelle im Song springen'],
+      ['Doppelklick auf freie Fläche', 'Hineinzoomen'],
+    ] },
+    { name: 'Auswählen', rows: [
+      ['Klick', 'Einen Baustein auswählen'],
+      ['`Shift` + Klick', 'Dazunehmen oder wieder abwählen'],
+      ['Freie Fläche ziehen', 'Kästchen aufziehen, alles darin wird ausgewählt (mit `Shift` dazunehmen)'],
+      ['Doppelklick', 'Alle gleichen Bausteine auswählen'],
+    ] },
+    { name: 'Ändern', rows: [
+      ['Baustein ziehen', 'Umsetzen, auch mehrere auf einmal'],
+      ['Rechten Rand ziehen', 'Nach rechts: mit Wiederholungen auffüllen. Nach links: wieder wegnehmen'],
+      ['`Alt` + ziehen', 'Dasselbe, egal wo man den Baustein anfasst'],
+      ['Rechtsklick', 'Baustein entfernen'],
+      ['Leiste unten', 'Erscheint bei einer Auswahl: Lautstärke und Tempo nur für diese Stellen, Ersetzen, Wiederholen'],
+    ] },
+    { name: 'Ebenen', rows: [
+      ['„+ Ebene“', 'Neue Ebene anlegen (links unter der letzten)'],
+      ['Klick auf den Namen', 'Ebene umbenennen'],
+      ['✕ neben dem Namen', 'Ebene löschen (erscheint, wenn die Maus darauf steht)'],
+    ] },
+    { name: 'Sound-Ebene', rows: [
+      ['Kästchen anklicken', 'Einzelnen Schlag direkt im Song setzen oder löschen. Vorher hineinzoomen'],
+      ['Ziehen', 'Mehrere Kästchen auf einmal malen'],
+      ['⤒ und +', 'Sound-Ebene nach oben / unten setzen, größer / kleiner machen'],
+    ] },
+  ] },
+
+  { id: 'blocks', title: 'Bausteine', groups: [
+    { name: 'Bibliothek', rows: [
+      ['Karte anklicken', 'Baustein bearbeiten'],
+      ['Karte ziehen', 'In die Zeitleiste legen oder in einen offenen Baustein hinein'],
+      ['✎', 'Umbenennen'],
+    ] },
+    { name: 'Instrumente', rows: [
+      ['„＋ Hinzufügen“', 'Drums, Bass, Synths, eigene Sounds oder andere Bausteine dazunehmen'],
+      ['✕ am Instrument', 'Aus diesem Baustein nehmen. Andere Bausteine bleiben, wie sie sind'],
+    ] },
+    { name: '🥁 Drums', rows: [
+      ['Kästchen anklicken', 'Schlag an / aus'],
+      ['Ziehen', 'Mehrere Kästchen auf einmal malen'],
+      ['Klick auf den Namen links', 'Sound anhören'],
+    ] },
+    { name: '🎹 Bass & Synth', rows: [
+      ['Klangfarbe anklicken', 'Diese bearbeiten, die anderen sieht man blass dahinter'],
+      ['Feld anklicken', 'Ton setzen. Weiter oben = höher'],
+      ['Weiterziehen', 'Ton länger, höher oder tiefer machen'],
+      ['Klick auf einen Ton', 'Ton entfernen'],
+    ] },
+    { name: '📦 Bausteine darin', rows: [
+      ['Klick', 'Lautstärke und Tempo nur für diese Stelle (mit `Shift` mehrere auswählen)'],
+      ['Ziehen', 'Verschieben. Rastet auf Beats ein, mit `Strg` oder `Alt` auf Steps'],
+      ['Doppelklick', 'Diesen Baustein bearbeiten'],
+      ['Rechtsklick', 'Herausnehmen. Oder Maus darauf und `Entf`'],
+    ] },
+  ], note: 'Eine Änderung am Baustein wirkt an jeder Stelle, an der er vorkommt. Soll nur eine Stelle anders sein: „Kopie anlegen“ und dort ersetzen.' },
+
+  { id: 'sounds', title: 'Sounds & Mixer', groups: [
+    { name: 'Eigene Sounds', rows: [
+      ['Datei auf „Sounds“ ziehen', 'Hochladen (WAV, MP3, OGG …)'],
+      ['Klick', 'Anhören'],
+      ['Doppelklick auf den Namen', 'Umbenennen'],
+      ['„+ in Song“', 'In den Song nehmen, und als Zeile in den Baustein, der gerade offen ist'],
+      ['Auf offenen Baustein ziehen', 'Als Zeile ins Drum-Raster nehmen'],
+      ['„− aus Song“', 'Mit allen Schlägen aus diesem Song nehmen. Bleibt in der Bibliothek'],
+    ] },
+    { name: 'Mixer', rows: [
+      ['Regler', 'Grundlautstärke pro Sound für den ganzen Song'],
+      ['Doppelklick auf den Regler', 'Zurück auf 100 %'],
+      ['🔊', 'Stumm / wieder an'],
+    ] },
+  ] },
+
+  { id: 'units', title: 'Einheiten', groups: [
+    { rows: [
+      ['1 Step', 'Ein Kästchen im Raster'],
+      ['1 Beat', '4 Steps'],
+      ['1 Takt', '4 Beats = 16 Steps'],
+      ['3.2 im Lineal', 'Takt 3, Beat 2 (Takt.Beat.Step)'],
+      ['BPM', 'Beats pro Minute. Techno ca. 130, Hardtech ca. 150, Gabber ab 170'],
+    ] },
+  ] },
+];
+
+const el = (tag, className, text) => {
+  const n = document.createElement(tag);
+  if (className) n.className = className;
+  if (text != null) n.textContent = text;
+  return n;
+};
+
+// Text mit `Taste` darin: das Markierte wird als Taste gezeichnet.
+function withKeys(node, text) {
+  text.split('`').forEach((part, i) => {
+    if (part) node.append(i % 2 ? el('kbd', '', part) : part);
+  });
+  return node;
+}
+
+export class Guide {
+  constructor({ button, panel }) {
+    this.button = button;
+    this.panel = panel;
+    this._build();
+    button.addEventListener('click', () => this.toggle());
+  }
+
+  get open() { return !this.panel.hidden; }
+
+  toggle(open = !this.open) {
+    this.panel.hidden = !open;
+    this.button.setAttribute('aria-expanded', String(open));
+    this.button.classList.toggle('active', open);
+  }
+
+  _build() {
+    const head = el('div', 'guide-head');
+    const close = el('button', 'btn ghost small', '✕');
+    close.type = 'button';
+    close.title = 'Schließen (Esc)';
+    close.setAttribute('aria-label', 'Guide schließen');
+    close.addEventListener('click', () => this.toggle(false));
+    head.append(el('h2', '', 'Guide'), close);
+
+    const tabs = el('div', 'guide-tabs');
+    const body = el('div', 'guide-body');
+    const show = (id) => {
+      for (const t of tabs.children) {
+        t.classList.toggle('on', t.dataset.id === id);
+        t.setAttribute('aria-pressed', String(t.dataset.id === id));
+      }
+      for (const s of body.children) s.hidden = s.dataset.id !== id;
+      body.scrollTop = 0;
+    };
+    for (const sec of SECTIONS) {
+      const tab = el('button', '', sec.title);
+      tab.type = 'button';
+      tab.dataset.id = sec.id;
+      tab.addEventListener('click', () => show(sec.id));
+      tabs.append(tab);
+
+      const box = el('div');
+      box.dataset.id = sec.id;
+      for (const g of sec.groups) {
+        if (g.name) box.append(el('h3', '', g.name));
+        const list = el('dl', 'guide-list');
+        for (const [trigger, what] of g.rows) {
+          list.append(withKeys(el('dt'), trigger), withKeys(el('dd'), what));
+        }
+        box.append(list);
+      }
+      if (sec.note) box.append(el('p', 'guide-note', sec.note));
+      body.append(box);
+    }
+    this.panel.append(head, tabs, body);
+    show(SECTIONS[0].id);
+  }
+}

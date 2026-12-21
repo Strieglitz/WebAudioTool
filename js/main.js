@@ -14,6 +14,7 @@ const kindText = (b) => {
 import { Timeline, ADD_ROW_H } from './timeline.js';
 import { Sound } from './sounds.js';
 import { Player } from './player.js';
+import { Guide } from './guide.js';
 import { Editor, SOUND_DRAG_TYPE } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
@@ -426,6 +427,10 @@ function localStepInSong(id, step) {
   return -1;
 }
 
+// ---------- Guide ----------
+
+const guide = new Guide({ button: document.getElementById('guide-btn'), panel: document.getElementById('guide') });
+
 // ---------- Tasten ----------
 
 const zoomCenter = (f) => timeline.zoomAt(f, timeline.width / 2);
@@ -436,6 +441,7 @@ window.addEventListener('keydown', (e) => {
     if (player.mode === 'baustein') { player.stop(); updateTransport(); } else toggleSong();
   } else if (e.key === '+' || e.key === '=') zoomCenter(1.6);
   else if (e.key === '-') zoomCenter(1 / 1.6);
+  else if (e.key === '?') guide.toggle();
   else if (e.key === '0') timeline.fit();
   else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) setMixer(mixerPanel.hidden);
   else if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey && timeline.selection.size) repeatSelection();
@@ -460,7 +466,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && selectedType()) {
     openEditor(selectedType());
   } else if (e.key === 'Escape' && songPanel.hidden && mixerPanel.hidden) {
-    if (timeline.selection.size) timeline.clearSelection();
+    if (guide.open) guide.toggle(false);
+    else if (timeline.selection.size) timeline.clearSelection();
     else if (editor.id) editor.close();
   }
 });
