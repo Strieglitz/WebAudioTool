@@ -4,6 +4,7 @@
 
 export const INSTRUMENTS = [
   { id: 'kick',    name: 'Kick',          peak: 1.0,  decay: 7 },
+  { id: 'hardkick', name: 'Hard-Kick',    peak: 1.0,  decay: 9 },
   { id: 'gabber',  name: 'Gabber-Kick',   peak: 1.0,  decay: 11 },
   { id: 'clap',    name: 'Clap',          peak: 0.7,  decay: 3 },
   { id: 'snare',   name: 'Snare',         peak: 0.65, decay: 3 },
