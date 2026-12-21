@@ -12,7 +12,7 @@
 // b.resolved ist das fertig zusammengerechnete Drum-Raster eines Bausteins, egal welcher Art,
 // b.resolvedNotes sind alle Töne darin (auch aus den Teilen einer Kombi), b.notesAt dieselben nach Start-Step.
 
-import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX } from './instruments.js';
+import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, setSampleSounds, currentSamples } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
 export const STEPS_PER_BEAT = 4;
@@ -215,6 +215,9 @@ function hydrate(raw) {
   song.nextId = Number.isFinite(song.nextId) ? song.nextId : 1;
   song.sections = Array.isArray(song.sections) ? song.sections : [];
   song.BEATS_PER_BAR = BEATS_PER_BAR;
+  // Eigene Samples zuerst, damit ihre Zeilen in allen Rastern ergänzt werden.
+  song.samples = cleanSamples(song.samples);
+  setSampleSounds(song.samples);
   for (const b of Object.values(song.bausteine)) normalize(b);
   song.clips = song.clips.filter((c) => song.bausteine[c.baustein]);
   // Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Gespeichert als Liste der Schritte.
@@ -238,6 +241,51 @@ function hydrate(raw) {
   return song;
 }
 
+function cleanSamples(list) {
+  const seen = new Set();
+  const out = [];
+  for (const s of Array.isArray(list) ? list : []) {
+    if (!s || typeof s.id !== 'string' || !/^smp_[a-z0-9]+$/.test(s.id) || seen.has(s.id)) continue;
+    seen.add(s.id);
+    out.push({
+      id: s.id,
+      name: String(s.name || 'Sample').slice(0, 24),
+      peak: Number.isFinite(s.peak) ? s.peak : 0.85,
+      decay: Number.isFinite(s.decay) ? s.decay : 8,
+    });
+  }
+  return out;
+}
+
+// ---------- Eigene Samples im Song ----------
+
+// Neues Sample als zusätzliche Zeile im Drum-Raster anlegen.
+export function addSampleSound(song, meta) {
+  song.samples.push(meta);
+  setSampleSounds(song.samples);
+  for (const b of Object.values(song.bausteine)) if (b.kind !== 'kombi') normalize(b);
+  song.free[meta.id] = new Uint8Array(song.songBars * STEPS_PER_BAR);
+  resolveAll(song);
+}
+
+export function renameSampleSound(song, id, name) {
+  const s = song.samples.find((x) => x.id === id);
+  if (!s) return;
+  s.name = name.slice(0, 24);
+  setSampleSounds(song.samples);
+}
+
+// Sample aus dem Song nehmen: auch alle seine Schläge in allen Bausteinen und in der Sound-Ebene.
+export function removeSampleSound(song, id) {
+  song.samples = song.samples.filter((x) => x.id !== id);
+  setSampleSounds(song.samples);
+  for (const b of Object.values(song.bausteine)) if (b.pattern) delete b.pattern[id];
+  delete song.free[id];
+  delete song.volumes[id];
+  delete song.muted[id];
+  resolveAll(song);
+}
+
 // Arbeits-Song in die speicherbare Form bringen (ohne ausgerechnete Werte).
 function serialize(song) {
   const bausteine = {};
@@ -254,6 +302,7 @@ function serialize(song) {
     free: Object.fromEntries(Object.entries(song.free).map(([id, row]) => [id, [...row.keys()].filter((i) => row[i])])),
     soundLane: song.soundLane,
     volumes: song.volumes, muted: song.muted,
+    samples: song.samples,
   };
 }
 
@@ -304,11 +353,13 @@ export function deleteSong(id) {
 
 // ---------- Export und Import als Datei ----------
 
-export function exportSong(song) {
+// sampleData: { id: Base64 } mit den Klang-Dateien der eigenen Samples, damit die Datei vollständig ist.
+export function exportSong(song, sampleData = {}) {
   const file = {
     format: FILE_FORMAT, version: 1, app: 'WebAudioTool',
     name: song.name, exported: new Date().toISOString(),
     song: serialize(song),
+    sampleData,
   };
   return JSON.stringify(file, null, 1);
 }
@@ -320,7 +371,10 @@ export function importSong(text, fallbackName = 'Import') {
   // Auch einen "nackten" Song ohne Hülle akzeptieren.
   const data = file && file.format === FILE_FORMAT ? file.song : file;
   if (!validData(data)) throw new Error('In der Datei steckt kein Song von diesem Tool.');
+  // hydrate() stellt die Sample-Zeilen auf den importierten Song um, danach wieder zurück auf den offenen Song.
+  const open = currentSamples();
   try { hydrate(data); } catch { throw new Error('Der Song in der Datei ist beschädigt.'); }
+  finally { setSampleSounds(open); }
   const name = uniqueName(String((file && file.format === FILE_FORMAT && file.name) || fallbackName).trim().slice(0, 80) || 'Import');
   const idx = ensureIndex();
   const id = addToIndex(idx, name, data);

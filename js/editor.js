@@ -15,8 +15,8 @@ const LANE_H = 58;
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onRemoveSample, onRenameSample }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onRemoveSample, onRenameSample });
     this.id = null;
     this.cells = [];
     this.lastStep = -1;
@@ -90,6 +90,31 @@ export class Editor {
     this.kbRuler = r.querySelector('.kb-ruler');
     this.kbLanes = r.querySelector('.kb-lanes');
     this.backBtn = r.querySelector('.ed-back');
+    this.sampleInput = document.createElement('input');
+    this.sampleInput.type = 'file';
+    this.sampleInput.accept = 'audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff';
+    this.sampleInput.hidden = true;
+    r.appendChild(this.sampleInput);
+    this.sampleInput.addEventListener('change', () => {
+      const f = this.sampleInput.files[0];
+      this.sampleInput.value = '';
+      if (f) this.onAddSample(f);
+    });
+    // Klang-Datei auf den Editor ziehen (nur bei Drum-Bausteinen).
+    const isFileDrag = (e) => [...(e.dataTransfer?.types || [])].includes('Files') && this.baustein && this.baustein.kind === 'drum';
+    r.addEventListener('dragover', (e) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      r.classList.add('file-over');
+    });
+    r.addEventListener('dragleave', (e) => { if (!r.contains(e.relatedTarget)) r.classList.remove('file-over'); });
+    r.addEventListener('drop', (e) => {
+      r.classList.remove('file-over');
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      const f = e.dataTransfer.files[0];
+      if (f) this.onAddSample(f);
+    });
     this.synthBox = r.querySelector('.ed-synth');
     this.goodBox = r.querySelector('.ed-good input');
     this.onlyGood = localStorage.getItem(GOOD_KEY) !== '0';
@@ -295,7 +320,8 @@ export class Editor {
       label.textContent = inst.name;
       label.title = 'Klicken zum Anhören';
       label.addEventListener('click', () => this.sound.play(inst.id));
-      row.appendChild(label);
+      if (inst.sample) row.appendChild(this._sampleLabel(inst, label));
+      else row.appendChild(label);
       const rowCells = [];
       for (let s = 0; s < b.steps; s++) {
         const cell = document.createElement('button');
@@ -320,6 +346,78 @@ export class Editor {
       this.cells.push(rowCells);
       g.appendChild(row);
     }
+    // Eigenes Sample laden: Knopf unter den Zeilen (oder Datei auf den Editor ziehen).
+    const addRow = document.createElement('div');
+    addRow.className = 'ed-add-sample';
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'btn small ghost';
+    add.textContent = '＋ Eigenes Sample laden';
+    add.title = 'Eine Klang-Datei (WAV, MP3, OGG …) als neue Zeile im Raster. Du kannst die Datei auch hierher ziehen.';
+    add.addEventListener('click', () => this.sampleInput.click());
+    this.sampleMsg = document.createElement('span');
+    this.sampleMsg.className = 'muted ed-sample-msg';
+    this.sampleMsg.textContent = this.sampleText || 'oder eine Klang-Datei hierher ziehen';
+    addRow.append(add, this.sampleMsg);
+    g.appendChild(addRow);
+  }
+
+  // Zeilen-Name eines eigenen Samples: Klick = anhören, Doppelklick = umbenennen, ✕ = aus dem Song nehmen.
+  _sampleLabel(inst, label) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ed-label-wrap';
+    label.classList.add('sample');
+    label.textContent = '◆ ' + inst.name;
+    label.title = 'Eigenes Sample · Klicken: anhören · Doppelklick: umbenennen';
+    label.addEventListener('dblclick', () => {
+      const input = document.createElement('input');
+      input.className = 'ed-label-edit';
+      input.value = inst.name;
+      input.maxLength = 24;
+      wrap.replaceChild(input, label);
+      input.focus();
+      input.select();
+      let done = false;
+      const finish = (save) => {
+        if (done) return;
+        done = true;
+        const v = input.value.trim();
+        if (save && v && v !== inst.name) this.onRenameSample(inst.id, v);
+        else this.render();
+      };
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') finish(true);
+        else if (e.key === 'Escape') { e.stopPropagation(); finish(false); }
+      });
+      input.addEventListener('blur', () => finish(true));
+    });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'mini-btn ed-sample-del';
+    del.textContent = '✕';
+    del.title = 'Sample aus dem Song nehmen';
+    let armed = false;
+    del.addEventListener('click', () => {
+      if (!armed) {
+        armed = true;
+        del.textContent = 'weg?';
+        del.classList.add('danger');
+        del.title = 'Nochmal klicken: Sample und alle seine Schläge in allen Bausteinen entfernen';
+        setTimeout(() => { armed = false; if (del.isConnected) { del.textContent = '✕'; del.classList.remove('danger'); } }, 3000);
+        return;
+      }
+      this.onRemoveSample(inst.id);
+    });
+    wrap.append(label, del);
+    return wrap;
+  }
+
+  // Rückmeldung nach dem Laden eines Samples (bleibt stehen, bis der Editor neu gezeichnet wird).
+  sampleNote(text) {
+    this.sampleText = text;
+    if (this.sampleMsg) this.sampleMsg.textContent = text;
+    clearTimeout(this._sampleTimer);
+    this._sampleTimer = setTimeout(() => { this.sampleText = ''; }, 6000);
   }
 
   // ---------- Bass/Synth: Ton-Raster ----------
