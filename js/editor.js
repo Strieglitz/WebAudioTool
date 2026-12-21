@@ -702,18 +702,19 @@ export class Editor {
     this.onChange();
   }
 
-  // Eine Karteikarte pro Klangfarbe im Baustein, in ihrer Farbe und mit eigener Lautstärke. Die gewählte wird im Ton-Raster bearbeitet.
+  // Ein Knopf pro Klangfarbe im Baustein, in ihrer Farbe. Die gewählte wird im Ton-Raster bearbeitet.
+  // Lautstärke, Clear und ✕ gibt es nur einmal dahinter, sie gelten für die gewählte Klangfarbe.
   _renderSoundTabs() {
     this.soundTabs.innerHTML = '';
     for (const syn of this._synths()) {
-      const tab = document.createElement('span');
-      tab.className = 'ed-sound-tab';
-      tab.style.setProperty('--sc', syn.color);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn small ed-sound';
+      btn.style.setProperty('--sc', syn.color);
       btn.dataset.sound = syn.id;
-      btn.textContent = `${syn.symbol} ${syn.name}`;
+      // Leiser oder lauter gestellt? Bei der gewählten steht der Wert schon am Regler.
+      const v = soundLevel(this.baustein, syn.id);
+      btn.textContent = `${syn.symbol} ${syn.name}${v === 1 || syn.id === this.curSound ? '' : ' ' + percent(v)}`;
       btn.title = syn.tip + ' Klicken: diese Klangfarbe bearbeiten (die anderen sieht man blasser in ihrer Farbe).';
       btn.classList.toggle('on', syn.id === this.curSound);
       btn.classList.toggle('used', instrumentUses(this.baustein, syn.id) > 0);
@@ -722,16 +723,23 @@ export class Editor {
         if (!this.player.playing) this._previewNote(0, 4);
         this._renderNotes();
       });
-      const clear = document.createElement('button');
-      clear.type = 'button';
-      clear.className = 'mini-btn ed-clear';
-      clear.dataset.sound = syn.id;
-      clear.title = `Alle Töne von ${syn.name} in diesem Baustein löschen. Die Klangfarbe bleibt.`;
-      clear.textContent = 'Clear';
-      this._clearButton(clear, (n) => n.sound === syn.id);
-      tab.append(btn, this._soundLevel(syn), clear, this._removeButton(syn));
-      this.soundTabs.appendChild(tab);
+      this.soundTabs.appendChild(btn);
     }
+    const syn = SYNTH_BY_ID[this.curSound];
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'mini-btn ed-clear';
+    clear.dataset.sound = syn.id;
+    clear.title = `Alle Töne von ${syn.name} in diesem Baustein löschen. Die Klangfarbe bleibt.`;
+    clear.textContent = 'Clear';
+    this._clearButton(clear, (n) => n.sound === syn.id);
+    const tools = document.createElement('span');
+    tools.className = 'ed-sound-tools';
+    tools.style.setProperty('--sc', syn.color);
+    const icon = document.createElement('span');
+    icon.textContent = syn.symbol;
+    tools.append(icon, this._soundLevel(syn), clear, this._removeButton(syn));
+    this.soundTabs.appendChild(tools);
   }
 
   // Clear-Knopf: löscht nach einer Rückfrage alle Töne, für die match(n) gilt.
@@ -765,7 +773,7 @@ export class Editor {
     for (const btn of this.soundTabs.querySelectorAll('.ed-clear')) btn.disabled = !notes.some((n) => n.sound === btn.dataset.sound);
   }
 
-  // Regler auf der Karteikarte: Lautstärke dieser Klangfarbe, nur in diesem Baustein.
+  // Regler: Lautstärke dieser Klangfarbe, nur in diesem Baustein.
   _soundLevel(syn) {
     const b = this.baustein;
     const box = document.createElement('label');

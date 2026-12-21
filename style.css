@@ -657,7 +657,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .level.now { box-shadow: inset 0 0 0 1px #ffffff; }
 .ed-adds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; margin-top: 0.6rem; padding: 0.5rem 0.7rem; font-size: 12px; background: #1c2029; border: 1px solid #2c3242; border-radius: 8px; }
 .ed-add-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
-.ed-sound-tab { display: inline-flex; align-items: center; gap: 0.35rem; padding-right: 0.3rem; background: #1c2029; border-radius: 6px; }
+.ed-sound-tools { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0 0.4rem; font-size: 12px; background: #1c2029; border: 1px solid color-mix(in srgb, var(--sc) 55%, #2c3242); border-radius: 6px; }
 .ed-sound-vol { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 11px; color: #9aa3b8; font-variant-numeric: tabular-nums; }
 .ed-sound-vol input { width: 4.5rem; accent-color: var(--sc); cursor: pointer; }
 .ed-sound-vol span { min-width: 2.5rem; }
