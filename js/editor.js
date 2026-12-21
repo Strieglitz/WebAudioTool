@@ -12,6 +12,7 @@ import {
 } from './data.js';
 import { drawPreview } from './preview.js';
 import { listLibrary } from './samples.js';
+import { badgesOf, placeBeats, placementControls, placeSteps, speedOf, volumeOf } from './placement.js';
 
 export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
 
@@ -59,7 +60,7 @@ export class Editor {
         <label class="ed-len" title="1 Kästchen im Raster = 1 Step · 4 Steps = 1 Beat · 4 Beats = 1 Takt (16 Steps)">Länge
           <select></select>
         </label>
-        <label class="ed-vol" title="Lautstärke dieses Bausteins, an jeder Stelle, an der er vorkommt. Für eine leisere oder lautere Variante: Kopie anlegen und dort ändern. Doppelklick: zurück auf 100 %.">🔊
+        <label class="ed-vol" title="Lautstärke dieses Bausteins, an jeder Stelle, an der er vorkommt. Nur an einer Stelle leiser oder lauter: dort anklicken und die Lautstärke der Stelle ändern. Doppelklick: zurück auf 100 %.">🔊
           <input type="range" min="0" max="150" step="1">
           <span class="ed-vol-val"></span>
         </label>
@@ -90,10 +91,11 @@ export class Editor {
         <div class="ed-grid-wrap"><div class="ed-grid synth ed-notes"></div></div>
       </div>
       <div class="ed-sec ed-sec-parts">
-        <div class="ed-sec-head"><span class="ed-sec-title">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen · Ziehen: verschieben (rastet auf Beats ein = 4 Steps, mit Strg/Alt auf einzelne Steps) · darf übers Ende ragen, der Rest wird abgeschnitten · Doppelklick: bearbeiten · Rechtsklick: entfernen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
+        <div class="ed-sec-head"><span class="ed-sec-title">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen · Klick: Lautstärke und Tempo dieser Stelle (mit Shift mehrere) · Ziehen: verschieben (rastet auf Beats ein = 4 Steps, mit Strg/Alt auf einzelne Steps) · darf übers Ende ragen, der Rest wird abgeschnitten · Doppelklick: bearbeiten · Rechtsklick: entfernen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
         <div class="ed-kombi">
           <div class="kb-ruler"></div>
           <div class="kb-lanes"></div>
+          <div class="kb-props" hidden><span class="kb-props-name"></span></div>
         </div>
       </div>
       <div class="ed-adds"><span class="muted">Dazunehmen:</span></div>
@@ -200,6 +202,15 @@ export class Editor {
       const id = this.back[this.back.length - 1];
       if (id && this.song.bausteine[id]) this._goto(id, stack);
     });
+    this.childSel = new Set(); // ausgewählte Bausteine darin
+    this.kbProps = r.querySelector('.kb-props');
+    this.kbPropsName = r.querySelector('.kb-props-name');
+    this.childProps = placementControls({
+      getSong: () => this.song,
+      getPlaces: () => [...this.childSel],
+      onChange: () => this.onChange(),
+    });
+    this.kbProps.appendChild(this.childProps.el);
     this._bindKombi();
 
     this.nameInput.addEventListener('input', () => {
@@ -295,6 +306,7 @@ export class Editor {
       this.show = { ...c };
       if (!c.drums && !c.notes && !c.parts) this.show.drums = true;
       this.showFor = this.id;
+      this.childSel.clear();
       if (b.notes.length && !b.notes.some((n) => n.sound === this.curSound)) this.curSound = b.notes[0].sound;
     }
     const content = this._content();
@@ -761,6 +773,7 @@ export class Editor {
       L.appendChild(lane);
     }
     const width = L.clientWidth;
+    this.childEls = new Map();
     b.children.forEach((c) => {
       const cb = this.song.bausteine[c.baustein];
       if (!cb) return;
@@ -771,11 +784,12 @@ export class Editor {
       this._placeChild(el, c, cb, lenBeats);
       const label = document.createElement('span');
       label.className = 'kb-label';
-      label.textContent = this._childLabel(c, cb);
+      this._fillLabel(label, c, cb);
       const canvas = document.createElement('canvas');
       el.append(label, canvas);
-      const w = Math.max(1, (cb.steps / STEPS_PER_BEAT / lenBeats) * width - 2);
-      if (width) drawPreview(canvas, this.song, cb, w, LANE_H - 26, this.view);
+      const w = Math.max(1, (placeBeats(this.song, c) / lenBeats) * width - 2);
+      if (width) drawPreview(canvas, this.song, cb, w, LANE_H - 26, this.view, volumeOf(c));
+      this.childEls.set(c, el);
       el.addEventListener('pointerdown', (e) => this._startMove(e, c, el));
       el.addEventListener('dblclick', () => this._goto(c.baustein, [...this.back, this.id]));
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._removeChild(c); });
@@ -792,6 +806,26 @@ export class Editor {
     this.kbHead.hidden = this.lastStep < 0;
     if (this.lastStep >= 0) this.kbHead.style.left = (this.lastStep / b.steps) * 100 + '%';
     L.append(this.kbGhost, this.kbHead);
+    this._paintChildSel();
+  }
+
+  // Auswahl zeigen, ohne die Teile neu zu bauen (sonst würde der Doppelklick nicht mehr ankommen).
+  _paintChildSel() {
+    for (const c of this.childSel) if (!this.childEls.has(c)) this.childSel.delete(c);
+    for (const [c, el] of this.childEls) el.classList.toggle('sel', this.childSel.has(c));
+    const sel = [...this.childSel];
+    this.kbProps.hidden = !sel.length;
+    if (!sel.length) return;
+    const cb = this.song.bausteine[sel[0].baustein];
+    this.kbPropsName.textContent = sel.length === 1 ? `${cb.symbol} ${cb.name}, nur diese Stelle:` : `${sel.length} Stellen:`;
+    this.childProps.update();
+  }
+
+  _selectChild(c, add) {
+    const had = this.childSel.has(c);
+    if (!add) this.childSel.clear();
+    if (add && had) this.childSel.delete(c); else this.childSel.add(c);
+    this._paintChildSel();
   }
 
   // Anderen Baustein öffnen und dabei merken, wie man zurückkommt.
@@ -802,20 +836,35 @@ export class Editor {
   }
 
   _childLabel(c, cb) {
-    return `${cb.symbol} ${cb.name} · ${lengthText(cb.steps)} · ab ${posText(c.start)}`;
+    return `${cb.symbol} ${cb.name} · ${lengthText(cb.steps / speedOf(c))} · ab ${posText(c.start)}`;
+  }
+
+  // Zeichen für veränderte Werte stehen ganz vorn, damit man sie auch bei kurzen Teilen sieht.
+  _fillLabel(label, c, cb) {
+    label.textContent = this._childLabel(c, cb);
+    const badges = badgesOf(c);
+    if (!badges.length) return;
+    const tag = document.createElement('span');
+    tag.className = 'kb-badge';
+    // Zu schmal für alle Zeichen? Dann nur das erste, statt mitten in der Zahl abzuschneiden.
+    const w = placeBeats(this.song, c) / (this.baustein.steps / STEPS_PER_BEAT) * this.kbLanes.clientWidth;
+    tag.textContent = w < 100 ? badges[0] : badges.join('  ');
+    label.prepend(tag);
   }
 
   _childTitle(c, cb) {
     const lenBeats = this.baustein.steps / STEPS_PER_BEAT;
-    const cut = c.start + cb.steps / STEPS_PER_BEAT > lenBeats
-      ? `\nRagt ${distText(c.start + cb.steps / STEPS_PER_BEAT - lenBeats)} über das Ende hinaus, das wird abgeschnitten.` : '';
-    return `${cb.symbol} ${cb.name}\nLänge: ${lengthFull(cb.steps)}\nStart: ${posText(c.start)}${cut}\nZiehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
+    const end = c.start + placeBeats(this.song, c);
+    const props = badgesOf(c).length ? `\nNur hier: ${badgesOf(c).join(' · ')}` : '';
+    const cut = end > lenBeats
+      ? `\nRagt ${distText(end - lenBeats)} über das Ende hinaus, das wird abgeschnitten.` : '';
+    return `${cb.symbol} ${cb.name}\nLänge: ${lengthFull(placeSteps(this.song, c))}${props}\nStart: ${posText(c.start)}${cut}\nKlick: Lautstärke und Tempo · Ziehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
   }
 
   _placeChild(el, c, cb, lenBeats) {
     el.style.left = (c.start / lenBeats) * 100 + '%';
     // Was über das Ende des Bausteins hinausragt, wird abgeschnitten (klingt auch nicht).
-    const beats = cb.steps / STEPS_PER_BEAT;
+    const beats = cb.steps / speedOf(c) / STEPS_PER_BEAT;
     const shown = Math.min(beats, lenBeats - c.start);
     el.style.width = `calc(${(shown / lenBeats) * 100}% - 2px)`;
     el.classList.toggle('cut', shown < beats);
@@ -824,6 +873,12 @@ export class Editor {
   }
 
   _bindKombi() {
+    // Klick auf die freie Fläche: Auswahl aufheben.
+    this.kbLanes.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.kb-child')) return;
+      this.childSel.clear();
+      this._paintChildSel();
+    });
     window.addEventListener('resize', () => { if (this.baustein && !this.secs.parts.el.hidden) this._renderKombi(); });
     window.addEventListener('keydown', (e) => {
       if ((e.key === 'Delete' || e.key === 'Backspace') && this.hoverChild && !e.target.closest('input, [contenteditable]')) {
@@ -834,18 +889,16 @@ export class Editor {
   }
 
   // Wohin käme ein Teil, wenn man es an dieser Bildschirmstelle loslässt? null = außerhalb.
-  // offset: an welcher Stelle (in Schlägen) man das Teil festhält.
+  // childBeats: Länge des Teils. offset: an welcher Stelle (in Schlägen) man das Teil festhält.
   // Innerhalb eines Bausteins rastet man ohne Zusatztaste auf Beats ein (mit Strg/Alt auf Steps),
   // damit auch kurze Teile in einem kurzen Baustein frei verschiebbar sind.
-  _kombiPos(clientX, clientY, childId, offset = 0, snap = BEATS_PER_BAR) {
+  _kombiPos(clientX, clientY, childBeats, offset = 0, snap = BEATS_PER_BAR) {
     snap = Math.min(snap, 1);
     const b = this.baustein;
     if (!b || this.secs.parts.el.hidden || this.root.hidden) return null;
     const r = this.kbLanes.getBoundingClientRect();
     if (clientX < r.left - 10 || clientX > r.right + 10 || clientY < r.top - 10 || clientY > r.bottom + 10) return null;
-    const cb = this.song.bausteine[childId];
     const lenBeats = b.steps / STEPS_PER_BEAT;
-    const childBeats = cb.steps / STEPS_PER_BEAT;
     const beat = ((clientX - r.left) / r.width) * lenBeats - offset;
     const snapped = Math.round(beat / snap) * snap;
     const lanes = Math.round(r.height / LANE_H);
@@ -859,7 +912,7 @@ export class Editor {
   // Vorschau beim Hineinziehen aus der Bibliothek. id = null blendet sie aus.
   showGhost(id, clientX, clientY, snap) {
     if (!this.kbGhost) return;
-    const pos = id ? this._kombiPos(clientX, clientY, id, 0, snap) : null;
+    const pos = id ? this._kombiPos(clientX, clientY, placeBeats(this.song, { baustein: id }), 0, snap) : null;
     if (!pos) { this.kbGhost.hidden = true; return; }
     const cb = this.song.bausteine[id];
     const bad = contains(this.song, id, this.id);
@@ -871,7 +924,7 @@ export class Editor {
 
   // Baustein aus der Bibliothek in die Kombi fallen lassen. true, wenn er dort gelandet ist.
   dropAt(id, clientX, clientY, snap) {
-    let pos = this._kombiPos(clientX, clientY, id, 0, snap);
+    let pos = this._kombiPos(clientX, clientY, placeBeats(this.song, { baustein: id }), 0, snap);
     if (!pos && this.baustein && !this.root.hidden && this.secs.parts.el.hidden) {
       // Bereich "Bausteine darin" ist noch zu: irgendwo auf den Editor fallen lassen reicht, dann an den Anfang.
       const r = this.root.getBoundingClientRect();
@@ -920,15 +973,15 @@ export class Editor {
     this.moving = { moved: false };
     el.classList.add('moving');
     const move = (ev) => {
-      const pos = this._kombiPos(ev.clientX, ev.clientY, c.baustein, offset, snapOf(ev));
+      const pos = this._kombiPos(ev.clientX, ev.clientY, placeBeats(this.song, c), offset, snapOf(ev));
       if (!pos || (pos.start === c.start && pos.lane === c.lane)) return;
       Object.assign(c, pos);
       this.moving.moved = true;
       this._placeChild(el, c, cb, lenBeats);
-      el.querySelector('.kb-label').textContent = this._childLabel(c, cb);
+      this._fillLabel(el.querySelector('.kb-label'), c, cb);
       el.title = this._childTitle(c, cb);
     };
-    const up = () => {
+    const up = (ev) => {
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
@@ -936,6 +989,7 @@ export class Editor {
       const moved = this.moving.moved;
       this.moving = null;
       if (moved) this.onChange();
+      else if (ev.type === 'pointerup') this._selectChild(c, ev.shiftKey);
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);

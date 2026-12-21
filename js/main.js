@@ -1,5 +1,6 @@
 import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addSampleSound, removeSampleSound, renameSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
+import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, speedOf } from './placement.js';
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID } from './instruments.js';
 
 // Kurzer Hinweis, was im Baustein steckt: 🥁 Drums, 🎹 Töne, 📦 andere Bausteine.
@@ -140,7 +141,9 @@ const timeline = new Timeline({
     title.textContent = `${b.symbol} ${b.name}`;
     const kombi = kindText(b);
     tooltip.append(title, document.createElement('br'),
-      `${kombi}${lengthFull(b.steps)} lang · kommt ${uses}× vor`, document.createElement('br'));
+      `${kombi}${lengthFull(placeSteps(song, clip))} lang · kommt ${uses}× vor`, document.createElement('br'));
+    const badges = badgesOf(clip);
+    if (badges.length) tooltip.append(`Nur hier: ${badges.join(' · ')}`, document.createElement('br'));
     const muted = document.createElement('span');
     muted.className = 'muted';
     muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen · rechten Rand ziehen: auffüllen`;
@@ -356,7 +359,7 @@ function frame() {
     }
     timeline.requestDraw();
     updatePosition(beat);
-    editor.setPlayStep(editor.id ? localStepInSong(editor.id, Math.floor(step)) : -1);
+    editor.setPlayStep(editor.id ? localStepInSong(editor.id, step) : -1);
   } else if (editor.id === player.bausteinId) {
     const b = song.bausteine[editor.id];
     editor.setPlayStep(b ? Math.floor(step) % b.steps : -1);
@@ -368,8 +371,8 @@ function localStepInSong(id, step) {
   const b = song.bausteine[id];
   for (const c of song.clips) {
     if (c.baustein !== id) continue;
-    const local = step - c.start * STEPS_PER_BEAT;
-    if (local >= 0 && local < b.steps) return local;
+    const local = (step - c.start * STEPS_PER_BEAT) * speedOf(c);
+    if (local >= 0 && local < b.steps) return Math.floor(local);
   }
   return -1;
 }
@@ -424,6 +427,12 @@ const selBar = document.getElementById('selbar');
 const selInfo = document.getElementById('sel-info');
 const selEdit = document.getElementById('sel-edit');
 const selReplace = document.getElementById('sel-replace');
+const selProps = placementControls({
+  getSong: () => song,
+  getPlaces: () => [...timeline.selection],
+  onChange: () => changed(),
+});
+document.getElementById('sel-props').replaceWith(selProps.el);
 
 // Sind alle ausgewählten Clips vom selben Baustein? Dann dessen id, sonst null.
 function selectedType() {
@@ -450,6 +459,7 @@ function renderSelection() {
   selInfo.textContent = b ? `${b.symbol} ${b.name} × ${sel.length} ausgewählt` : `${sel.length} Bausteine ausgewählt`;
   selInfo.style.color = b ? b.color : '';
   selEdit.hidden = !b;
+  selProps.update();
   bausteinOptions(selReplace, '⇄ Ersetzen durch…', Object.keys(song.bausteine).filter((id) => id !== type));
 }
 
@@ -467,13 +477,12 @@ document.getElementById('sel-del').addEventListener('click', () => timeline.remo
 function repeatSelection() {
   const sel = [...timeline.selection];
   if (!sel.length) return;
-  const lenOf = (c) => song.bausteine[c.baustein].steps / STEPS_PER_BEAT;
   const from = Math.min(...sel.map((c) => c.start));
-  const to = Math.max(...sel.map((c) => c.start + lenOf(c)));
+  const to = Math.max(...sel.map((c) => c.start + placeBeats(song, c)));
   const shift = to - from;
   const end = song.songBars * BEATS_PER_BAR;
-  const copies = sel.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start + shift }))
-    .filter((c) => c.start + lenOf(c) <= end);
+  const copies = sel.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start + shift, ...propsOf(c) }))
+    .filter((c) => c.start + placeBeats(song, c) <= end);
   if (!copies.length) return;
   song.clips.push(...copies);
   timeline.select(copies);
@@ -488,7 +497,7 @@ function copySelection(cut) {
   const sel = [...timeline.selection];
   const from = Math.min(...sel.map((c) => c.start));
   const row0 = Math.min(...sel.map((c) => song.tracks.findIndex((t) => t.id === c.track)));
-  clipboard = sel.map((c) => ({ baustein: c.baustein, dt: c.start - from, dr: song.tracks.findIndex((t) => t.id === c.track) - row0 }));
+  clipboard = sel.map((c) => ({ baustein: c.baustein, dt: c.start - from, dr: song.tracks.findIndex((t) => t.id === c.track) - row0, ...propsOf(c) }));
   if (cut) timeline.removeSelected();
 }
 
@@ -498,21 +507,20 @@ function pasteClips() {
   if (!clipboard || !clipboard.length) return;
   const items = clipboard.filter((it) => song.bausteine[it.baustein]);
   if (!items.length) return;
-  const lenOf = (it) => song.bausteine[it.baustein].steps / STEPS_PER_BEAT;
-  const span = Math.max(...items.map((it) => it.dt + lenOf(it)));
+  const span = Math.max(...items.map((it) => it.dt + placeBeats(song, it)));
   const end = song.songBars * BEATS_PER_BAR;
   let start, row;
   const at = timeline.mouseSpot();
   if (at) { start = at.beat; row = at.row; }
   else if (timeline.selection.size) {
     const sel = [...timeline.selection];
-    start = Math.max(...sel.map((c) => c.start + song.bausteine[c.baustein].steps / STEPS_PER_BEAT));
+    start = Math.max(...sel.map((c) => c.start + placeBeats(song, c)));
     row = Math.min(...sel.map((c) => song.tracks.findIndex((t) => t.id === c.track)));
   } else { start = timeline.cursorBeat; row = 0; }
   start = Math.max(0, Math.min(start, end - span));
   const maxDr = Math.max(...items.map((it) => it.dr));
   row = Math.max(0, Math.min(row, song.tracks.length - 1 - maxDr));
-  const clips = items.map((it) => ({ track: song.tracks[row + it.dr].id, baustein: it.baustein, start: start + it.dt }));
+  const clips = items.map((it) => ({ track: song.tracks[row + it.dr].id, baustein: it.baustein, start: start + it.dt, ...propsOf(it) }));
   song.clips.push(...clips);
   timeline.select(clips);
   changed();
@@ -668,7 +676,7 @@ function ghostAt(ev) {
   const r = timeline.canvas.getBoundingClientRect();
   if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top + 46 || ev.clientY > r.bottom) return null;
   if (timeline.inSound(ev.clientY - r.top)) return null;
-  const pos = timeline.positionAt(ev.clientX - r.left, ev.clientY - r.top, song.bausteine[drag.id], 0, snapOf(ev));
+  const pos = timeline.positionAt(ev.clientX - r.left, ev.clientY - r.top, placeBeats(song, { baustein: drag.id }), 0, snapOf(ev));
   return { baustein: drag.id, ...pos };
 }
 
@@ -942,7 +950,7 @@ function renderMixer() {
   };
   const intro = document.createElement('div');
   intro.className = 'mix-intro muted';
-  intro.textContent = 'Grundlautstärke pro Sound für den ganzen Song. Lauter oder leiser an einzelnen Stellen: Lautstärke im Baustein (🔊 im Editor).';
+  intro.textContent = 'Grundlautstärke pro Sound für den ganzen Song. Lauter oder leiser an einzelnen Stellen: Baustein in der Zeitleiste anklicken und unten 🔊 ziehen.';
   mixerPanel.appendChild(intro);
   title(song.samples.length ? 'Drums & eigene Sounds' : 'Drums');
   for (const inst of INSTRUMENTS) {
