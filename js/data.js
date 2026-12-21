@@ -291,6 +291,7 @@ function serialize(song) {
   const bausteine = {};
   for (const [id, b] of Object.entries(song.bausteine)) {
     const base = { name: b.name, symbol: b.symbol, color: b.color };
+    if (b.volume !== 1) base.volume = b.volume;
     if (b.kind === 'kombi') bausteine[id] = { ...base, kind: 'kombi', steps: b.steps, children: b.children };
     else if (b.kind === 'synth') bausteine[id] = { ...base, kind: 'synth', steps: b.steps, sound: b.sound, notes: b.notes };
     else bausteine[id] = { ...base, steps: b.steps, pattern: b.pattern };
@@ -405,6 +406,8 @@ export function normalize(b) {
       b.pattern[inst.id] = Array.from({ length: b.steps }, (_, i) => (row[i] ? 1 : 0));
     }
   }
+  // Lautstärke des Bausteins (1 = normal, 0 bis 1.5). Gilt für alles darin und an jeder Stelle, an der er vorkommt.
+  b.volume = Number.isFinite(b.volume) ? Math.max(0, Math.min(1.5, b.volume)) : 1;
   b.bars = b.steps / STEPS_PER_BAR;
   return b;
 }
@@ -454,7 +457,7 @@ export function newBaustein(song, from, kind = 'drum') {
   if (from) {
     b = { name: from.name + ' Kopie', symbol: from.symbol, color: from.color, kind: from.kind, steps: from.steps,
       pattern: structuredClone(from.pattern), children: structuredClone(from.children),
-      sound: from.sound, notes: structuredClone(from.notes) };
+      sound: from.sound, notes: structuredClone(from.notes), volume: from.volume };
   } else if (kind === 'synth') {
     const syn = SYNTHS[0];
     b = { name: 'Bass ' + count, symbol: syn.symbol, color: COLORS[(count + 5) % COLORS.length], kind: 'synth', steps: 16, sound: syn.id, notes: [] };
@@ -508,9 +511,14 @@ export function resolveAll(song) {
     const b = song.bausteine[id];
     let res;
     let notes = [];
+    // Die Werte im zusammengerechneten Raster sind Lautstärken (0 = kein Schlag).
+    // Ganz leise gestellte Schläge behalten einen winzigen Wert, damit man sie im Raster noch sieht.
+    const vol = b.volume;
+    const hit = (v) => (v ? Math.max(0.001, v * vol) : 0);
     if (b.kind !== 'kombi') {
-      res = b.pattern;
-      if (b.kind === 'synth') notes = b.notes.map((n) => ({ ...n, sound: b.sound }));
+      res = {};
+      for (const inst of INSTRUMENTS) res[inst.id] = b.pattern[inst.id].map(hit);
+      if (b.kind === 'synth') notes = b.notes.map((n) => ({ ...n, sound: b.sound, vol }));
     } else {
       res = {};
       for (const inst of INSTRUMENTS) res[inst.id] = new Array(b.steps).fill(0);
@@ -522,11 +530,11 @@ export function resolveAll(song) {
         const off = c.start * STEPS_PER_BEAT;
         for (const inst of INSTRUMENTS) {
           const src = r[inst.id], dst = res[inst.id];
-          for (let s = 0; s < cb.steps && off + s < b.steps; s++) if (src[s]) dst[off + s] = 1;
+          for (let s = 0; s < cb.steps && off + s < b.steps; s++) if (src[s]) dst[off + s] = Math.max(dst[off + s], hit(src[s]));
         }
         for (const n of notesDone.get(c.baustein)) {
           const s = off + n.s;
-          if (s < b.steps) notes.push({ ...n, s, len: Math.min(n.len, b.steps - s) });
+          if (s < b.steps) notes.push({ ...n, s, len: Math.min(n.len, b.steps - s), vol: n.vol * vol });
         }
       }
       stack.delete(id);
@@ -555,7 +563,7 @@ function curveOf(b) {
       if (!row[s]) continue;
       const start = s * RES_PER_STEP;
       for (let i = start; i < n; i++) {
-        const v = inst.peak * Math.exp(-(i - start) / inst.decay);
+        const v = Math.min(1, inst.peak * row[s]) * Math.exp(-(i - start) / inst.decay);
         if (v < 0.01) break;
         if (v > curve[i]) curve[i] = v;
       }
@@ -566,7 +574,7 @@ function curveOf(b) {
     const start = note.s * RES_PER_STEP;
     const end = Math.min(n, (note.s + note.len) * RES_PER_STEP);
     for (let i = start; i < end; i++) {
-      const v = 0.55 - 0.15 * ((i - start) / Math.max(1, end - start)) + (i === start ? 0.1 : 0);
+      const v = (0.55 - 0.15 * ((i - start) / Math.max(1, end - start)) + (i === start ? 0.1 : 0)) * Math.min(1.5, note.vol);
       if (v > curve[i]) curve[i] = v;
     }
   }

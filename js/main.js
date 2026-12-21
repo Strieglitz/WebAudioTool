@@ -7,8 +7,11 @@ const kindText = (b) => (b.kind === 'kombi' ? 'Kombi · ' : b.kind === 'synth' ?
 import { Timeline } from './timeline.js';
 import { Sound } from './sounds.js';
 import { Player } from './player.js';
-import { Editor } from './editor.js';
-import { putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS } from './samples.js';
+import { Editor, SOUND_DRAG_TYPE } from './editor.js';
+import {
+  putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
+  listLibrary, addToLibrary, renameInLibrary, removeFromLibrary,
+} from './samples.js';
 
 const ROW_H = 76;
 
@@ -179,55 +182,91 @@ const editor = new Editor({
   onOpen: (id) => openEditor(id),
   onClose: () => renderLibrary(),
   useCount: () => timeline.useCount,
-  onAddSample: (file) => addSample(file),
+  onAddSample: (file) => uploadFiles([file], true),
+  onUseSound: (id) => useSound(id),
   onRemoveSample: (id) => {
     removeSampleSound(song, id);
-    layoutChanged();
-    editor.render();
-    renderMixer();
+    soundsChanged();
   },
-  onRenameSample: (id, name) => {
-    renameSampleSound(song, id, name);
-    layoutChanged();
-    editor.render();
-    renderMixer();
-  },
+  onRenameSample: (id, name) => renameSound(id, name),
 });
 
 // ---------- Eigene Samples ----------
 
-// Klang-Datei prüfen, in der Browser-Datenbank ablegen und als neue Zeile ins Drum-Raster setzen.
-async function addSample(file) {
-  if (file.size > MAX_BYTES) { editor.sampleNote(`„${file.name}" ist zu groß (höchstens ${MAX_BYTES / 1024 / 1024} MB).`); return; }
-  editor.sampleNote(`Lade „${file.name}" …`);
-  let bytes, buf;
+// Nach Änderungen an den eigenen Sounds alles neu zeichnen, was sie zeigt.
+function soundsChanged() {
+  layoutChanged();
+  if (editor.id) editor.render();
+  renderMixer();
+  renderSounds();
+}
+
+// Klang-Datei prüfen und in die Sound-Bibliothek legen (Datei in die Browser-Datenbank).
+// Gibt den Eintrag zurück oder wirft einen Fehler mit verständlicher Meldung.
+async function uploadSound(file) {
+  if (file.size > MAX_BYTES) throw new Error(`„${file.name}" ist zu groß (höchstens ${MAX_BYTES / 1024 / 1024} MB).`);
   const id = newSampleId();
+  let bytes, buf;
   try {
     bytes = await file.arrayBuffer();
     buf = await sound.loadSample(id, bytes);
   } catch {
-    editor.sampleNote(`„${file.name}" kann der Browser nicht als Klang lesen. WAV oder MP3 klappt fast immer.`);
-    return;
+    throw new Error(`„${file.name}" kann der Browser nicht als Klang lesen. WAV oder MP3 klappt fast immer.`);
   }
   if (buf.duration > MAX_SECONDS) {
     delete sound.sampleBuffers[id];
-    editor.sampleNote(`„${file.name}" ist ${Math.round(buf.duration)} Sekunden lang. Höchstens ${MAX_SECONDS} Sekunden gehen.`);
-    return;
+    throw new Error(`„${file.name}" ist ${Math.round(buf.duration)} Sekunden lang. Höchstens ${MAX_SECONDS} Sekunden gehen.`);
   }
   try { await putSampleData(id, bytes); } catch {
-    editor.sampleNote('Der Browser hat keinen Platz mehr für das Sample.');
-    return;
+    throw new Error('Der Browser hat keinen Platz mehr für den Sound.');
   }
-  const name = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 24) || 'Sample';
-  addSampleSound(song, { id, name, ...shapeOf(buf) });
-  layoutChanged();
-  editor.render();
-  renderMixer();
-  editor.sampleNote(`✔ „${name}" ist jetzt eine Zeile im Raster (in allen Bausteinen dieses Songs).`);
-  sound.play(id);
+  const meta = { id, name: file.name.replace(/\.[^.]+$/, '').trim().slice(0, 24) || 'Sound', ...shapeOf(buf) };
+  addToLibrary(meta);
+  return meta;
 }
 
-// Klang-Dateien aller Samples des offenen Songs laden.
+// Mehrere Dateien hochladen. toSong: gleich als Zeile in den offenen Song nehmen (aus dem Editor).
+async function uploadFiles(files, toSong) {
+  const note = (t) => { if (toSong) editor.sampleNote(t); else soundNote(t); };
+  const done = [];
+  for (const f of files) {
+    note(`Lade „${f.name}" …`);
+    try {
+      const meta = await uploadSound(f);
+      done.push(meta.name);
+      if (toSong) addSampleSound(song, { ...meta });
+    } catch (err) {
+      soundsChanged();
+      note(err.message);
+      return;
+    }
+  }
+  soundsChanged();
+  if (!done.length) return;
+  const names = done.map((n) => `„${n}"`).join(', ');
+  note(toSong
+    ? `✔ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek und ${done.length > 1 ? 'sind Zeilen' : 'ist eine Zeile'} im Raster.`
+    : `✔ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek.`);
+}
+
+// Sound aus der Bibliothek als Zeile in den offenen Song nehmen.
+function useSound(id) {
+  if (song.samples.some((x) => x.id === id)) { editor.sampleNote('Dieser Sound ist schon im Raster.'); return; }
+  const meta = listLibrary().find((x) => x.id === id);
+  if (!meta) return;
+  addSampleSound(song, { id: meta.id, name: meta.name, peak: meta.peak, decay: meta.decay });
+  loadSongSamples();
+  soundsChanged();
+  editor.sampleNote(`✔ „${meta.name}" ist jetzt eine Zeile im Raster (in allen Bausteinen dieses Songs).`);
+}
+
+function renameSound(id, name) {
+  renameInLibrary(id, name);
+  renameSampleSound(song, id, name);
+  soundsChanged();
+}
+
+// Klang-Dateien aller Sounds des offenen Songs laden.
 function loadSongSamples() {
   for (const s of song.samples) {
     if (sound.sampleBuffers[s.id]) continue;
@@ -236,6 +275,18 @@ function loadSongSamples() {
       .catch(() => { /* fehlt oder kaputt: bleibt still */ });
   }
 }
+
+// Einmalig: Sounds, die schon vor der Bibliothek in Songs geladen wurden, in die Bibliothek übernehmen.
+(function migrateSounds() {
+  const FLAG = 'webaudiotool.sounds.migrated';
+  if (localStorage.getItem(FLAG)) return;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!/^webaudiotool\.song\.s\d+$/.test(k)) continue;
+    try { for (const m of JSON.parse(localStorage.getItem(k)).samples || []) addToLibrary(m); } catch { /* egal */ }
+  }
+  localStorage.setItem(FLAG, '1');
+})();
 loadSongSamples();
 
 function openEditor(id) {
@@ -423,7 +474,7 @@ function renderLibrary() {
     canvas.height = 36;
     const meta = document.createElement('div');
     meta.className = 'card-meta';
-    meta.textContent = `${kindText(b)}${b.bars} ${taktWort(b.bars)} · ${uses[id] || 0}× im Song`;
+    meta.textContent = `${kindText(b)}${b.bars} ${taktWort(b.bars)} · ${uses[id] || 0}× im Song${b.volume !== 1 ? ` · 🔊 ${Math.round(b.volume * 100)} %` : ''}`;
     if (b.kind === 'kombi') card.classList.add('kombi-card');
     card.append(title, canvas, meta);
     drawPreview(canvas, song, b, 160, 36, timeline.view);
@@ -553,6 +604,7 @@ function openSong(id) {
   sound.setVolumes(song.volumes, song.muted);
   renderMixer();
   loadSongSamples();
+  renderSounds();
 }
 
 const songBtn = document.getElementById('song-btn');
@@ -692,14 +744,18 @@ songFile.addEventListener('change', async () => {
     flushSave();
     const id = importSong(text, base);
     // Klang-Dateien eigener Samples aus der Datei in die Browser-Datenbank legen.
-    const data = JSON.parse(text).sampleData;
+    const parsed = JSON.parse(text);
+    const data = parsed.sampleData;
     if (data && typeof data === 'object') {
       for (const [sid, b64] of Object.entries(data)) {
         if (!/^smp_[a-z0-9]+$/.test(sid) || typeof b64 !== 'string') continue;
         try { await putSampleData(sid, fromBase64(b64)); } catch { /* überspringen */ }
       }
+      // Die Sounds des Songs kommen auch in die Sound-Bibliothek.
+      for (const m of (parsed.song || parsed).samples || []) if (data[m.id]) addToLibrary(m);
     }
     openSong(id);
+    renderSounds();
     showSongMsg(`„${song.name}" importiert und geöffnet.`);
   } catch (err) {
     showSongMsg(err.message || 'Import hat nicht geklappt.', true);
@@ -781,7 +837,11 @@ function renderMixer() {
     t.textContent = text;
     mixerPanel.appendChild(t);
   };
-  title(song.samples.length ? 'Drums & eigene Samples' : 'Drums');
+  const intro = document.createElement('div');
+  intro.className = 'mix-intro muted';
+  intro.textContent = 'Grundlautstärke pro Sound für den ganzen Song. Lauter oder leiser an einzelnen Stellen: Lautstärke im Baustein (🔊 im Editor).';
+  mixerPanel.appendChild(intro);
+  title(song.samples.length ? 'Drums & eigene Sounds' : 'Drums');
   for (const inst of INSTRUMENTS) {
     mixerPanel.appendChild(mixerRow(inst.id, inst.name, 'Klicken zum Anhören', () => sound.play(inst.id)));
   }
@@ -824,3 +884,155 @@ document.addEventListener('pointerdown', (e) => {
 });
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !mixerPanel.hidden) setMixer(false); });
 renderMixer();
+
+// ---------- Sound-Bibliothek ----------
+// Eigene Klang-Dateien, getrennt von den Bausteinen, für alle Songs.
+
+const soundList = document.getElementById('sound-list');
+const soundSection = document.getElementById('sounds');
+const soundFile = document.getElementById('sound-file');
+let soundMsgText = '';
+
+function soundNote(text) {
+  soundMsgText = text;
+  const el = soundList.querySelector('.sound-msg');
+  if (el) el.textContent = text;
+}
+
+// Form des Sounds als kleine Kurve (wie laut er anfängt und wie er abklingt).
+function drawSoundShape(canvas, meta, color) {
+  const w = 160, h = 30, dpr = window.devicePixelRatio || 1;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  for (let x = 0; x <= w; x++) ctx.lineTo(x, h - meta.peak * Math.exp(-x / (meta.decay * 1.5)) * (h - 2));
+  ctx.lineTo(w, h);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function renderSounds() {
+  const lib = listLibrary();
+  const inSong = new Set(song.samples.map((x) => x.id));
+  soundList.innerHTML = '';
+  for (const meta of lib) {
+    const used = inSong.has(meta.id);
+    const card = document.createElement('div');
+    card.className = 'card sound-card';
+    if (used) card.classList.add('in-song');
+    card.draggable = true;
+    card.title = 'Klicken: anhören · Doppelklick auf den Namen: umbenennen · Auf einen Drum-Baustein ziehen: als Zeile ins Raster';
+    const title = document.createElement('div');
+    title.className = 'card-title';
+    title.textContent = '◆ ' + meta.name;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'card-curve';
+    const foot = document.createElement('div');
+    foot.className = 'sound-foot';
+    const state = document.createElement('span');
+    state.className = 'card-meta';
+    state.textContent = used ? '✓ in diesem Song' : 'nicht in diesem Song';
+    foot.appendChild(state);
+    if (!used) {
+      const use = document.createElement('button');
+      use.type = 'button';
+      use.className = 'mini-btn sound-use';
+      use.textContent = '+ in Song';
+      use.title = 'Als neue Zeile ins Drum-Raster dieses Songs nehmen';
+      use.addEventListener('click', (e) => { e.stopPropagation(); useSound(meta.id); soundNote(`✔ „${meta.name}" ist jetzt eine Zeile im Drum-Raster. Öffne einen Drum-Baustein, um Schläge zu setzen.`); });
+      foot.appendChild(use);
+    }
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'mini-btn sound-del';
+    del.textContent = '🗑';
+    del.title = 'Aus der Sound-Bibliothek nehmen. Songs, die den Sound benutzen, behalten ihn.';
+    let armed = false;
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!armed) {
+        armed = true;
+        del.textContent = 'weg?';
+        del.classList.add('danger');
+        setTimeout(() => { armed = false; if (del.isConnected) { del.textContent = '🗑'; del.classList.remove('danger'); } }, 3000);
+        return;
+      }
+      removeFromLibrary(meta.id);
+      soundNote(`„${meta.name}" ist aus der Bibliothek raus.${used ? ' In diesem Song bleibt er als Zeile, bis du ihn dort mit ✕ entfernst.' : ''}`);
+      renderSounds();
+      if (editor.id) editor.render();
+    });
+    foot.appendChild(del);
+    card.append(title, canvas, foot);
+    drawSoundShape(canvas, meta, used ? '#ffd166' : '#8a7a4a');
+    card.addEventListener('click', async () => {
+      if (!sound.sampleBuffers[meta.id]) {
+        try { const bytes = await getSampleData(meta.id); if (bytes) await sound.loadSample(meta.id, bytes); } catch { /* still */ }
+      }
+      sound.play(meta.id);
+    });
+    title.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      const input = document.createElement('input');
+      input.className = 'ed-label-edit';
+      input.value = meta.name;
+      input.maxLength = 24;
+      title.replaceWith(input);
+      input.focus();
+      input.select();
+      let done = false;
+      const finish = (save) => {
+        if (done) return;
+        done = true;
+        const v = input.value.trim();
+        if (save && v && v !== meta.name) renameSound(meta.id, v); else renderSounds();
+      };
+      input.addEventListener('click', (ev) => ev.stopPropagation());
+      input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); });
+      input.addEventListener('blur', () => finish(true));
+    });
+    card.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData(SOUND_DRAG_TYPE, meta.id);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
+    soundList.appendChild(card);
+  }
+  const side = document.createElement('div');
+  side.className = 'add-cards';
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'card add-card';
+  add.textContent = '⬆ Sounds hochladen';
+  add.title = 'Klang-Dateien (WAV, MP3, OGG …) in die Bibliothek legen. Du kannst sie auch auf diesen Bereich ziehen.';
+  add.addEventListener('click', () => soundFile.click());
+  const msg = document.createElement('div');
+  msg.className = 'sound-msg muted';
+  msg.textContent = soundMsgText || (lib.length ? '' : 'Noch keine eigenen Sounds. Lade eine Datei hoch oder zieh sie hierher.');
+  side.append(add, msg);
+  soundList.appendChild(side);
+}
+
+soundFile.addEventListener('change', () => {
+  const files = [...soundFile.files];
+  soundFile.value = '';
+  if (files.length) uploadFiles(files, false);
+});
+soundSection.addEventListener('dragover', (e) => {
+  if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+  e.preventDefault();
+  soundSection.classList.add('file-over');
+});
+soundSection.addEventListener('dragleave', (e) => { if (!soundSection.contains(e.relatedTarget)) soundSection.classList.remove('file-over'); });
+soundSection.addEventListener('drop', (e) => {
+  soundSection.classList.remove('file-over');
+  if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+  e.preventDefault();
+  uploadFiles([...e.dataTransfer.files], false);
+});
+renderSounds();

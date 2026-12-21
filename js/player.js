@@ -66,11 +66,12 @@ export class Player {
 
   _schedule(step, time) {
     const { bausteine, clips } = this.song;
-    const hits = new Set(); // jeder Klang höchstens einmal pro Schritt, auch wenn er mehrfach vorkommt
+    const hits = new Map(); // jeder Klang höchstens einmal pro Schritt (der lauteste zählt), auch wenn er mehrfach vorkommt
+    const hitAt = (id, v) => { if (v > (hits.get(id) || 0)) hits.set(id, v); };
     const notes = new Map(); // Bass/Synth-Töne, die hier anfangen (doppelte nur einmal)
     const add = (b, local) => {
-      for (const inst of INSTRUMENTS) if (b.resolved[inst.id][local]) hits.add(inst.id);
-      for (const n of b.notesAt[local] || []) notes.set(`${n.sound}|${n.p}|${n.len}`, n);
+      for (const inst of INSTRUMENTS) { const v = b.resolved[inst.id][local]; if (v) hitAt(inst.id, v); }
+      for (const n of b.notesAt[local] || []) notes.set(`${n.sound}|${n.p}|${n.len}|${n.vol}`, n);
     };
     if (this.mode === 'baustein') {
       const b = bausteine[this.bausteinId];
@@ -82,10 +83,10 @@ export class Player {
         if (local >= 0 && local < b.steps) add(b, local);
       }
       // Sound-Ebene: einzelne Schläge direkt im Song.
-      for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hits.add(inst.id);
+      for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 1);
     }
-    for (const id of hits) this.sound.play(id, time);
-    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * this.secPerStep, time);
+    for (const [id, v] of hits) this.sound.play(id, time, v);
+    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * this.secPerStep, time, n.vol);
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.

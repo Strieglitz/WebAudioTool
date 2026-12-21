@@ -10,13 +10,16 @@ import {
   replaceBaustein, replaceCandidates,
 } from './data.js';
 import { drawPreview } from './preview.js';
+import { listLibrary } from './samples.js';
+
+export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
 
 const LANE_H = 58;
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onRemoveSample, onRenameSample }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onRemoveSample, onRenameSample });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onRemoveSample, onRenameSample }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onRemoveSample, onRenameSample });
     this.id = null;
     this.cells = [];
     this.lastStep = -1;
@@ -54,6 +57,10 @@ export class Editor {
         <label class="ed-len">Länge
           <select></select>
         </label>
+        <label class="ed-vol" title="Lautstärke dieses Bausteins, an jeder Stelle, an der er vorkommt. Für eine leisere oder lautere Variante: Kopie anlegen und dort ändern. Doppelklick: zurück auf 100 %.">🔊
+          <input type="range" min="0" max="150" step="1">
+          <span class="ed-vol-val"></span>
+        </label>
         <button class="ed-play btn" type="button">▶ Anhören</button>
         <span class="ed-spacer"></span>
         <select class="ed-replace btn ghost" title="Jedes Vorkommen dieses Bausteins (im Song und in allen Kombis) durch einen anderen ersetzen"></select>
@@ -82,6 +89,17 @@ export class Editor {
     this.nameInput = r.querySelector('.ed-name');
     this.lenSelect = r.querySelector('.ed-len select');
     this.playBtn = r.querySelector('.ed-play');
+    this.volInput = r.querySelector('.ed-vol input');
+    this.volVal = r.querySelector('.ed-vol-val');
+    const setVol = (v) => {
+      this.baustein.volume = v;
+      this.volVal.textContent = Math.round(v * 100) + ' %';
+      this.volInput.value = String(Math.round(v * 100));
+      resolveAll(this.song);
+      this.onChange();
+    };
+    this.volInput.addEventListener('input', () => setVol(Number(this.volInput.value) / 100));
+    this.volInput.addEventListener('dblclick', () => setVol(1));
     this.delBtn = r.querySelector('.ed-del');
     this.grid = r.querySelector('.ed-grid');
     this.info = r.querySelector('.ed-info');
@@ -101,7 +119,11 @@ export class Editor {
       if (f) this.onAddSample(f);
     });
     // Klang-Datei auf den Editor ziehen (nur bei Drum-Bausteinen).
-    const isFileDrag = (e) => [...(e.dataTransfer?.types || [])].includes('Files') && this.baustein && this.baustein.kind === 'drum';
+    // Klang-Datei oder Sound aus der Bibliothek auf den Editor ziehen (nur bei Drum-Bausteinen).
+    const isFileDrag = (e) => {
+      const types = [...(e.dataTransfer?.types || [])];
+      return (types.includes('Files') || types.includes(SOUND_DRAG_TYPE)) && this.baustein && this.baustein.kind === 'drum';
+    };
     r.addEventListener('dragover', (e) => {
       if (!isFileDrag(e)) return;
       e.preventDefault();
@@ -112,6 +134,8 @@ export class Editor {
       r.classList.remove('file-over');
       if (!isFileDrag(e)) return;
       e.preventDefault();
+      const sid = e.dataTransfer.getData(SOUND_DRAG_TYPE);
+      if (sid) { this.onUseSound(sid); return; }
       const f = e.dataTransfer.files[0];
       if (f) this.onAddSample(f);
     });
@@ -240,6 +264,8 @@ export class Editor {
       this.lenSelect.add(new Option(`${bars} ${bars === 1 ? 'Takt' : 'Takte'}`, String(steps)));
     }
     this.lenSelect.value = String(b.steps);
+    this.volInput.value = String(Math.round(b.volume * 100));
+    this.volVal.textContent = Math.round(b.volume * 100) + ' %';
     const prev = this.back.length && this.song.bausteine[this.back[this.back.length - 1]];
     this.backBtn.hidden = !prev;
     if (prev) this.backBtn.textContent = `← ${prev.symbol} ${prev.name}`;
@@ -346,19 +372,28 @@ export class Editor {
       this.cells.push(rowCells);
       g.appendChild(row);
     }
-    // Eigenes Sample laden: Knopf unter den Zeilen (oder Datei auf den Editor ziehen).
+    // Eigene Sounds als Zeile dazunehmen: aus der Sound-Bibliothek oder eine neue Datei hochladen.
     const addRow = document.createElement('div');
     addRow.className = 'ed-add-sample';
+    const inSong = new Set(this.song.samples.map((x) => x.id));
+    const free = listLibrary().filter((x) => !inSong.has(x.id));
+    const pick = document.createElement('select');
+    pick.className = 'btn small ghost';
+    pick.title = 'Einen Sound aus deiner Sound-Bibliothek als neue Zeile ins Raster nehmen (für alle Bausteine dieses Songs)';
+    pick.add(new Option(free.length ? '＋ Sound aus der Bibliothek…' : '＋ Sound aus der Bibliothek (alle schon drin)', ''));
+    for (const x of free) pick.add(new Option('◆ ' + x.name, x.id));
+    pick.disabled = !free.length;
+    pick.addEventListener('change', () => { if (pick.value) this.onUseSound(pick.value); });
     const add = document.createElement('button');
     add.type = 'button';
     add.className = 'btn small ghost';
-    add.textContent = '＋ Eigenes Sample laden';
-    add.title = 'Eine Klang-Datei (WAV, MP3, OGG …) als neue Zeile im Raster. Du kannst die Datei auch hierher ziehen.';
+    add.textContent = '⬆ Neue Datei hochladen';
+    add.title = 'Eine Klang-Datei (WAV, MP3, OGG …) in die Sound-Bibliothek legen und gleich als Zeile ins Raster nehmen. Du kannst sie auch hierher ziehen.';
     add.addEventListener('click', () => this.sampleInput.click());
     this.sampleMsg = document.createElement('span');
     this.sampleMsg.className = 'muted ed-sample-msg';
-    this.sampleMsg.textContent = this.sampleText || 'oder eine Klang-Datei hierher ziehen';
-    addRow.append(add, this.sampleMsg);
+    this.sampleMsg.textContent = this.sampleText || 'oder Sounds/Dateien hierher ziehen';
+    addRow.append(pick, add, this.sampleMsg);
     g.appendChild(addRow);
   }
 
@@ -368,7 +403,7 @@ export class Editor {
     wrap.className = 'ed-label-wrap';
     label.classList.add('sample');
     label.textContent = '◆ ' + inst.name;
-    label.title = 'Eigenes Sample · Klicken: anhören · Doppelklick: umbenennen';
+    label.title = 'Eigener Sound aus der Bibliothek · Klicken: anhören · Doppelklick: umbenennen';
     label.addEventListener('dblclick', () => {
       const input = document.createElement('input');
       input.className = 'ed-label-edit';
@@ -395,14 +430,14 @@ export class Editor {
     del.type = 'button';
     del.className = 'mini-btn ed-sample-del';
     del.textContent = '✕';
-    del.title = 'Sample aus dem Song nehmen';
+    del.title = 'Aus diesem Song nehmen (bleibt in der Sound-Bibliothek)';
     let armed = false;
     del.addEventListener('click', () => {
       if (!armed) {
         armed = true;
         del.textContent = 'weg?';
         del.classList.add('danger');
-        del.title = 'Nochmal klicken: Sample und alle seine Schläge in allen Bausteinen entfernen';
+        del.title = 'Nochmal klicken: Zeile und alle ihre Schläge in allen Bausteinen dieses Songs entfernen. Der Sound bleibt in der Bibliothek.';
         setTimeout(() => { armed = false; if (del.isConnected) { del.textContent = '✕'; del.classList.remove('danger'); } }, 3000);
         return;
       }

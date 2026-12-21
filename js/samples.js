@@ -61,3 +61,38 @@ export function shapeOf(buffer) {
   const seconds = last / buffer.sampleRate;
   return { peak: 0.85, decay: Math.max(1, Math.min(60, seconds / 0.025 / 3)) };
 }
+
+// ---------- Sound-Bibliothek ----------
+// Alle eigenen Sounds, für alle Songs. Hier stehen nur Name und Form, die Datei liegt in der Datenbank.
+// Ein Song merkt sich zusätzlich, welche Sounds er als Zeile im Raster benutzt (song.samples).
+
+const LIB_KEY = 'webaudiotool.sounds.v1';
+
+export function listLibrary() {
+  try {
+    const list = JSON.parse(localStorage.getItem(LIB_KEY));
+    if (Array.isArray(list)) return list.filter((s) => s && typeof s.id === 'string');
+  } catch { /* neu */ }
+  return [];
+}
+
+function writeLibrary(list) { localStorage.setItem(LIB_KEY, JSON.stringify(list)); }
+
+// Sound in die Bibliothek aufnehmen (wenn er noch fehlt). meta: { id, name, peak, decay }.
+export function addToLibrary(meta) {
+  const list = listLibrary();
+  if (list.some((s) => s.id === meta.id)) return;
+  list.push({ id: meta.id, name: meta.name, peak: meta.peak, decay: meta.decay, added: Date.now() });
+  writeLibrary(list);
+}
+
+export function renameInLibrary(id, name) {
+  const list = listLibrary();
+  const s = list.find((x) => x.id === id);
+  if (s) { s.name = name.slice(0, 24); writeLibrary(list); }
+}
+
+// Nur aus der Liste nehmen. Die Datei bleibt, damit Songs, die den Sound benutzen, weiter klingen.
+export function removeFromLibrary(id) {
+  writeLibrary(listLibrary().filter((s) => s.id !== id));
+}
