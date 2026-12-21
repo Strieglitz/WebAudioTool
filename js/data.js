@@ -39,6 +39,31 @@ export function lengthText(steps) {
   return `${bars} ${bars === 1 ? 'Takt' : 'Takte'}`;
 }
 
+// Länge mit allen Einheiten: "2 Beats = 8 Steps", "1 Takt = 4 Beats = 16 Steps".
+export function lengthFull(steps) {
+  const beats = steps / STEPS_PER_BEAT;
+  const st = `${steps} ${steps === 1 ? 'Step' : 'Steps'}`;
+  if (beats < 1) return st;
+  const bt = `${beats} ${beats === 1 ? 'Beat' : 'Beats'}`;
+  if (beats < BEATS_PER_BAR) return `${bt} = ${st}`;
+  return `${lengthText(steps)} = ${bt} = ${st}`;
+}
+
+// Position (in Beats ab 0) als Text: "Takt 1", "Takt 1 · Beat 4", "Takt 2 · Beat 1 · Step 3".
+export function posText(beat) {
+  const bar = Math.floor(beat / BEATS_PER_BAR + 1e-9) + 1;
+  const inBar = beat - (bar - 1) * BEATS_PER_BAR;
+  const beatNo = Math.floor(inBar + 1e-9) + 1;
+  const stepNo = Math.round((inBar - (beatNo - 1)) * STEPS_PER_BEAT) + 1;
+  if (beatNo === 1 && stepNo === 1) return `Takt ${bar}`;
+  return `Takt ${bar} · Beat ${beatNo}${stepNo > 1 ? ` · Step ${stepNo}` : ''}`;
+}
+
+// Abstand in Beats als Text: "1 Beat = 4 Steps", "3 Steps", "1 Takt = 4 Beats = 16 Steps".
+export function distText(beats) {
+  return lengthFull(Math.round(beats * STEPS_PER_BEAT));
+}
+
 export const COLORS = ['#ff4d6d', '#f78c6b', '#ffd166', '#ffe8a3', '#06d6a0', '#4cc9f0', '#4895ef', '#9b8cff', '#c77dff', '#f15bb5', '#e6e9f0'];
 export const SYMBOLS = ['🥁', '👊', '💥', '✨', '🔥', '⚡', '🌀', '💣', '🔨', '🚀', '🌋', '☁️', '🎤', '⭐', '🖤', '🎯'];
 

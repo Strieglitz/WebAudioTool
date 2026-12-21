@@ -1,4 +1,4 @@
-import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addSampleSound, removeSampleSound, renameSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addSampleSound, removeSampleSound, renameSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID } from './instruments.js';
 
@@ -133,18 +133,14 @@ const timeline = new Timeline({
   onHover: (info) => {
     if (!info) { tooltip.hidden = true; return; }
     const { baustein: b, uses, clip, clientX, clientY } = info;
-    const bar = Math.floor(clip.start / BEATS_PER_BAR) + 1;
-    const inBar = clip.start - (bar - 1) * BEATS_PER_BAR;
-    const beatNo = Math.floor(inBar) + 1;
-    const stepNo = Math.round((inBar - Math.floor(inBar)) * STEPS_PER_BEAT) + 1;
-    const startBar = inBar === 0 ? `Takt ${bar}` : `Takt ${bar}, Beat ${beatNo}${stepNo > 1 ? `, Step ${stepNo}` : ''}`;
+    const startBar = posText(clip.start);
     tooltip.innerHTML = '';
     const title = document.createElement('strong');
     title.style.color = b.color;
     title.textContent = `${b.symbol} ${b.name}`;
     const kombi = kindText(b);
     tooltip.append(title, document.createElement('br'),
-      `${kombi}${lengthText(b.steps)} lang · kommt ${uses}× vor`, document.createElement('br'));
+      `${kombi}${lengthFull(b.steps)} lang · kommt ${uses}× vor`, document.createElement('br'));
     const muted = document.createElement('span');
     muted.className = 'muted';
     muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen · rechten Rand ziehen: auffüllen`;
@@ -339,7 +335,8 @@ function updateTransport() {
 
 function updatePosition(beat) {
   const bar = Math.floor(beat / BEATS_PER_BAR) + 1;
-  posLabel.textContent = `Takt ${bar} · ${fmtTime(beat * 60 / song.tempo)}`;
+  const beatNo = Math.floor(beat - (bar - 1) * BEATS_PER_BAR) + 1;
+  posLabel.textContent = `Takt ${bar} · Beat ${beatNo} · ${fmtTime(beat * 60 / song.tempo)}`;
 }
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 updatePosition(0);
@@ -555,6 +552,7 @@ function renderLibrary() {
     const meta = document.createElement('div');
     meta.className = 'card-meta';
     meta.textContent = `${kindText(b)}${lengthText(b.steps)} · ${uses[id] || 0}× im Song${b.volume !== 1 ? ` · 🔊 ${Math.round(b.volume * 100)} %` : ''}`;
+    meta.title = `Länge: ${lengthFull(b.steps)}`;
     if (b.children.length) card.classList.add('kombi-card');
     card.append(title, canvas, meta);
     drawPreview(canvas, song, b, 160, 36, timeline.view);

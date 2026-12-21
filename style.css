@@ -286,6 +286,8 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 }
 .ed-numbers { font-size: 11px; color: #6f788d; text-align: center; }
 .ed-num.bar { color: #dfe3ec; font-weight: 600; }
+.ed-num.beat { color: #8a93a8; }
+.ed-num-legend { text-align: left; color: #6f788d; font-style: italic; }
 .ed-label {
   font: inherit;
   font-size: 13px;
@@ -334,7 +336,9 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .add-cards .add-card { min-height: 42px; }
 .ed-kombi { --bars: 4; position: relative; margin-top: 0.3rem; }
 .kb-ruler { position: relative; height: 18px; font-size: 11px; color: #8a93a8; }
-.kb-ruler span { position: absolute; top: 2px; padding-left: 4px; border-left: 1px solid #3a4152; }
+.kb-ruler span { position: absolute; top: 2px; padding-left: 4px; border-left: 1px solid #3a4152; white-space: nowrap; }
+.kb-ruler span.bar { color: #dfe3ec; font-weight: 600; border-left-color: #6f788d; }
+.kb-ruler span.beat { color: #6f788d; }
 .kb-lanes {
   position: relative;
   overflow: hidden;
@@ -358,6 +362,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   user-select: none;
 }
 .kb-child:hover { border-color: #ffffff; }
+.kb-child.cut { border-right: 2px dashed #ffffff; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .kb-child.moving { cursor: grabbing; opacity: 0.85; z-index: 2; }
 .kb-label {
   display: block;
@@ -368,6 +373,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
   background: color-mix(in srgb, var(--c) 85%, transparent);
   color: #10121a;
 }

@@ -7,7 +7,7 @@
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch } from './instruments.js';
 import {
   COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
-  snapOf, lengthText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
+  snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates,
 } from './data.js';
 import { drawPreview } from './preview.js';
@@ -56,7 +56,7 @@ export class Editor {
         <button class="ed-back btn ghost small" type="button" hidden></button>
         <span class="ed-badge"></span>
         <input class="ed-name" maxlength="40" aria-label="Name" title="Name des Bausteins">
-        <label class="ed-len">Länge
+        <label class="ed-len" title="1 Kästchen im Raster = 1 Step · 4 Steps = 1 Beat · 4 Beats = 1 Takt (16 Steps)">Länge
           <select></select>
         </label>
         <label class="ed-vol" title="Lautstärke dieses Bausteins, an jeder Stelle, an der er vorkommt. Für eine leisere oder lautere Variante: Kopie anlegen und dort ändern. Doppelklick: zurück auf 100 %.">🔊
@@ -90,7 +90,7 @@ export class Editor {
         <div class="ed-grid-wrap"><div class="ed-grid synth ed-notes"></div></div>
       </div>
       <div class="ed-sec ed-sec-parts">
-        <div class="ed-sec-head"><span class="ed-sec-title">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen · Ziehen: verschieben (auf Beats, mit Strg/Alt auf Steps) · Doppelklick: bearbeiten · Rechtsklick: entfernen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
+        <div class="ed-sec-head"><span class="ed-sec-title">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen · Ziehen: verschieben (rastet auf Beats ein = 4 Steps, mit Strg/Alt auf einzelne Steps) · darf übers Ende ragen, der Rest wird abgeschnitten · Doppelklick: bearbeiten · Rechtsklick: entfernen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
         <div class="ed-kombi">
           <div class="kb-ruler"></div>
           <div class="kb-lanes"></div>
@@ -309,7 +309,7 @@ export class Editor {
     this.nameInput.value = b.name;
     this.lenSelect.innerHTML = '';
     for (const steps of LENGTHS) {
-      this.lenSelect.add(new Option(lengthText(steps), String(steps)));
+      this.lenSelect.add(new Option(lengthFull(steps), String(steps)));
     }
     this.lenSelect.value = String(b.steps);
     this.volInput.value = String(Math.round(b.volume * 100));
@@ -370,15 +370,21 @@ export class Editor {
     const b = this.baustein;
     const head = document.createElement('div');
     head.className = 'ed-row ed-numbers';
-    head.appendChild(document.createElement('span'));
+    const legend = document.createElement('span');
+    legend.className = 'ed-num-legend';
+    legend.textContent = 'Takt.Beat';
+    legend.title = '1 Kästchen = 1 Step · 4 Steps = 1 Beat · 4 Beats = 1 Takt (16 Steps)';
+    head.appendChild(legend);
+    const roomy = b.steps <= 4 * STEPS_PER_BAR;
     for (let s = 0; s < b.steps; s++) {
       const n = document.createElement('span');
       n.className = 'ed-num';
+      n.title = posText(s / STEPS_PER_BEAT);
       if (s % STEPS_PER_BEAT === 0) {
         const bar = Math.floor(s / STEPS_PER_BAR) + 1;
         const beat = (s % STEPS_PER_BAR) / STEPS_PER_BEAT + 1;
-        n.textContent = beat === 1 ? String(bar) : '·';
-        if (beat === 1) n.classList.add('bar');
+        n.textContent = beat === 1 ? String(bar) : roomy ? `${bar}.${beat}` : '·';
+        n.classList.add(beat === 1 ? 'bar' : 'beat');
       }
       head.appendChild(n);
     }
@@ -731,10 +737,17 @@ export class Editor {
     this.kombi.style.setProperty('--beats', lenBeats);
 
     this.kbRuler.innerHTML = '';
-    for (let i = 0; i < bars; i++) {
+    // Takte groß, Beats als Takt.Beat (solange Platz ist)
+    const showBeats = bars <= 4;
+    for (let beat = 0; beat < lenBeats; beat++) {
+      const isBar = beat % BEATS_PER_BAR === 0;
+      if (!isBar && !showBeats) continue;
       const n = document.createElement('span');
-      n.textContent = String(i + 1);
-      n.style.left = (i / bars) * 100 + '%';
+      const bar = Math.floor(beat / BEATS_PER_BAR) + 1;
+      n.textContent = isBar ? (beat === 0 ? `Takt ${bar}` : String(bar)) : `${bar}.${(beat % BEATS_PER_BAR) + 1}`;
+      n.className = isBar ? 'bar' : 'beat';
+      n.title = posText(beat);
+      n.style.left = (beat / lenBeats) * 100 + '%';
       this.kbRuler.appendChild(n);
     }
 
@@ -754,11 +767,11 @@ export class Editor {
       const el = document.createElement('div');
       el.className = 'kb-child';
       el.style.setProperty('--c', cb.color);
-      el.title = `${cb.symbol} ${cb.name} · Ziehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
+      el.title = this._childTitle(c, cb);
       this._placeChild(el, c, cb, lenBeats);
       const label = document.createElement('span');
       label.className = 'kb-label';
-      label.textContent = `${cb.symbol} ${cb.name}`;
+      label.textContent = this._childLabel(c, cb);
       const canvas = document.createElement('canvas');
       el.append(label, canvas);
       const w = Math.max(1, (cb.steps / STEPS_PER_BEAT / lenBeats) * width - 2);
@@ -788,9 +801,24 @@ export class Editor {
     this.render();
   }
 
+  _childLabel(c, cb) {
+    return `${cb.symbol} ${cb.name} · ${lengthText(cb.steps)} · ab ${posText(c.start)}`;
+  }
+
+  _childTitle(c, cb) {
+    const lenBeats = this.baustein.steps / STEPS_PER_BEAT;
+    const cut = c.start + cb.steps / STEPS_PER_BEAT > lenBeats
+      ? `\nRagt ${distText(c.start + cb.steps / STEPS_PER_BEAT - lenBeats)} über das Ende hinaus, das wird abgeschnitten.` : '';
+    return `${cb.symbol} ${cb.name}\nLänge: ${lengthFull(cb.steps)}\nStart: ${posText(c.start)}${cut}\nZiehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
+  }
+
   _placeChild(el, c, cb, lenBeats) {
     el.style.left = (c.start / lenBeats) * 100 + '%';
-    el.style.width = `calc(${(cb.steps / STEPS_PER_BEAT / lenBeats) * 100}% - 2px)`;
+    // Was über das Ende des Bausteins hinausragt, wird abgeschnitten (klingt auch nicht).
+    const beats = cb.steps / STEPS_PER_BEAT;
+    const shown = Math.min(beats, lenBeats - c.start);
+    el.style.width = `calc(${(shown / lenBeats) * 100}% - 2px)`;
+    el.classList.toggle('cut', shown < beats);
     el.style.top = c.lane * LANE_H + 4 + 'px';
     el.style.height = LANE_H - 8 + 'px';
   }
@@ -822,7 +850,8 @@ export class Editor {
     const snapped = Math.round(beat / snap) * snap;
     const lanes = Math.round(r.height / LANE_H);
     return {
-      start: Math.max(0, Math.min(snapped, lenBeats - childBeats)),
+      // Darf über das Ende hinausragen (wird dort abgeschnitten), muss aber im Baustein anfangen.
+      start: Math.max(0, Math.min(snapped, lenBeats - Math.min(snap, childBeats))),
       lane: Math.max(0, Math.min(lanes - 1, Math.floor((clientY - r.top) / LANE_H))),
     };
   }
@@ -836,7 +865,7 @@ export class Editor {
     const bad = contains(this.song, id, this.id);
     this.kbGhost.hidden = false;
     this.kbGhost.classList.toggle('bad', bad);
-    this.kbGhost.textContent = bad ? 'Geht nicht: würde sich selbst enthalten' : `${cb.symbol} ${cb.name}`;
+    this.kbGhost.textContent = bad ? 'Geht nicht: würde sich selbst enthalten' : this._childLabel(pos, cb);
     this._placeChild(this.kbGhost, pos, cb, this.baustein.steps / STEPS_PER_BEAT);
   }
 
@@ -896,6 +925,8 @@ export class Editor {
       Object.assign(c, pos);
       this.moving.moved = true;
       this._placeChild(el, c, cb, lenBeats);
+      el.querySelector('.kb-label').textContent = this._childLabel(c, cb);
+      el.title = this._childTitle(c, cb);
     };
     const up = () => {
       el.removeEventListener('pointermove', move);
