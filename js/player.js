@@ -67,7 +67,11 @@ export class Player {
   _schedule(step, time) {
     const { bausteine, clips } = this.song;
     const hits = new Set(); // jeder Klang höchstens einmal pro Schritt, auch wenn er mehrfach vorkommt
-    const add = (b, local) => { for (const inst of INSTRUMENTS) if (b.resolved[inst.id][local]) hits.add(inst.id); };
+    const notes = new Map(); // Bass/Synth-Töne, die hier anfangen (doppelte nur einmal)
+    const add = (b, local) => {
+      for (const inst of INSTRUMENTS) if (b.resolved[inst.id][local]) hits.add(inst.id);
+      for (const n of b.notesAt[local] || []) notes.set(`${n.sound}|${n.p}|${n.len}`, n);
+    };
     if (this.mode === 'baustein') {
       const b = bausteine[this.bausteinId];
       if (b) add(b, step % b.steps);
@@ -81,6 +85,7 @@ export class Player {
       for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hits.add(inst.id);
     }
     for (const id of hits) this.sound.play(id, time);
+    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * this.secPerStep, time);
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.

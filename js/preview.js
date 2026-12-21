@@ -36,7 +36,8 @@ export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = t
   const sw = w / b.steps;
   const cw = Math.max(1, sw >= 4 ? sw - 1 : sw);
   const ch = Math.max(1, rh >= 4 ? rh - 1 : rh);
-  if (empty && sw >= 3 && rh >= 3) {
+  const synthOnly = b.kind === 'synth';
+  if (empty && sw >= 3 && rh >= 3 && !synthOnly) {
     ctx.fillStyle = 'rgba(255,255,255,0.07)';
     for (let r = 0; r < n; r++) for (let s = 0; s < b.steps; s++) ctx.fillRect(x + s * sw, y + r * rh, cw, ch);
   }
@@ -49,12 +50,33 @@ export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = t
       }
     });
   };
-  if (b.kind !== 'kombi') { paint(b, 0, b.color); return; }
+  // Töne von Bass und Synth: ein Balken pro Ton, höher = weiter oben.
+  // Der Bereich passt sich an die Töne an, damit man die Linie auch klein gut sieht.
+  const all = b.resolvedNotes || [];
+  let lo = Infinity, hi = -Infinity;
+  for (const nt of all) { lo = Math.min(lo, nt.p); hi = Math.max(hi, nt.p); }
+  if (all.length) { const mid = (lo + hi) / 2, half = Math.max(6, (hi - lo) / 2 + 1); lo = mid - half; hi = mid + half; }
+  const nh = Math.max(2, Math.min(h / 6, h / (hi - lo + 1) * 1.6));
+  const paintNotes = (src, off, color) => {
+    ctx.fillStyle = color;
+    for (const nt of src.resolvedNotes || []) {
+      if (off + nt.s >= b.steps) continue;
+      const len = Math.min(nt.len, b.steps - off - nt.s);
+      const ny = y + ((hi - nt.p) / (hi - lo)) * (h - nh);
+      ctx.fillRect(x + (off + nt.s) * sw, ny, Math.max(1, len * sw - (sw >= 4 ? 1 : 0)), nh);
+    }
+  };
+  if (synthOnly && empty && sw >= 3) {
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    for (let s = 0; s < b.steps; s += STEPS_PER_BEAT) ctx.fillRect(x + s * sw, y, Math.max(1, sw * STEPS_PER_BEAT - 1), h);
+  }
+  if (b.kind !== 'kombi') { paint(b, 0, b.color); paintNotes(b, 0, b.color); return; }
   for (const c of b.children) {
     const cb = song.bausteine[c.baustein];
     const off = c.start * STEPS_PER_BEAT;
     if (!cb || off >= b.steps) continue;
     paint(cb, off, cb.color);
+    paintNotes(cb, off, cb.color);
     if (outlines && sw * cb.steps > 8) {
       const rx = x + off * sw;
       const rw = Math.min(cb.steps, b.steps - off) * sw;

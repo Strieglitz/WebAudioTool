@@ -1,4 +1,6 @@
-// Synthetische Drum-Klänge mit der Web Audio API. Keine Samples, alles wird live erzeugt.
+// Synthetische Drum-, Bass- und Synth-Klänge mit der Web Audio API. Keine Samples, alles wird live erzeugt.
+
+import { SYNTH_BY_ID } from './instruments.js';
 
 export class Sound {
   constructor() {
@@ -42,6 +44,131 @@ export class Sound {
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const fn = this[id];
     if (fn) fn.call(this, ctx, t);
+  }
+
+  // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden.
+  playNote(soundId, p, dur, time) {
+    const ctx = this.ensure();
+    const syn = SYNTH_BY_ID[soundId];
+    if (!syn) return;
+    const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
+    const f = syn.root * Math.pow(2, p / 12);
+    this['_syn_' + soundId](ctx, t, f, Math.max(0.05, dur));
+  }
+
+  // ---------- Bass und Synth ----------
+
+  // Grollen: Sinus mit kurzem Pitch-Fall, stark verzerrt, dann dumpf gefiltert. Schwillt leicht an und ab.
+  _syn_rumble(ctx, t, f, dur) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f * 1.6, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.04);
+    const o2 = ctx.createOscillator();
+    o2.type = 'triangle';
+    o2.frequency.value = f * 1.003;
+    const mix = ctx.createGain();
+    mix.gain.value = 0.7;
+    o.connect(mix);
+    o2.connect(mix);
+    const sh = ctx.createWaveShaper();
+    sh.curve = this.rumbleDrive || (this.rumbleDrive = makeDrive(6));
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 260;
+    lp.Q.value = 2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.45, t + 0.012);
+    g.gain.setTargetAtTime(0.24, t + 0.02, dur * 0.4);
+    g.gain.setTargetAtTime(0, t + dur, 0.03);
+    mix.connect(sh).connect(lp).connect(g).connect(this.out);
+    for (const x of [o, o2]) { x.start(t); x.stop(t + dur + 0.2); }
+  }
+
+  // Reiner, weicher Sinus.
+  _syn_sub(ctx, t, f, dur) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.55, t + 0.008);
+    g.gain.setValueAtTime(0.55, t + dur);
+    g.gain.setTargetAtTime(0, t + dur, 0.02);
+    o.connect(g).connect(this.out);
+    o.start(t);
+    o.stop(t + dur + 0.15);
+  }
+
+  // Sägezahn durch einen Filter, der bei jedem Ton auf- und wieder zugeht und dabei pfeift.
+  _syn_acid(ctx, t, f, dur) {
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = f;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 14;
+    lp.frequency.setValueAtTime(2600, t);
+    lp.frequency.exponentialRampToValueAtTime(320, t + 0.16 + dur * 0.3);
+    const sh = ctx.createWaveShaper();
+    sh.curve = this.softClip;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.28, t + 0.004);
+    g.gain.setValueAtTime(0.26, t + dur);
+    g.gain.setTargetAtTime(0, t + dur, 0.015);
+    o.connect(lp).connect(sh).connect(g).connect(this.out);
+    o.start(t);
+    o.stop(t + dur + 0.12);
+  }
+
+  // Mehrere leicht verstimmte Sägezähne, die von unten in den Ton hineinrutschen.
+  _syn_hoover(ctx, t, f, dur) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1200, t);
+    lp.frequency.linearRampToValueAtTime(3800, t + 0.12);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.14, t + 0.03);
+    g.gain.setValueAtTime(0.13, t + dur);
+    g.gain.setTargetAtTime(0, t + dur, 0.06);
+    lp.connect(g).connect(this.out);
+    for (const [mul, detune] of [[1, -22], [1, 0], [1, 19], [0.5, 7], [2, -9]]) {
+      const o = ctx.createOscillator();
+      o.type = mul === 0.5 ? 'square' : 'sawtooth';
+      o.detune.value = detune;
+      o.frequency.setValueAtTime(f * mul * 0.7, t);
+      o.frequency.exponentialRampToValueAtTime(f * mul * 1.03, t + 0.09);
+      o.frequency.exponentialRampToValueAtTime(f * mul, t + 0.16);
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + dur + 0.4);
+    }
+  }
+
+  // Kurzer Akkord (Grundton, dunkle Terz, Quinte) mit schnell schließendem Filter.
+  _syn_stab(ctx, t, f, dur) {
+    const len = Math.min(0.45, Math.max(0.18, dur));
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 4;
+    lp.frequency.setValueAtTime(5000, t);
+    lp.frequency.exponentialRampToValueAtTime(500, t + len);
+    const g = env(ctx, t, 0.13, len);
+    lp.connect(g).connect(this.out);
+    for (const semi of [0, 3, 7, 12]) {
+      for (const detune of [-12, 12]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = f * Math.pow(2, semi / 12);
+        o.detune.value = detune;
+        o.connect(lp);
+        o.start(t);
+        o.stop(t + len + 0.05);
+      }
+    }
   }
 
   // ---------- Klänge ----------

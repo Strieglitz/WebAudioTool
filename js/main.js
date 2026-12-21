@@ -1,6 +1,9 @@
 import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, resolveAll, snapOf, setClipBaustein, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
-import { INSTRUMENTS } from './instruments.js';
+import { INSTRUMENTS, SYNTH_BY_ID } from './instruments.js';
+
+// Kurzer Hinweis, was für ein Baustein das ist (leer bei Drums).
+const kindText = (b) => (b.kind === 'kombi' ? 'Kombi · ' : b.kind === 'synth' ? `${SYNTH_BY_ID[b.sound].name} · ` : '');
 import { Timeline } from './timeline.js';
 import { Sound } from './sounds.js';
 import { Player } from './player.js';
@@ -128,7 +131,7 @@ const timeline = new Timeline({
     const title = document.createElement('strong');
     title.style.color = b.color;
     title.textContent = `${b.symbol} ${b.name}`;
-    const kombi = b.kind === 'kombi' ? `Kombi aus ${b.children.length} Teilen · ` : '';
+    const kombi = b.kind === 'kombi' ? `Kombi aus ${b.children.length} Teilen · ` : kindText(b);
     tooltip.append(title, document.createElement('br'),
       `${kombi}${b.bars} ${taktWort(b.bars)} lang · kommt ${uses}× vor`, document.createElement('br'));
     const muted = document.createElement('span');
@@ -360,7 +363,7 @@ function renderLibrary() {
     canvas.height = 36;
     const meta = document.createElement('div');
     meta.className = 'card-meta';
-    meta.textContent = `${b.kind === 'kombi' ? 'Kombi · ' : ''}${b.bars} ${taktWort(b.bars)} · ${uses[id] || 0}× im Song`;
+    meta.textContent = `${kindText(b)}${b.bars} ${taktWort(b.bars)} · ${uses[id] || 0}× im Song`;
     if (b.kind === 'kombi') card.classList.add('kombi-card');
     card.append(title, canvas, meta);
     drawPreview(canvas, song, b, 160, 36, timeline.view);
@@ -373,6 +376,7 @@ function renderLibrary() {
   adds.className = 'add-cards';
   for (const [kind, text, tip] of [
     ['drum', '+ Neuer Baustein', 'Ein leeres Drum-Raster'],
+    ['synth', '+ Bass / Synth', 'Ein leeres Ton-Raster mit Klangfarben wie Rumble-Bass, Acid oder Hoover'],
     ['kombi', '+ Neue Kombi', 'Ein Baustein, der aus anderen Bausteinen besteht'],
   ]) {
     const add = document.createElement('button');
