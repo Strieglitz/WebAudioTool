@@ -272,7 +272,12 @@ export class Timeline {
       if (clip && (e.altKey || this.atRightEdge(clip, e.offsetX))) {
         // Aufziehen: am rechten Rand anfassen (oder mit Alt irgendwo) und nach rechts ziehen.
         const len = this.song.bausteine[clip.baustein].steps / STEPS_PER_BEAT;
-        fill = { clip, len, copies: [] };
+        // Gehört der Clip zu einer Reihe direkt aneinanderliegender Wiederholungen? Dann zählt die ganze Reihe:
+        // der erste Clip bleibt stehen, die übrigen kann man durch Ziehen nach links wieder wegnehmen.
+        const same = (start) => this.song.clips.find((c) => c.track === clip.track && c.baustein === clip.baustein && Math.abs(c.start - start) < 1e-6);
+        const chain = [clip];
+        for (let prev = same(clip.start - len); prev && !chain.includes(prev); prev = same(prev.start - len)) chain.unshift(prev);
+        fill = { clip: chain[0], len, copies: chain.slice(1) };
         move = null;
         this.select([clip]);
         this.onHover(null);
