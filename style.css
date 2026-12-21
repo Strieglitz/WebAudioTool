@@ -586,3 +586,8 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .cell.ghost { background: color-mix(in srgb, var(--c) 28%, #1f2330); border-color: color-mix(in srgb, var(--c) 35%, #2c3242); }
 .ed-adds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.6rem; font-size: 12px; }
 .ed-sec-parts .ed-kombi { margin-top: 0; }
+
+.sound-wave { position: relative; width: 160px; }
+.sound-playhead { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #ffffff; box-shadow: 0 0 6px #ffffff; border-radius: 1px; pointer-events: none; }
+.sound-card .card-title { display: flex; align-items: baseline; gap: 0.4rem; }
+.sound-len { margin-left: auto; flex: none; font-size: 12px; font-weight: 500; color: #c9b67a; font-variant-numeric: tabular-nums; }

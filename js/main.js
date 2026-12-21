@@ -937,6 +937,59 @@ function drawSoundShape(canvas, meta, color) {
   ctx.fill();
 }
 
+// Echte Wellenform des Sounds: pro Pixel der lauteste Ausschlag nach oben und unten.
+function drawWave(canvas, buf, color) {
+  const w = 160, h = 30, dpr = window.devicePixelRatio || 1;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const d = buf.getChannelData(0);
+  const per = Math.max(1, Math.floor(d.length / w));
+  let peak = 0;
+  for (let i = 0; i < d.length; i += 16) peak = Math.max(peak, Math.abs(d[i]));
+  const scale = peak > 0 ? (h / 2 - 1) / peak : 0;
+  ctx.fillStyle = color;
+  for (let x = 0; x < w; x++) {
+    let lo = 0, hi = 0;
+    const a = x * per, e = Math.min(d.length, a + per);
+    for (let i = a; i < e; i++) { const v = d[i]; if (v < lo) lo = v; else if (v > hi) hi = v; }
+    const y0 = h / 2 - hi * scale, y1 = h / 2 - lo * scale;
+    ctx.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+  }
+}
+
+const fmtSec = (t) => (t < 10 ? t.toFixed(1).replace('.', ',') : String(Math.round(t))) + ' s';
+
+// Klang-Datei eines Sounds laden (falls noch nicht geschehen). Gibt den AudioBuffer oder null zurück.
+async function soundBuffer(id) {
+  if (sound.sampleBuffers[id]) return sound.sampleBuffers[id];
+  try {
+    const bytes = await getSampleData(id);
+    return bytes ? await sound.loadSample(id, bytes) : null;
+  } catch { return null; }
+}
+
+// Abspielkopf, der beim Anhören über die Wellenform läuft.
+let soundAnim = null;
+function runPlayhead(head, duration) {
+  if (soundAnim) { soundAnim.head.hidden = true; cancelAnimationFrame(soundAnim.raf); }
+  const ctx = sound.ctx;
+  const start = ctx.currentTime;
+  const anim = { head, raf: 0 };
+  soundAnim = anim;
+  head.hidden = false;
+  const tick = () => {
+    const f = (ctx.currentTime - start) / duration;
+    if (f >= 1 || !head.isConnected) { head.hidden = true; if (soundAnim === anim) soundAnim = null; return; }
+    head.style.left = Math.max(0, f) * 100 + '%';
+    anim.raf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
 function renderSounds() {
   const lib = listLibrary();
   const inSong = new Set(song.samples.map((x) => x.id));
@@ -951,13 +1004,20 @@ function renderSounds() {
     const title = document.createElement('div');
     title.className = 'card-title';
     title.textContent = '◆ ' + meta.name;
+    const wave = document.createElement('div');
+    wave.className = 'sound-wave';
     const canvas = document.createElement('canvas');
     canvas.className = 'card-curve';
+    const head = document.createElement('div');
+    head.className = 'sound-playhead';
+    head.hidden = true;
+    wave.append(canvas, head);
     const foot = document.createElement('div');
     foot.className = 'sound-foot';
     const state = document.createElement('span');
     state.className = 'card-meta';
-    state.textContent = used ? '✓ in diesem Song' : 'nicht in diesem Song';
+    const usedText = used ? '✓ in diesem Song' : 'nicht in diesem Song';
+    state.textContent = usedText;
     foot.appendChild(state);
     if (!used) {
       const use = document.createElement('button');
@@ -989,13 +1049,25 @@ function renderSounds() {
       if (editor.id) editor.render();
     });
     foot.appendChild(del);
-    card.append(title, canvas, foot);
-    drawSoundShape(canvas, meta, used ? '#ffd166' : '#8a7a4a');
+    card.append(title, wave, foot);
+    const color = used ? '#ffd166' : '#b39a52';
+    drawSoundShape(canvas, meta, color);
+    // Sobald die Datei geladen ist: echte Wellenform und Länge zeigen.
+    soundBuffer(meta.id).then((buf) => {
+      if (!buf || !canvas.isConnected) return;
+      drawWave(canvas, buf, color);
+      const len = document.createElement('span');
+      len.className = 'sound-len';
+      len.textContent = fmtSec(buf.duration);
+      len.title = 'Länge des Sounds';
+      title.appendChild(len);
+      card.title = `${meta.name} · ${fmtSec(buf.duration)} lang · ` + card.title;
+    });
     card.addEventListener('click', async () => {
-      if (!sound.sampleBuffers[meta.id]) {
-        try { const bytes = await getSampleData(meta.id); if (bytes) await sound.loadSample(meta.id, bytes); } catch { /* still */ }
-      }
+      const buf = await soundBuffer(meta.id);
+      if (!buf) return;
       sound.play(meta.id);
+      runPlayhead(head, buf.duration);
     });
     title.addEventListener('dblclick', (e) => {
       e.stopPropagation();
