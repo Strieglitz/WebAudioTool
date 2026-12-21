@@ -1,12 +1,13 @@
-// Baustein bearbeiten: Name, Farbe, Symbol, Länge und das Drum-Raster,
-// bei Bass/Synth die Klangfarbe und das Ton-Raster (höher/tiefer statt Noten),
-// bzw. bei einer Kombi die kleine Zeitleiste mit ihren Teilen.
+// Baustein bearbeiten: Name, Farbe, Symbol, Länge, Lautstärke und drei Bereiche, die man nach Bedarf zeigt:
+//   🥁 Drums: das Drum-Raster,
+//   🎹 Töne: das Ton-Raster (höher/tiefer statt Noten) mit Klangfarben wie Rumble oder Acid,
+//   📦 Bausteine darin: eine kleine Zeitleiste mit anderen Bausteinen.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch } from './instruments.js';
 import {
-  COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, DRUM_LENGTHS, KOMBI_LENGTHS,
-  snapOf, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
+  COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
+  snapOf, lengthText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates,
 } from './data.js';
 import { drawPreview } from './preview.js';
@@ -21,7 +22,8 @@ export class Editor {
   constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onRemoveSample, onRenameSample }) {
     Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onRemoveSample, onRenameSample });
     this.id = null;
-    this.cells = [];
+    this.drumCells = [];
+    this.noteCells = [];
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
     this.back = [];       // Kombis, aus denen man per Doppelklick in ein Teil gesprungen ist
@@ -63,7 +65,7 @@ export class Editor {
         </label>
         <button class="ed-play btn" type="button">▶ Anhören</button>
         <span class="ed-spacer"></span>
-        <select class="ed-replace btn ghost" title="Jedes Vorkommen dieses Bausteins (im Song und in allen Kombis) durch einen anderen ersetzen"></select>
+        <select class="ed-replace btn ghost" title="Jedes Vorkommen dieses Bausteins (im Song und in allen anderen Bausteinen) durch einen anderen ersetzen"></select>
         <button class="ed-dup btn ghost" type="button" title="Eigenständige Kopie anlegen, die man getrennt ändern kann">Kopie anlegen</button>
         <button class="ed-del btn ghost" type="button">Löschen</button>
         <button class="ed-close btn ghost" type="button" title="Schließen (Esc)">✕</button>
@@ -72,17 +74,29 @@ export class Editor {
         <div class="ed-colors"></div>
         <div class="ed-symbols"></div>
       </div>
-      <div class="ed-synth" hidden>
-        <div class="ed-sounds"></div>
-        <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
-          <input type="checkbox"> Nur passende Töne
-        </label>
+      <div class="ed-sec ed-sec-drums">
+        <div class="ed-sec-head"><span class="ed-sec-title">🥁 Drums</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
+        <div class="ed-grid-wrap"><div class="ed-grid ed-drums"></div></div>
       </div>
-      <div class="ed-grid-wrap"><div class="ed-grid"></div></div>
-      <div class="ed-kombi" hidden>
-        <div class="kb-ruler"></div>
-        <div class="kb-lanes"></div>
+      <div class="ed-sec ed-sec-notes">
+        <div class="ed-sec-head">
+          <span class="ed-sec-title">🎹 Töne</span>
+          <div class="ed-sounds"></div>
+          <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
+            <input type="checkbox"> Nur passende Töne
+          </label>
+          <button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button>
+        </div>
+        <div class="ed-grid-wrap"><div class="ed-grid synth ed-notes"></div></div>
       </div>
+      <div class="ed-sec ed-sec-parts">
+        <div class="ed-sec-head"><span class="ed-sec-title">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen · Ziehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
+        <div class="ed-kombi">
+          <div class="kb-ruler"></div>
+          <div class="kb-lanes"></div>
+        </div>
+      </div>
+      <div class="ed-adds"><span class="muted">Dazunehmen:</span></div>
       <p class="ed-info"></p>`;
 
     this.badge = r.querySelector('.ed-badge');
@@ -101,10 +115,29 @@ export class Editor {
     this.volInput.addEventListener('input', () => setVol(Number(this.volInput.value) / 100));
     this.volInput.addEventListener('dblclick', () => setVol(1));
     this.delBtn = r.querySelector('.ed-del');
-    this.grid = r.querySelector('.ed-grid');
+    this.drumGrid = r.querySelector('.ed-drums');
+    this.noteGrid = r.querySelector('.ed-notes');
     this.info = r.querySelector('.ed-info');
-    this.gridWrap = r.querySelector('.ed-grid-wrap');
     this.kombi = r.querySelector('.ed-kombi');
+    // Die drei Bereiche. Gezeigt wird, was Inhalt hat, plus was man selbst dazugenommen hat.
+    this.secs = {
+      drums: { el: r.querySelector('.ed-sec-drums'), label: '🥁 Drums', tip: 'Drum-Schläge in diesem Baustein' },
+      notes: { el: r.querySelector('.ed-sec-notes'), label: '🎹 Töne', tip: 'Bass- und Synth-Töne in diesem Baustein' },
+      parts: { el: r.querySelector('.ed-sec-parts'), label: '📦 Bausteine darin', tip: 'Andere Bausteine in diesen hineinlegen' },
+    };
+    this.addsBox = r.querySelector('.ed-adds');
+    for (const [key, sec] of Object.entries(this.secs)) {
+      sec.add = document.createElement('button');
+      sec.add.type = 'button';
+      sec.add.className = 'btn small ghost';
+      sec.add.textContent = '+ ' + sec.label;
+      sec.add.title = sec.tip;
+      sec.add.addEventListener('click', () => { this.show[key] = true; this.render(); });
+      this.addsBox.appendChild(sec.add);
+      sec.el.querySelector('.ed-sec-hide').addEventListener('click', () => { this.show[key] = false; this.render(); });
+    }
+    this.show = {};
+    this.curSound = SYNTHS[0].id;
     this.kbRuler = r.querySelector('.kb-ruler');
     this.kbLanes = r.querySelector('.kb-lanes');
     this.backBtn = r.querySelector('.ed-back');
@@ -118,11 +151,10 @@ export class Editor {
       this.sampleInput.value = '';
       if (f) this.onAddSample(f);
     });
-    // Klang-Datei auf den Editor ziehen (nur bei Drum-Bausteinen).
-    // Klang-Datei oder Sound aus der Bibliothek auf den Editor ziehen (nur bei Drum-Bausteinen).
+    // Klang-Datei oder Sound aus der Bibliothek auf den Editor ziehen: wird eine Drum-Zeile.
     const isFileDrag = (e) => {
       const types = [...(e.dataTransfer?.types || [])];
-      return (types.includes('Files') || types.includes(SOUND_DRAG_TYPE)) && this.baustein && this.baustein.kind === 'drum';
+      return (types.includes('Files') || types.includes(SOUND_DRAG_TYPE)) && !!this.baustein;
     };
     r.addEventListener('dragover', (e) => {
       if (!isFileDrag(e)) return;
@@ -135,18 +167,18 @@ export class Editor {
       if (!isFileDrag(e)) return;
       e.preventDefault();
       const sid = e.dataTransfer.getData(SOUND_DRAG_TYPE);
+      this.show.drums = true;
       if (sid) { this.onUseSound(sid); return; }
       const f = e.dataTransfer.files[0];
       if (f) this.onAddSample(f);
     });
-    this.synthBox = r.querySelector('.ed-synth');
     this.goodBox = r.querySelector('.ed-good input');
     this.onlyGood = localStorage.getItem(GOOD_KEY) !== '0';
     this.goodBox.checked = this.onlyGood;
     this.goodBox.addEventListener('change', () => {
       this.onlyGood = this.goodBox.checked;
       localStorage.setItem(GOOD_KEY, this.onlyGood ? '1' : '0');
-      this._renderGrid();
+      this._renderNotes();
     });
     const sounds = r.querySelector('.ed-sounds');
     for (const syn of SYNTHS) {
@@ -155,14 +187,11 @@ export class Editor {
       btn.className = 'btn small ed-sound';
       btn.dataset.sound = syn.id;
       btn.textContent = `${syn.symbol} ${syn.name}`;
-      btn.title = syn.tip + ' Klicken zum Auswählen und Anhören.';
+      btn.title = syn.tip + ' Klicken: diese Klangfarbe bearbeiten (die anderen sieht man blass dahinter).';
       btn.addEventListener('click', () => {
-        const b = this.baustein;
-        // Hat der Baustein noch das Symbol der alten Klangfarbe, wandert das Symbol mit.
-        if (SYNTH_BY_ID[b.sound] && b.symbol === SYNTH_BY_ID[b.sound].symbol) b.symbol = syn.symbol;
-        b.sound = syn.id;
+        this.curSound = syn.id;
         if (!this.player.playing) this._previewNote(0, 4);
-        this._changed(true);
+        this._renderNotes();
       });
       sounds.appendChild(btn);
     }
@@ -247,21 +276,40 @@ export class Editor {
     });
   }
 
+  // Was hat der Baustein schon? Danach richtet sich, welche Bereiche zu sehen sind.
+  _content() {
+    const b = this.baustein;
+    return {
+      drums: Object.values(b.pattern).some((row) => row.some((v) => v)),
+      notes: b.notes.length > 0,
+      parts: b.children.length > 0,
+    };
+  }
+
   render() {
     const b = this.baustein;
     if (!b) { this.close(); return; }
-    const isKombi = b.kind === 'kombi';
-    const isSynth = b.kind === 'synth';
-    this.root.classList.toggle('is-kombi', isKombi);
-    this.root.classList.toggle('is-synth', isSynth);
-    this.synthBox.hidden = !isSynth;
-    for (const btn of this.root.querySelectorAll('.ed-sound')) btn.classList.toggle('on', btn.dataset.sound === b.sound);
+    if (this.showFor !== this.id) {
+      // Neu geöffnet: zeigen, was Inhalt hat. Ein leerer Baustein startet mit dem Drum-Raster.
+      const c = this._content();
+      this.show = { ...c };
+      if (!c.drums && !c.notes && !c.parts) this.show.drums = true;
+      this.showFor = this.id;
+      if (b.notes.length && !b.notes.some((n) => n.sound === this.curSound)) this.curSound = b.notes[0].sound;
+    }
+    const content = this._content();
+    for (const [key, sec] of Object.entries(this.secs)) {
+      const visible = !!(this.show[key] || content[key]);
+      sec.el.hidden = !visible;
+      sec.add.hidden = visible;
+      sec.el.querySelector('.ed-sec-hide').hidden = content[key];
+    }
+    this.addsBox.hidden = Object.values(this.secs).every((sec) => sec.add.hidden);
     this.root.style.setProperty('--c', b.color);
     this.nameInput.value = b.name;
     this.lenSelect.innerHTML = '';
-    for (const steps of isKombi ? KOMBI_LENGTHS : DRUM_LENGTHS) {
-      const bars = steps / STEPS_PER_BAR;
-      this.lenSelect.add(new Option(`${bars} ${bars === 1 ? 'Takt' : 'Takte'}`, String(steps)));
+    for (const steps of LENGTHS) {
+      this.lenSelect.add(new Option(lengthText(steps), String(steps)));
     }
     this.lenSelect.value = String(b.steps);
     this.volInput.value = String(Math.round(b.volume * 100));
@@ -269,22 +317,32 @@ export class Editor {
     const prev = this.back.length && this.song.bausteine[this.back[this.back.length - 1]];
     this.backBtn.hidden = !prev;
     if (prev) this.backBtn.textContent = `← ${prev.symbol} ${prev.name}`;
-    this.gridWrap.hidden = isKombi;
-    this.kombi.hidden = !isKombi;
     this.picker.value = b.color;
     this.symOwn.value = SYMBOLS.includes(b.symbol) ? '' : b.symbol;
     for (const sw of this.root.querySelectorAll('.swatch')) sw.classList.toggle('on', sw.dataset.color === b.color);
     for (const s of this.root.querySelectorAll('.sym')) s.classList.toggle('on', s.textContent === b.symbol);
     this._renderHeader();
-    if (isKombi) { this.cells = []; this._renderKombi(); } else this._renderGrid();
+    const cell = b.steps <= 16 ? '30px' : b.steps === 32 ? '20px' : b.steps === 64 ? '13px' : '9px';
+    for (const g of [this.drumGrid, this.noteGrid]) {
+      g.style.setProperty('--steps', b.steps);
+      g.style.setProperty('--cell', cell);
+    }
+    this.lastStep = -1;
+    this.drumCells = [];
+    this.noteCells = [];
+    if (!this.secs.drums.el.hidden) this._renderDrums(); else this.drumGrid.innerHTML = '';
+    if (!this.secs.notes.el.hidden) this._renderNotes(); else this.noteGrid.innerHTML = '';
+    if (!this.secs.parts.el.hidden) this._renderKombi();
     this.updatePlayButton();
   }
 
-  // Nach Änderungen von außen (z. B. etwas in die Kombi gezogen).
+  // Nach Änderungen von außen (z. B. etwas hineingezogen).
   refresh() {
     if (!this.baustein) return;
+    const c = this._content();
+    if (Object.keys(c).some((k) => c[k] && this.secs[k].el.hidden)) { this.render(); return; }
     this._renderHeader();
-    if (this.baustein.kind === 'kombi' && !this.moving) this._renderKombi();
+    if (!this.secs.parts.el.hidden && !this.moving) this._renderKombi();
   }
 
   _renderHeader() {
@@ -293,13 +351,11 @@ export class Editor {
     this.root.style.setProperty('--c', b.color);
     const uses = this.useCount()[this.id] || 0;
     const inKombis = kombiUses(this.song, this.id);
-    const kombiText = inKombis ? ` Steckt außerdem in ${inKombis} ${inKombis === 1 ? 'Kombi' : 'Kombis'}.` : '';
+    const kombiText = inKombis ? ` Steckt außerdem in ${inKombis} ${inKombis === 1 ? 'anderem Baustein' : 'anderen Bausteinen'}.` : '';
     let text = uses
       ? `Kommt ${uses}× im Song vor. Jede Änderung hier wirkt an allen ${uses} Stellen.${kombiText}`
       : `Noch nicht im Song. Zieh den Baustein aus der Bibliothek in die Zeitleiste.${kombiText}`;
-    if (b.kind === 'kombi') {
-      text = (this.notice || 'Zieh Bausteine aus der Bibliothek in die Spuren hier. Ziehen: verschieben · Doppelklick: Teil bearbeiten · Rechtsklick: entfernen.') + ' ' + text;
-    }
+    if (this.notice) text = this.notice + ' ' + text;
     if (this.flash) text = this.flash + ' ' + text;
     this.info.textContent = text;
     this._renderReplace();
@@ -309,17 +365,9 @@ export class Editor {
     this.delBtn.classList.toggle('danger', !!this.confirmDelete);
   }
 
-  _renderGrid() {
+  // Kopfzeile mit Takt- und Schlagnummern
+  _numbers(g) {
     const b = this.baustein;
-    const g = this.grid;
-    g.innerHTML = '';
-    g.classList.toggle('synth', b.kind === 'synth');
-    g.style.setProperty('--steps', b.steps);
-    g.style.setProperty('--cell', b.steps === 16 ? '30px' : b.steps === 32 ? '20px' : '13px');
-    this.cells = [];
-    this.lastStep = -1;
-
-    // Kopfzeile mit Takt- und Schlagnummern
     const head = document.createElement('div');
     head.className = 'ed-row ed-numbers';
     head.appendChild(document.createElement('span'));
@@ -335,8 +383,14 @@ export class Editor {
       head.appendChild(n);
     }
     g.appendChild(head);
-    if (b.kind === 'synth') { this._renderSynthRows(); return; }
+  }
 
+  _renderDrums() {
+    const b = this.baustein;
+    const g = this.drumGrid;
+    g.innerHTML = '';
+    this.drumCells = [];
+    this._numbers(g);
     for (const inst of INSTRUMENTS) {
       const row = document.createElement('div');
       row.className = 'ed-row';
@@ -369,7 +423,7 @@ export class Editor {
         row.appendChild(cell);
         rowCells.push(cell);
       }
-      this.cells.push(rowCells);
+      this.drumCells.push(rowCells);
       g.appendChild(row);
     }
     // Eigene Sounds als Zeile dazunehmen: aus der Sound-Bibliothek oder eine neue Datei hochladen.
@@ -460,9 +514,16 @@ export class Editor {
   // Klick auf ein leeres Feld setzt einen Ton, weiterziehen macht ihn länger (oder höher/tiefer).
   // Klick auf einen Ton entfernt ihn. Es klingt immer nur ein Ton gleichzeitig.
 
-  _renderSynthRows() {
+  _renderNotes() {
     const b = this.baustein;
-    const g = this.grid;
+    const g = this.noteGrid;
+    g.innerHTML = '';
+    this.noteCells = [];
+    this._numbers(g);
+    for (const btn of this.root.querySelectorAll('.ed-sound')) {
+      btn.classList.toggle('on', btn.dataset.sound === this.curSound);
+      btn.classList.toggle('used', b.notes.some((n) => n.sound === btn.dataset.sound));
+    }
     const used = new Set(b.notes.map((n) => n.p));
     this.pitches = [];
     for (let p = PITCH_MAX; p >= PITCH_MIN; p--) if (!this.onlyGood || isGoodPitch(p) || used.has(p)) this.pitches.push(p);
@@ -493,23 +554,27 @@ export class Editor {
         row.appendChild(cell);
         rowCells.push(cell);
       }
-      this.cells.push(rowCells);
+      this.noteCells.push(rowCells);
       g.appendChild(row);
     }
     this._paintNotes();
   }
 
+  // Töne der gewählten Klangfarbe kräftig, die der anderen Klangfarben blass dahinter.
   _paintNotes() {
     const b = this.baustein;
-    this.cells.forEach((rowCells, r) => {
-      for (const c of rowCells) c.classList.remove('on', 'tie', 'end');
+    this.noteCells.forEach((rowCells) => {
+      for (const c of rowCells) c.classList.remove('on', 'tie', 'end', 'ghost');
     });
-    for (const n of b.notes) {
+    const mine = (n) => n.sound === this.curSound;
+    for (const n of [...b.notes.filter((x) => !mine(x)), ...b.notes.filter(mine)]) {
       const r = this.pitches.indexOf(n.p);
       if (r < 0) continue;
       for (let s = n.s; s < n.s + n.len; s++) {
-        const c = this.cells[r][s];
+        const c = this.noteCells[r][s];
         if (!c) continue;
+        if (!mine(n)) { if (!c.classList.contains('on')) c.classList.add('ghost'); continue; }
+        c.classList.remove('ghost', 'tie', 'end');
         c.classList.add('on');
         if (s > n.s) c.classList.add('tie');
         if (s < n.s + n.len - 1) c.classList.add('end');
@@ -519,16 +584,17 @@ export class Editor {
 
   _notePress(p, s) {
     const b = this.baustein;
-    const hit = b.notes.find((n) => s >= n.s && s < n.s + n.len);
+    const snd = this.curSound;
+    const hit = b.notes.find((n) => n.sound === snd && s >= n.s && s < n.s + n.len);
     if (hit && hit.p === p) {
       b.notes.splice(b.notes.indexOf(hit), 1);
       this._notesChanged();
       return;
     }
-    // Neuer Ton: was an dieser Stelle schon klingt, wird hier abgeschnitten.
-    b.notes = b.notes.filter((n) => n.s !== s);
-    for (const n of b.notes) if (n.s < s && n.s + n.len > s) n.len = s - n.s;
-    const note = { s, p, len: 1 };
+    // Neuer Ton: was in dieser Klangfarbe an dieser Stelle schon klingt, wird hier abgeschnitten.
+    b.notes = b.notes.filter((n) => n.sound !== snd || n.s !== s);
+    for (const n of b.notes) if (n.sound === snd && n.s < s && n.s + n.len > s) n.len = s - n.s;
+    const note = { s, p, len: 1, sound: snd };
     b.notes.push(note);
     this.noteDrag = { note };
     this._notesChanged();
@@ -540,7 +606,7 @@ export class Editor {
     if (!d) return;
     const b = this.baustein;
     const note = d.note;
-    const next = b.notes.filter((n) => n !== note && n.s > note.s).reduce((m, n) => Math.min(m, n.s), b.steps);
+    const next = b.notes.filter((n) => n !== note && n.sound === note.sound && n.s > note.s).reduce((m, n) => Math.min(m, n.s), b.steps);
     const len = Math.max(1, Math.min(s, next - 1) - note.s + 1);
     if (len === note.len && p === note.p) return;
     const newPitch = p !== note.p;
@@ -556,18 +622,19 @@ export class Editor {
     b.notes = cleanNotes(b.notes, b.steps);
     // Das Objekt des gerade gezogenen Tons beibehalten, damit das Weiterziehen klappt.
     if (keep) {
-      const same = b.notes.find((n) => n.s === keep.s);
+      const same = b.notes.find((n) => n.s === keep.s && n.sound === keep.sound);
       if (same) { Object.assign(keep, same); b.notes[b.notes.indexOf(same)] = keep; }
     }
     resolveAll(this.song);
     this._paintNotes();
+    for (const btn of this.root.querySelectorAll('.ed-sound')) btn.classList.toggle('used', b.notes.some((n) => n.sound === btn.dataset.sound));
     this._renderHeader();
     this.onChange();
   }
 
   _previewNote(p, steps) {
     const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
-    this.sound.playNote(this.baustein.sound, p, steps * sec);
+    this.sound.playNote(this.curSound, p, steps * sec);
   }
 
   _set(inst, s, v, cell, audible) {
@@ -593,7 +660,7 @@ export class Editor {
   }
 
   // Auswahlliste "Überall ersetzen durch…". Bausteine, die diesen enthalten, fehlen,
-  // sonst würde eine Kombi sich selbst enthalten.
+  // sonst würde ein Baustein sich selbst enthalten.
   _renderReplace() {
     const sel = this.replaceSelect;
     if (document.activeElement === sel) return;
@@ -642,14 +709,11 @@ export class Editor {
   // Laufende Spalte hervorheben (-1 = keine).
   setPlayStep(step) {
     if (step === this.lastStep) return;
-    if (this.baustein && this.baustein.kind === 'kombi') {
-      this.lastStep = step;
-      if (!this.kbHead) return;
+    if (this.kbHead && this.baustein && !this.secs.parts.el.hidden) {
       this.kbHead.hidden = step < 0;
       this.kbHead.style.left = (step / this.baustein.steps) * 100 + '%';
-      return;
     }
-    for (const row of this.cells) {
+    for (const row of [...this.drumCells, ...this.noteCells]) {
       if (this.lastStep >= 0 && row[this.lastStep]) row[this.lastStep].classList.remove('now');
       if (step >= 0 && row[step]) row[step].classList.add('now');
     }
@@ -731,7 +795,7 @@ export class Editor {
   }
 
   _bindKombi() {
-    window.addEventListener('resize', () => { if (this.baustein && this.baustein.kind === 'kombi') this._renderKombi(); });
+    window.addEventListener('resize', () => { if (this.baustein && !this.secs.parts.el.hidden) this._renderKombi(); });
     window.addEventListener('keydown', (e) => {
       if ((e.key === 'Delete' || e.key === 'Backspace') && this.hoverChild && !e.target.closest('input, [contenteditable]')) {
         e.preventDefault();
@@ -744,7 +808,7 @@ export class Editor {
   // offset: an welcher Stelle (in Schlägen) man das Teil festhält. Rastet auf Takte, Beats oder Steps ein (snapOf).
   _kombiPos(clientX, clientY, childId, offset = 0, snap = BEATS_PER_BAR) {
     const b = this.baustein;
-    if (!b || b.kind !== 'kombi' || this.root.hidden) return null;
+    if (!b || this.secs.parts.el.hidden || this.root.hidden) return null;
     const r = this.kbLanes.getBoundingClientRect();
     if (clientX < r.left - 10 || clientX > r.right + 10 || clientY < r.top - 10 || clientY > r.bottom + 10) return null;
     const cb = this.song.bausteine[childId];
@@ -774,16 +838,22 @@ export class Editor {
 
   // Baustein aus der Bibliothek in die Kombi fallen lassen. true, wenn er dort gelandet ist.
   dropAt(id, clientX, clientY, snap) {
-    const pos = this._kombiPos(clientX, clientY, id, 0, snap);
+    let pos = this._kombiPos(clientX, clientY, id, 0, snap);
+    if (!pos && this.baustein && !this.root.hidden && this.secs.parts.el.hidden) {
+      // Bereich "Bausteine darin" ist noch zu: irgendwo auf den Editor fallen lassen reicht, dann an den Anfang.
+      const r = this.root.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) pos = { start: 0, lane: 0 };
+    }
     if (!pos) return false;
     if (contains(this.song, id, this.id)) {
       const cb = this.song.bausteine[id];
       this._notice(id === this.id
-        ? 'Eine Kombi kann sich nicht selbst enthalten.'
-        : `${cb.name} enthält schon diese Kombi, deshalb geht das nicht (sonst gäbe es eine Endlosschleife).`);
+        ? 'Ein Baustein kann sich nicht selbst enthalten.'
+        : `${cb.name} enthält schon diesen Baustein, deshalb geht das nicht (sonst gäbe es eine Endlosschleife).`);
       return true; // trotzdem "verbraucht", damit nichts in der Zeitleiste landet
     }
     this.baustein.children.push({ baustein: id, ...pos });
+    this.show.parts = true;
     this.notice = null;
     return true;
   }

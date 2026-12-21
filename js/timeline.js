@@ -713,7 +713,7 @@ export class Timeline {
       } else {
         // Lautstärke-Kurve
         this._drawCurve(b, x0, y, bw, h, isHover);
-        if (b.kind === 'kombi') this._drawKombiParts(b, x0, y, bw, h);
+        if (b.children.length) this._drawKombiParts(b, x0, y, bw, h);
       }
 
       // Kopfzeile mit Symbol und Name, nur wenn Platz ist

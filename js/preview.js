@@ -27,21 +27,34 @@ export function drawCurve(canvas, b, w, h) {
   ctx.fill();
 }
 
-// Mini-Raster: was im Baustein angeklickt ist, eine Zeile pro Sound.
-// Bei einer Kombi werden die Schläge jedes Teils in der Farbe dieses Teils gezeigt,
-// und jedes Teil bekommt einen dünnen Rahmen. So sieht man, welcher Baustein darin wohnt.
+// Mini-Raster: was im Baustein steckt. Oben die Drum-Schläge (eine Zeile pro Sound),
+// unten die Töne (ein Balken pro Ton, höher = weiter oben). Gibt es nur eins von beiden, nimmt es die ganze Höhe.
+// Enthaltene Bausteine werden in ihrer eigenen Farbe gezeigt und bekommen einen dünnen Rahmen.
 export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = true } = {}) {
   const n = INSTRUMENTS.length;
-  const rh = h / n;
   const sw = w / b.steps;
   const cw = Math.max(1, sw >= 4 ? sw - 1 : sw);
+  const hasDrums = INSTRUMENTS.some((inst) => b.resolved[inst.id].some((v) => v));
+  const all = b.resolvedNotes || [];
+  const hasNotes = all.length > 0;
+  const drumH = hasNotes ? (hasDrums ? h * 0.55 : 0) : h;
+  const noteY = y + drumH + (hasDrums && hasNotes ? 2 : 0);
+  const noteH = y + h - noteY;
+  const rh = drumH / n;
   const ch = Math.max(1, rh >= 4 ? rh - 1 : rh);
-  const synthOnly = b.kind === 'synth';
-  if (empty && sw >= 3 && rh >= 3 && !synthOnly) {
+
+  if (empty && sw >= 3) {
     ctx.fillStyle = 'rgba(255,255,255,0.07)';
-    for (let r = 0; r < n; r++) for (let s = 0; s < b.steps; s++) ctx.fillRect(x + s * sw, y + r * rh, cw, ch);
+    if (drumH && rh >= 3) {
+      for (let r = 0; r < n; r++) for (let s = 0; s < b.steps; s++) ctx.fillRect(x + s * sw, y + r * rh, cw, ch);
+    }
+    if (hasNotes) {
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      for (let s = 0; s < b.steps; s += STEPS_PER_BEAT) ctx.fillRect(x + s * sw, noteY, Math.max(1, sw * STEPS_PER_BEAT - 1), noteH);
+    }
   }
   const paint = (src, off, color) => {
+    if (!drumH) return;
     ctx.fillStyle = color;
     INSTRUMENTS.forEach((inst, r) => {
       const row = src.resolved[inst.id];
@@ -50,27 +63,23 @@ export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = t
       }
     });
   };
-  // Töne von Bass und Synth: ein Balken pro Ton, höher = weiter oben.
-  // Der Bereich passt sich an die Töne an, damit man die Linie auch klein gut sieht.
-  const all = b.resolvedNotes || [];
+  // Der Tonbereich passt sich an die Töne an, damit man die Linie auch klein gut sieht.
   let lo = Infinity, hi = -Infinity;
   for (const nt of all) { lo = Math.min(lo, nt.p); hi = Math.max(hi, nt.p); }
-  if (all.length) { const mid = (lo + hi) / 2, half = Math.max(6, (hi - lo) / 2 + 1); lo = mid - half; hi = mid + half; }
-  const nh = Math.max(2, Math.min(h / 6, h / (hi - lo + 1) * 1.6));
+  if (hasNotes) { const mid = (lo + hi) / 2, half = Math.max(6, (hi - lo) / 2 + 1); lo = mid - half; hi = mid + half; }
+  const nh = Math.max(2, Math.min(noteH / 6, noteH / (hi - lo + 1) * 1.6));
   const paintNotes = (src, off, color) => {
     ctx.fillStyle = color;
     for (const nt of src.resolvedNotes || []) {
       if (off + nt.s >= b.steps) continue;
       const len = Math.min(nt.len, b.steps - off - nt.s);
-      const ny = y + ((hi - nt.p) / (hi - lo)) * (h - nh);
+      const ny = noteY + ((hi - nt.p) / (hi - lo)) * (noteH - nh);
       ctx.fillRect(x + (off + nt.s) * sw, ny, Math.max(1, len * sw - (sw >= 4 ? 1 : 0)), nh);
     }
   };
-  if (synthOnly && empty && sw >= 3) {
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
-    for (let s = 0; s < b.steps; s += STEPS_PER_BEAT) ctx.fillRect(x + s * sw, y, Math.max(1, sw * STEPS_PER_BEAT - 1), h);
-  }
-  if (b.kind !== 'kombi') { paint(b, 0, b.color); paintNotes(b, 0, b.color); return; }
+  // Erst alles in der Farbe des Bausteins, dann die enthaltenen Bausteine in ihrer Farbe darüber.
+  paint(b, 0, b.color);
+  paintNotes(b, 0, b.color);
   for (const c of b.children) {
     const cb = song.bausteine[c.baustein];
     const off = c.start * STEPS_PER_BEAT;

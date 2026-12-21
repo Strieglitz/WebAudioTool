@@ -1,12 +1,12 @@
 // Der Song: Bausteine, Ebenen, Abschnitte und Clips. Wird im Browser gespeichert.
 //
 // Zeit wird in Schlägen gemessen. 4 Schläge sind 1 Takt, ein Schlag hat 4 Schritte im Raster.
-// Ein Baustein hat Name, Farbe und Symbol und ist entweder
-//   - ein Drum-Raster (kind 'drum'), oder
-//   - ein Bass/Synth-Raster (kind 'synth'): eine Klangfarbe und Töne mit Höhe und Länge
-//     (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps }]), oder
-//   - ein Kombi-Baustein (kind 'kombi'): eine kleine Zeitleiste aus anderen Bausteinen.
-//     Seine Teile (children) sind wieder nur Referenzen, er kann also auch andere Kombis enthalten.
+// Es gibt nur eine Sorte Baustein. Er hat Name, Farbe, Symbol, Länge und Lautstärke und kann gleichzeitig enthalten:
+//   - Drum-Schläge (pattern: eine Zeile pro Sound),
+//   - Töne (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps, sound: Klangfarbe }]),
+//   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
+//     ein Baustein kann also auch Bausteine enthalten, die wieder Bausteine enthalten.
+// Alte Songs mit getrennten Sorten (kind 'drum', 'synth', 'kombi') werden beim Laden umgewandelt.
 // Ein Clip ist eine Referenz auf einen Baustein an einer Stelle in einer Ebene.
 // Ändert man den Baustein, ändern sich alle Clips (und alle Kombis) mit, weil sie nur auf ihn zeigen.
 // b.resolved ist das fertig zusammengerechnete Drum-Raster eines Bausteins, egal welcher Art,
@@ -28,8 +28,16 @@ export function snapOf(e) {
   return BEATS_PER_BAR;
 }
 
-export const DRUM_LENGTHS = [16, 32, 64];
-export const KOMBI_LENGTHS = [16, 32, 64, 128, 256];
+// Mögliche Längen in Steps: ab einem Beat bis 16 Takte.
+export const LENGTHS = [4, 8, 12, 16, 32, 64, 128, 256];
+
+// Länge als Text: "1 Beat", "3 Beats", "1 Takt", "4 Takte".
+export function lengthText(steps) {
+  const beats = steps / STEPS_PER_BEAT;
+  if (beats < BEATS_PER_BAR) return `${beats} ${beats === 1 ? 'Beat' : 'Beats'}`;
+  const bars = steps / STEPS_PER_BAR;
+  return `${bars} ${bars === 1 ? 'Takt' : 'Takte'}`;
+}
 
 export const COLORS = ['#ff4d6d', '#f78c6b', '#ffd166', '#ffe8a3', '#06d6a0', '#4cc9f0', '#4895ef', '#9b8cff', '#c77dff', '#f15bb5', '#e6e9f0'];
 export const SYMBOLS = ['🥁', '👊', '💥', '✨', '🔥', '⚡', '🌀', '💣', '🔨', '🚀', '🌋', '☁️', '🎤', '⭐', '🖤', '🎯'];
@@ -78,7 +86,7 @@ function demoSong() {
       { s: 0, p: 0, len: 1 }, { s: 2, p: 12, len: 1 }, { s: 3, p: 0, len: 1 }, { s: 6, p: 3, len: 1 },
       { s: 8, p: 0, len: 2 }, { s: 10, p: 7, len: 1 }, { s: 11, p: 0, len: 1 }, { s: 14, p: 10, len: 1 }, { s: 15, p: 12, len: 1 },
     ] },
-    drop:   { name: 'Drop-Paket', symbol: '💣', color: '#9b8cff', kind: 'kombi', steps: 64, children: [
+    drop:   { name: 'Drop-Paket', symbol: '💣', color: '#9b8cff', steps: 64, children: [
       { baustein: 'gabber', start: 0, lane: 0 }, { baustein: 'gabber', start: 4, lane: 0 },
       { baustein: 'gabber', start: 8, lane: 0 }, { baustein: 'gabber', start: 12, lane: 0 },
       { baustein: 'groove', start: 0, lane: 1 }, { baustein: 'groove', start: 4, lane: 1 },
@@ -263,7 +271,7 @@ function cleanSamples(list) {
 export function addSampleSound(song, meta) {
   song.samples.push(meta);
   setSampleSounds(song.samples);
-  for (const b of Object.values(song.bausteine)) if (b.kind !== 'kombi') normalize(b);
+  for (const b of Object.values(song.bausteine)) normalize(b);
   song.free[meta.id] = new Uint8Array(song.songBars * STEPS_PER_BAR);
   resolveAll(song);
 }
@@ -292,9 +300,13 @@ function serialize(song) {
   for (const [id, b] of Object.entries(song.bausteine)) {
     const base = { name: b.name, symbol: b.symbol, color: b.color };
     if (b.volume !== 1) base.volume = b.volume;
-    if (b.kind === 'kombi') bausteine[id] = { ...base, kind: 'kombi', steps: b.steps, children: b.children };
-    else if (b.kind === 'synth') bausteine[id] = { ...base, kind: 'synth', steps: b.steps, sound: b.sound, notes: b.notes };
-    else bausteine[id] = { ...base, steps: b.steps, pattern: b.pattern };
+    bausteine[id] = { ...base, steps: b.steps };
+    // Nur gespeicherte Drum-Zeilen, in denen etwas angeklickt ist.
+    const pattern = {};
+    for (const [k, row] of Object.entries(b.pattern)) if (row.some((v) => v)) pattern[k] = row;
+    if (Object.keys(pattern).length) bausteine[id].pattern = pattern;
+    if (b.notes.length) bausteine[id].notes = b.notes;
+    if (b.children.length) bausteine[id].children = b.children;
   }
   return {
     tempo: song.tempo, songBars: song.songBars, nextId: song.nextId,
@@ -386,83 +398,72 @@ export function importSong(text, fallbackName = 'Import') {
 // Fehlende Zeilen ergänzen und abgeleitete Werte (Länge in Takten) berechnen.
 // Das zusammengerechnete Raster und die Vorschau-Kurve macht resolveAll().
 export function normalize(b) {
-  if (b.kind === 'kombi') {
-    b.steps = KOMBI_LENGTHS.includes(b.steps) ? b.steps : 64;
-    b.children = (b.children || []).map(({ baustein, start, lane }) => ({ baustein, start: start || 0, lane: lane || 0 }));
-    delete b.pattern;
-  } else if (b.kind === 'synth') {
-    b.steps = DRUM_LENGTHS.includes(b.steps) ? b.steps : 16;
-    b.sound = SYNTH_BY_ID[b.sound] ? b.sound : SYNTHS[0].id;
-    b.notes = cleanNotes(b.notes, b.steps);
-    // Leeres Drum-Raster, damit alles, was Drums zusammenrechnet, auch mit Synth-Bausteinen klappt.
-    b.pattern = {};
-    for (const inst of INSTRUMENTS) b.pattern[inst.id] = new Array(b.steps).fill(0);
-  } else {
-    b.kind = 'drum';
-    b.steps = DRUM_LENGTHS.includes(b.steps) ? b.steps : 16;
-    b.pattern = b.pattern || {};
-    for (const inst of INSTRUMENTS) {
-      const row = b.pattern[inst.id] || [];
-      b.pattern[inst.id] = Array.from({ length: b.steps }, (_, i) => (row[i] ? 1 : 0));
-    }
+  // Alte Sorten umwandeln: ein Synth-Baustein hatte eine Klangfarbe für alle Töne.
+  if (b.kind === 'synth' && Array.isArray(b.notes)) b.notes = b.notes.map((n) => ({ ...n, sound: n.sound || b.sound }));
+  const old = b.kind;
+  delete b.kind;
+  delete b.sound;
+  if (!(Number.isInteger(b.steps) && b.steps >= 4 && b.steps <= 256)) b.steps = old === 'kombi' ? 64 : 16;
+  b.steps = LENGTHS.reduce((best, l) => (Math.abs(l - b.steps) < Math.abs(best - b.steps) ? l : best), LENGTHS[0]);
+  b.pattern = b.pattern || {};
+  for (const inst of INSTRUMENTS) {
+    const row = b.pattern[inst.id] || [];
+    b.pattern[inst.id] = Array.from({ length: b.steps }, (_, i) => (row[i] ? 1 : 0));
   }
+  b.notes = cleanNotes(b.notes, b.steps);
+  b.children = (b.children || []).map(({ baustein, start, lane }) => ({ baustein, start: start || 0, lane: lane || 0 }));
   // Lautstärke des Bausteins (1 = normal, 0 bis 1.5). Gilt für alles darin und an jeder Stelle, an der er vorkommt.
   b.volume = Number.isFinite(b.volume) ? Math.max(0, Math.min(1.5, b.volume)) : 1;
   b.bars = b.steps / STEPS_PER_BAR;
   return b;
 }
 
-// Töne aufräumen: nur gültige, nach Start sortiert, ohne Überlappung (ein Ton zur Zeit).
-// Ein Ton, der in den nächsten hineinragt, wird dort abgeschnitten.
+// Töne aufräumen: nur gültige, nach Start sortiert, pro Klangfarbe ohne Überlappung (ein Ton zur Zeit).
+// Ein Ton, der in den nächsten derselben Klangfarbe hineinragt, wird dort abgeschnitten.
 export function cleanNotes(notes, steps) {
   const byStart = new Map();
   for (const n of Array.isArray(notes) ? notes : []) {
     const s = Math.round(n && n.s), p = Math.round(n && n.p), len = Math.round(n && n.len) || 1;
+    const sound = n && SYNTH_BY_ID[n.sound] ? n.sound : SYNTHS[0].id;
     if (!(s >= 0 && s < steps) || !(p >= PITCH_MIN && p <= PITCH_MAX)) continue;
-    byStart.set(s, { s, p, len: Math.max(1, len) });
+    byStart.set(sound + '|' + s, { s, p, len: Math.max(1, len), sound });
   }
   const out = [...byStart.values()].sort((a, b) => a.s - b.s);
   out.forEach((n, i) => {
-    const end = i + 1 < out.length ? out[i + 1].s : steps;
-    n.len = Math.min(n.len, end - n.s);
+    const next = out.slice(i + 1).find((m) => m.sound === n.sound);
+    n.len = Math.min(n.len, (next ? next.s : steps) - n.s);
   });
   return out;
 }
 
 // Länge ändern. Drum-Raster: beim Verlängern wird das Vorhandene wiederholt, beim Kürzen abgeschnitten.
 // Kombi: Teile hinter dem Ende bleiben gespeichert, klingen aber nicht (bis man wieder verlängert).
+// Länge ändern. Schläge und Töne: beim Verlängern wird das Vorhandene wiederholt, beim Kürzen abgeschnitten.
+// Enthaltene Bausteine hinter dem Ende bleiben gespeichert, klingen aber nicht (bis man wieder verlängert).
 export function setLength(b, steps) {
-  if (b.kind === 'synth') {
-    const old = b.steps;
-    const notes = [];
-    for (let off = 0; off < steps; off += old) {
-      for (const n of b.notes) if (off + n.s < steps) notes.push({ ...n, s: off + n.s });
-    }
-    b.notes = notes;
-  } else if (b.kind !== 'kombi') {
-    for (const inst of INSTRUMENTS) {
-      const row = b.pattern[inst.id];
-      b.pattern[inst.id] = Array.from({ length: steps }, (_, i) => row[i % row.length]);
-    }
+  const old = b.steps;
+  const notes = [];
+  for (let off = 0; off < steps; off += old) {
+    for (const n of b.notes) if (off + n.s < steps) notes.push({ ...n, s: off + n.s });
+  }
+  b.notes = notes;
+  for (const inst of INSTRUMENTS) {
+    const row = b.pattern[inst.id];
+    b.pattern[inst.id] = Array.from({ length: steps }, (_, i) => row[i % row.length]);
   }
   b.steps = steps;
   normalize(b);
 }
 
-export function newBaustein(song, from, kind = 'drum') {
+export function newBaustein(song, from) {
   let id;
   do { id = 'b' + song.nextId++; } while (song.bausteine[id]);
   const count = Object.keys(song.bausteine).length + 1;
   let b;
   if (from) {
-    b = { name: from.name + ' Kopie', symbol: from.symbol, color: from.color, kind: from.kind, steps: from.steps,
+    b = { name: from.name + ' Kopie', symbol: from.symbol, color: from.color, steps: from.steps,
       pattern: structuredClone(from.pattern), children: structuredClone(from.children),
-      sound: from.sound, notes: structuredClone(from.notes), volume: from.volume };
-  } else if (kind === 'synth') {
-    const syn = SYNTHS[0];
-    b = { name: 'Bass ' + count, symbol: syn.symbol, color: COLORS[(count + 5) % COLORS.length], kind: 'synth', steps: 16, sound: syn.id, notes: [] };
-  } else if (kind === 'kombi') {
-    b = { name: 'Kombi ' + count, symbol: '📦', color: COLORS[count % COLORS.length], kind: 'kombi', steps: 64, children: [] };
+      notes: structuredClone(from.notes), volume: from.volume };
   } else {
     b = { name: 'Baustein ' + count, symbol: SYMBOLS[count % SYMBOLS.length], color: COLORS[count % COLORS.length], steps: 16, pattern: {} };
   }
@@ -476,7 +477,7 @@ export function deleteBaustein(song, id) {
   delete song.bausteine[id];
   song.clips = song.clips.filter((c) => c.baustein !== id);
   for (const b of Object.values(song.bausteine)) {
-    if (b.kind === 'kombi') b.children = b.children.filter((c) => c.baustein !== id);
+    b.children = b.children.filter((c) => c.baustein !== id);
   }
   resolveAll(song);
 }
@@ -488,7 +489,7 @@ export function contains(song, outer, inner, seen = new Set()) {
   if (seen.has(outer)) return false;
   seen.add(outer);
   const b = song.bausteine[outer];
-  if (!b || b.kind !== 'kombi') return false;
+  if (!b) return false;
   return b.children.some((c) => contains(song, c.baustein, inner, seen));
 }
 
@@ -496,7 +497,7 @@ export function contains(song, outer, inner, seen = new Set()) {
 export function kombiUses(song, id) {
   let n = 0;
   for (const b of Object.values(song.bausteine)) {
-    if (b.kind === 'kombi' && b.children.some((c) => c.baustein === id)) n++;
+    if (b.children.some((c) => c.baustein === id)) n++;
   }
   return n;
 }
@@ -515,30 +516,27 @@ export function resolveAll(song) {
     // Ganz leise gestellte Schläge behalten einen winzigen Wert, damit man sie im Raster noch sieht.
     const vol = b.volume;
     const hit = (v) => (v ? Math.max(0.001, v * vol) : 0);
-    if (b.kind !== 'kombi') {
-      res = {};
-      for (const inst of INSTRUMENTS) res[inst.id] = b.pattern[inst.id].map(hit);
-      if (b.kind === 'synth') notes = b.notes.map((n) => ({ ...n, sound: b.sound, vol }));
-    } else {
-      res = {};
-      for (const inst of INSTRUMENTS) res[inst.id] = new Array(b.steps).fill(0);
-      stack.add(id);
-      for (const c of b.children) {
-        const cb = song.bausteine[c.baustein];
-        if (!cb || stack.has(c.baustein)) continue;
-        const r = resolve(c.baustein, stack);
-        const off = c.start * STEPS_PER_BEAT;
-        for (const inst of INSTRUMENTS) {
-          const src = r[inst.id], dst = res[inst.id];
-          for (let s = 0; s < cb.steps && off + s < b.steps; s++) if (src[s]) dst[off + s] = Math.max(dst[off + s], hit(src[s]));
-        }
-        for (const n of notesDone.get(c.baustein)) {
-          const s = off + n.s;
-          if (s < b.steps) notes.push({ ...n, s, len: Math.min(n.len, b.steps - s), vol: n.vol * vol });
-        }
+    // Eigene Schläge und Töne …
+    res = {};
+    for (const inst of INSTRUMENTS) res[inst.id] = b.pattern[inst.id].map(hit);
+    notes = b.notes.map((n) => ({ ...n, vol }));
+    // … und alles aus den enthaltenen Bausteinen.
+    stack.add(id);
+    for (const c of b.children) {
+      const cb = song.bausteine[c.baustein];
+      if (!cb || stack.has(c.baustein)) continue;
+      const r = resolve(c.baustein, stack);
+      const off = c.start * STEPS_PER_BEAT;
+      for (const inst of INSTRUMENTS) {
+        const src = r[inst.id], dst = res[inst.id];
+        for (let s = 0; s < cb.steps && off + s < b.steps; s++) if (src[s]) dst[off + s] = Math.max(dst[off + s], hit(src[s]));
       }
-      stack.delete(id);
+      for (const n of notesDone.get(c.baustein)) {
+        const s = off + n.s;
+        if (s < b.steps) notes.push({ ...n, s, len: Math.min(n.len, b.steps - s), vol: n.vol * vol });
+      }
     }
+    stack.delete(id);
     done.set(id, res);
     notesDone.set(id, notes);
     return res;
@@ -605,7 +603,6 @@ export function replaceBaustein(song, oldId, newId) {
   let n = 0;
   for (const c of song.clips) if (c.baustein === oldId) { setClipBaustein(song, c, newId); n++; }
   for (const b of Object.values(song.bausteine)) {
-    if (b.kind !== 'kombi') continue;
     for (const c of b.children) if (c.baustein === oldId) { c.baustein = newId; n++; }
   }
   resolveAll(song);
