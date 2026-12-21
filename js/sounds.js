@@ -5,6 +5,35 @@ import { SYNTH_BY_ID } from './instruments.js';
 export class Sound {
   constructor() {
     this.ctx = null;
+    this.volumes = {};  // Lautstärke pro Sound (1 = normal), kommt aus dem Song
+    this.muted = {};    // stummgeschaltete Sounds
+    this.buses = {};
+  }
+
+  // Jeder Sound hat einen eigenen Lautstärke-Regler (GainNode) vor der Summe.
+  bus(id) {
+    if (!this.buses[id]) {
+      const g = this.ctx.createGain();
+      g.gain.value = this.level(id);
+      g.connect(this.out);
+      this.buses[id] = g;
+    }
+    return this.buses[id];
+  }
+
+  level(id) {
+    if (this.muted[id]) return 0;
+    const v = this.volumes[id];
+    return Number.isFinite(v) ? v : 1;
+  }
+
+  // Lautstärken übernehmen (z. B. nach dem Ziehen eines Reglers oder beim Song-Wechsel).
+  setVolumes(volumes, muted) {
+    this.volumes = volumes || {};
+    this.muted = muted || {};
+    if (!this.ctx) return;
+    for (const [id, g] of Object.entries(this.buses)) g.gain.setTargetAtTime(this.level(id), this.ctx.currentTime, 0.015);
+    if (this.master) this.master.gain.setTargetAtTime(this.level('master'), this.ctx.currentTime, 0.015);
   }
 
   // Der Browser erlaubt Klang erst nach einem Klick. Deshalb wird alles beim ersten Abspielen erzeugt.
@@ -15,13 +44,15 @@ export class Sound {
       // Summe aller Klänge -> Kompressor, damit nichts übersteuert.
       this.out = ctx.createGain();
       this.out.gain.value = 0.8;
+      this.master = ctx.createGain(); // Gesamtlautstärke, ganz am Ende
+      this.master.gain.value = this.level('master');
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -8;
       comp.knee.value = 6;
       comp.ratio.value = 10;
       comp.attack.value = 0.002;
       comp.release.value = 0.12;
-      this.out.connect(comp).connect(ctx.destination);
+      this.out.connect(comp).connect(this.master).connect(ctx.destination);
 
       // Rauschen für Clap, Snare und Klick des Kicks.
       const len = ctx.sampleRate * 2;
@@ -43,7 +74,9 @@ export class Sound {
     const ctx = this.ensure();
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const fn = this[id];
-    if (fn) fn.call(this, ctx, t);
+    if (!fn) return;
+    this.dest = this.bus(id);
+    fn.call(this, ctx, t);
   }
 
   // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden.
@@ -53,6 +86,7 @@ export class Sound {
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const f = syn.root * Math.pow(2, p / 12);
+    this.dest = this.bus(soundId);
     this['_syn_' + soundId](ctx, t, f, Math.max(0.05, dur));
   }
 
@@ -82,7 +116,7 @@ export class Sound {
     g.gain.linearRampToValueAtTime(0.45, t + 0.012);
     g.gain.setTargetAtTime(0.24, t + 0.02, dur * 0.4);
     g.gain.setTargetAtTime(0, t + dur, 0.03);
-    mix.connect(sh).connect(lp).connect(g).connect(this.out);
+    mix.connect(sh).connect(lp).connect(g).connect(this.dest);
     for (const x of [o, o2]) { x.start(t); x.stop(t + dur + 0.2); }
   }
 
@@ -96,7 +130,7 @@ export class Sound {
     g.gain.linearRampToValueAtTime(0.55, t + 0.008);
     g.gain.setValueAtTime(0.55, t + dur);
     g.gain.setTargetAtTime(0, t + dur, 0.02);
-    o.connect(g).connect(this.out);
+    o.connect(g).connect(this.dest);
     o.start(t);
     o.stop(t + dur + 0.15);
   }
@@ -118,7 +152,7 @@ export class Sound {
     g.gain.linearRampToValueAtTime(0.28, t + 0.004);
     g.gain.setValueAtTime(0.26, t + dur);
     g.gain.setTargetAtTime(0, t + dur, 0.015);
-    o.connect(lp).connect(sh).connect(g).connect(this.out);
+    o.connect(lp).connect(sh).connect(g).connect(this.dest);
     o.start(t);
     o.stop(t + dur + 0.12);
   }
@@ -134,7 +168,7 @@ export class Sound {
     g.gain.linearRampToValueAtTime(0.14, t + 0.03);
     g.gain.setValueAtTime(0.13, t + dur);
     g.gain.setTargetAtTime(0, t + dur, 0.06);
-    lp.connect(g).connect(this.out);
+    lp.connect(g).connect(this.dest);
     for (const [mul, detune] of [[1, -22], [1, 0], [1, 19], [0.5, 7], [2, -9]]) {
       const o = ctx.createOscillator();
       o.type = mul === 0.5 ? 'square' : 'sawtooth';
@@ -157,7 +191,7 @@ export class Sound {
     lp.frequency.setValueAtTime(5000, t);
     lp.frequency.exponentialRampToValueAtTime(500, t + len);
     const g = env(ctx, t, 0.13, len);
-    lp.connect(g).connect(this.out);
+    lp.connect(g).connect(this.dest);
     for (const semi of [0, 3, 7, 12]) {
       for (const detune of [-12, 12]) {
         const o = ctx.createOscillator();
@@ -181,7 +215,7 @@ export class Sound {
     const g = env(ctx, t, 1, 0.42);
     const sh = ctx.createWaveShaper();
     sh.curve = this.softClip;
-    o.connect(g).connect(sh).connect(this.out);
+    o.connect(g).connect(sh).connect(this.dest);
     o.start(t);
     o.stop(t + 0.5);
     this._click(ctx, t, 0.45);
@@ -207,7 +241,7 @@ export class Sound {
     lp.frequency.value = 5000;
     const post = ctx.createGain();
     post.gain.value = 0.5;
-    o.connect(g).connect(sh).connect(lp).connect(post).connect(this.out);
+    o.connect(g).connect(sh).connect(lp).connect(post).connect(this.dest);
     o.start(t);
     o.stop(t + 0.6);
   }
@@ -228,7 +262,7 @@ export class Sound {
     }
     g.gain.setValueAtTime(1.1, t + 0.033);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
-    src.connect(bp).connect(g).connect(this.out);
+    src.connect(bp).connect(g).connect(this.dest);
   }
 
   snare(ctx, t) {
@@ -237,7 +271,7 @@ export class Sound {
     o.frequency.setValueAtTime(200, t);
     o.frequency.exponentialRampToValueAtTime(160, t + 0.08);
     const og = env(ctx, t, 0.5, 0.12);
-    o.connect(og).connect(this.out);
+    o.connect(og).connect(this.dest);
     o.start(t);
     o.stop(t + 0.15);
     const src = this._noise(ctx, t, 0.22);
@@ -245,7 +279,7 @@ export class Sound {
     hp.type = 'highpass';
     hp.frequency.value = 1500;
     const ng = env(ctx, t, 0.6, 0.19);
-    src.connect(hp).connect(ng).connect(this.out);
+    src.connect(hp).connect(ng).connect(this.dest);
   }
 
   hat(ctx, t) {
@@ -278,7 +312,7 @@ export class Sound {
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
     hp.frequency.value = 3000;
-    src.connect(hp).connect(env(ctx, t, level, 0.012)).connect(this.out);
+    src.connect(hp).connect(env(ctx, t, level, 0.012)).connect(this.dest);
   }
 
   // Metallischer Klang aus sechs Rechteck-Tönen (wie bei klassischen Drumcomputern).
@@ -290,7 +324,7 @@ export class Sound {
     hp.type = 'highpass';
     hp.frequency.value = 7000;
     const g = env(ctx, t, level, dur);
-    bp.connect(hp).connect(g).connect(this.out);
+    bp.connect(hp).connect(g).connect(this.dest);
     for (const r of [2, 3, 4.16, 5.43, 6.79, 8.21]) {
       const o = ctx.createOscillator();
       o.type = 'square';

@@ -227,6 +227,13 @@ function hydrate(raw) {
     song.free[inst.id] = row;
   }
   song.soundLane = { pos: 'bottom', big: false, ...(song.soundLane || {}) };
+  // Mixer: Lautstärke pro Sound (1 = normal, 0 bis 1.5) und stummgeschaltete Sounds.
+  const vol = song.volumes && typeof song.volumes === 'object' ? song.volumes : {};
+  song.volumes = {};
+  for (const [id, v] of Object.entries(vol)) if (Number.isFinite(v)) song.volumes[id] = Math.max(0, Math.min(1.5, v));
+  const muted = song.muted && typeof song.muted === 'object' ? song.muted : {};
+  song.muted = {};
+  for (const [id, m] of Object.entries(muted)) if (m) song.muted[id] = true;
   resolveAll(song);
   return song;
 }
@@ -246,6 +253,7 @@ function serialize(song) {
     clips: song.clips.map(({ track, baustein, start }) => ({ track, baustein, start })),
     free: Object.fromEntries(Object.entries(song.free).map(([id, row]) => [id, [...row.keys()].filter((i) => row[i])])),
     soundLane: song.soundLane,
+    volumes: song.volumes, muted: song.muted,
   };
 }
 

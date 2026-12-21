@@ -1,6 +1,6 @@
 import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, resolveAll, snapOf, setClipBaustein, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
-import { INSTRUMENTS, SYNTH_BY_ID } from './instruments.js';
+import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID } from './instruments.js';
 
 // Kurzer Hinweis, was für ein Baustein das ist (leer bei Drums).
 const kindText = (b) => (b.kind === 'kombi' ? 'Kombi · ' : b.kind === 'synth' ? `${SYNTH_BY_ID[b.sound].name} · ` : '');
@@ -13,6 +13,7 @@ const ROW_H = 76;
 
 let song = loadSong();
 const sound = new Sound();
+sound.setVolumes(song.volumes, song.muted);
 const player = new Player(sound, song);
 
 // ---------- Speichern (kurz verzögert, damit nicht bei jedem Klick geschrieben wird) ----------
@@ -272,6 +273,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === '+' || e.key === '=') zoomCenter(1.6);
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '0') timeline.fit();
+  else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) setMixer(mixerPanel.hidden);
   else if (e.key === 'v' || e.key === 'V') setView(timeline.view === 'steps' ? 'curve' : 'steps');
   else if (e.key === 'ArrowRight') timeline.panBy(timeline.visibleBeats * 0.2);
   else if (e.key === 'ArrowLeft') timeline.panBy(-timeline.visibleBeats * 0.2);
@@ -286,7 +288,7 @@ window.addEventListener('keydown', (e) => {
     timeline.select(song.clips);
   } else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && selectedType()) {
     openEditor(selectedType());
-  } else if (e.key === 'Escape' && songPanel.hidden) {
+  } else if (e.key === 'Escape' && songPanel.hidden && mixerPanel.hidden) {
     if (timeline.selection.size) timeline.clearSelection();
     else if (editor.id) editor.close();
   }
@@ -490,6 +492,8 @@ function openSong(id) {
   renderLibrary();
   updatePosition(0);
   renderSongMenu();
+  sound.setVolumes(song.volumes, song.muted);
+  renderMixer();
 }
 
 const songBtn = document.getElementById('song-btn');
@@ -628,3 +632,120 @@ songFile.addEventListener('change', async () => {
 });
 
 renderSongMenu();
+
+// ---------- Mixer: Lautstärke pro Sound ----------
+// Die Werte gehören zum Song (werden mit gespeichert und exportiert).
+
+const mixerBtn = document.getElementById('mixer-btn');
+const mixerPanel = document.getElementById('mixer-panel');
+
+function mixerChanged() {
+  sound.setVolumes(song.volumes, song.muted);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { saveTimer = 0; saveSong(song); }, 300);
+  markMixer();
+}
+
+// Kleiner Punkt am Mixer-Knopf, wenn etwas nicht auf 100 % steht.
+function markMixer() {
+  mixerBtn.classList.toggle('changed', Object.keys(song.volumes).some((k) => song.volumes[k] !== 1) || Object.keys(song.muted).length > 0);
+}
+
+function mixerRow(id, name, tip, onListen) {
+  const row = document.createElement('div');
+  row.className = 'mix-row';
+  if (id === 'master') row.classList.add('master');
+  const label = document.createElement('button');
+  label.type = 'button';
+  label.className = 'mix-name';
+  label.textContent = name;
+  label.title = tip;
+  if (onListen) label.addEventListener('click', onListen);
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.min = '0';
+  slider.max = '150';
+  slider.step = '1';
+  const val = document.createElement('span');
+  val.className = 'mix-val';
+  const mute = document.createElement('button');
+  mute.type = 'button';
+  mute.className = 'mini-btn mix-mute';
+  mute.title = 'Stumm schalten / wieder an';
+  const show = () => {
+    const v = Math.round((song.volumes[id] ?? 1) * 100);
+    slider.value = String(v);
+    val.textContent = v + ' %';
+    const m = !!song.muted[id];
+    mute.textContent = m ? '🔇' : '🔊';
+    row.classList.toggle('muted-row', m || v === 0);
+  };
+  slider.addEventListener('input', () => {
+    const v = Number(slider.value) / 100;
+    if (v === 1) delete song.volumes[id]; else song.volumes[id] = v;
+    show();
+    mixerChanged();
+  });
+  // Doppelklick auf den Regler: zurück auf 100 %.
+  slider.addEventListener('dblclick', () => { delete song.volumes[id]; show(); mixerChanged(); });
+  mute.addEventListener('click', () => {
+    if (song.muted[id]) delete song.muted[id]; else song.muted[id] = true;
+    show();
+    mixerChanged();
+  });
+  show();
+  row.append(label, slider, val, mute);
+  return row;
+}
+
+function renderMixer() {
+  mixerPanel.innerHTML = '';
+  const title = (text) => {
+    const t = document.createElement('div');
+    t.className = 'song-section-title muted';
+    t.textContent = text;
+    mixerPanel.appendChild(t);
+  };
+  title('Drums');
+  for (const inst of INSTRUMENTS) {
+    mixerPanel.appendChild(mixerRow(inst.id, inst.name, 'Klicken zum Anhören', () => sound.play(inst.id)));
+  }
+  title('Bass & Synth');
+  for (const syn of SYNTHS) {
+    mixerPanel.appendChild(mixerRow(syn.id, `${syn.symbol} ${syn.name}`, 'Klicken zum Anhören',
+      () => sound.playNote(syn.id, 0, (60 / song.tempo) * 0.75)));
+  }
+  title('Alles zusammen');
+  mixerPanel.appendChild(mixerRow('master', 'Gesamt', 'Lautstärke von allem zusammen'));
+  const foot = document.createElement('div');
+  foot.className = 'mix-foot';
+  const hint = document.createElement('span');
+  hint.className = 'muted';
+  hint.textContent = 'Doppelklick auf einen Regler: zurück auf 100 %';
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'btn small ghost';
+  reset.textContent = 'Alle auf 100 %';
+  reset.addEventListener('click', () => {
+    song.volumes = {};
+    song.muted = {};
+    renderMixer();
+    mixerChanged();
+  });
+  foot.append(hint, reset);
+  mixerPanel.appendChild(foot);
+  markMixer();
+}
+
+function setMixer(open) {
+  mixerPanel.hidden = !open;
+  mixerBtn.setAttribute('aria-expanded', String(open));
+  mixerBtn.classList.toggle('active', open);
+  if (open) renderMixer();
+}
+mixerBtn.addEventListener('click', () => setMixer(mixerPanel.hidden));
+document.addEventListener('pointerdown', (e) => {
+  if (!mixerPanel.hidden && !e.target.closest('.mixer-menu')) setMixer(false);
+});
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !mixerPanel.hidden) setMixer(false); });
+renderMixer();
