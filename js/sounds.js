@@ -306,6 +306,66 @@ export class Sound {
     this._click(ctx, t, 0.45);
   }
 
+  // Harte Techno-Kick: kurzer, verzerrter Schlag, danach rollt ein tiefes Grollen bis zum nächsten Beat.
+  hardkick(ctx, t) {
+    // Der neue Schlag schneidet das Grollen des vorigen ab, sonst wird es matschig.
+    if (this.kickTail && this.kickTail.end > t) {
+      this.kickTail.gain.gain.cancelScheduledValues(t);
+      this.kickTail.gain.gain.setTargetAtTime(0, t, 0.006);
+    }
+    // Schlag
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(420, t);
+    o.frequency.exponentialRampToValueAtTime(52, t + 0.075);
+    const body = ctx.createGain();
+    body.gain.setValueAtTime(0, t);
+    body.gain.linearRampToValueAtTime(1, t + 0.002);
+    body.gain.setValueAtTime(1, t + 0.09);
+    body.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    const drive = ctx.createWaveShaper();
+    drive.curve = this.kickDrive || (this.kickDrive = makeDrive(8));
+    drive.oversample = '4x';
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(7000, t);
+    lp.frequency.exponentialRampToValueAtTime(700, t + 0.12);
+    const punch = ctx.createGain();
+    punch.gain.value = 0.85;
+    o.connect(body).connect(drive).connect(lp).connect(punch).connect(this.dest);
+    o.start(t);
+    o.stop(t + 0.32);
+    this._click(ctx, t, 0.7);
+
+    // Grollen: tiefer Ton und dumpfes Rauschen, zusammen verzerrt. Kommt erst nach dem Schlag hoch.
+    const end = t + 0.6;
+    const low = ctx.createOscillator();
+    low.type = 'sine';
+    low.frequency.value = 52;
+    const dull = ctx.createBiquadFilter();
+    dull.type = 'lowpass';
+    dull.frequency.value = 110;
+    const air = ctx.createGain();
+    air.gain.value = 3;
+    const tailDrive = ctx.createWaveShaper();
+    tailDrive.curve = this.softClip;
+    const dark = ctx.createBiquadFilter();
+    dark.type = 'lowpass';
+    dark.frequency.value = 180;
+    const tail = ctx.createGain();
+    tail.gain.setValueAtTime(0, t);
+    tail.gain.setValueAtTime(0, t + 0.1);
+    tail.gain.linearRampToValueAtTime(0.45, t + 0.2);
+    tail.gain.setValueAtTime(0.45, t + 0.34);
+    tail.gain.exponentialRampToValueAtTime(0.001, end);
+    low.connect(tailDrive);
+    this._noise(ctx, t, 0.6).connect(dull).connect(air).connect(tailDrive);
+    tailDrive.connect(dark).connect(tail).connect(this.dest);
+    low.start(t);
+    low.stop(end);
+    this.kickTail = { gain: tail, end };
+  }
+
   // Sehr stark verzerrter, langer Kick, typisch für Gabber und Hardcore.
   gabber(ctx, t) {
     const o = ctx.createOscillator();
