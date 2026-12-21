@@ -90,7 +90,7 @@ export class Editor {
         <div class="ed-grid-wrap"><div class="ed-grid synth ed-notes"></div></div>
       </div>
       <div class="ed-sec ed-sec-parts">
-        <div class="ed-sec-head"><span class="ed-sec-title">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen · Ziehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
+        <div class="ed-sec-head"><span class="ed-sec-title">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen · Ziehen: verschieben (auf Beats, mit Strg/Alt auf Steps) · Doppelklick: bearbeiten · Rechtsklick: entfernen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
         <div class="ed-kombi">
           <div class="kb-ruler"></div>
           <div class="kb-lanes"></div>
@@ -728,6 +728,7 @@ export class Editor {
     const lenBeats = b.steps / STEPS_PER_BEAT;
     const lanes = Math.max(2, ...b.children.map((c) => c.lane + 2));
     this.kombi.style.setProperty('--bars', bars);
+    this.kombi.style.setProperty('--beats', lenBeats);
 
     this.kbRuler.innerHTML = '';
     for (let i = 0; i < bars; i++) {
@@ -805,8 +806,11 @@ export class Editor {
   }
 
   // Wohin käme ein Teil, wenn man es an dieser Bildschirmstelle loslässt? null = außerhalb.
-  // offset: an welcher Stelle (in Schlägen) man das Teil festhält. Rastet auf Takte, Beats oder Steps ein (snapOf).
+  // offset: an welcher Stelle (in Schlägen) man das Teil festhält.
+  // Innerhalb eines Bausteins rastet man ohne Zusatztaste auf Beats ein (mit Strg/Alt auf Steps),
+  // damit auch kurze Teile in einem kurzen Baustein frei verschiebbar sind.
   _kombiPos(clientX, clientY, childId, offset = 0, snap = BEATS_PER_BAR) {
+    snap = Math.min(snap, 1);
     const b = this.baustein;
     if (!b || this.secs.parts.el.hidden || this.root.hidden) return null;
     const r = this.kbLanes.getBoundingClientRect();
