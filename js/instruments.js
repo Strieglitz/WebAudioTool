@@ -30,3 +30,15 @@ export const PITCH_MAX = 12;
 // Wird im Editor als "Nur passende Töne" angeboten, damit man nichts über Musiktheorie wissen muss.
 const GOOD = [0, 2, 3, 5, 7, 8, 10];
 export function isGoodPitch(p) { return GOOD.includes(((p % 12) + 12) % 12); }
+
+// Eigene Samples eines Songs erscheinen als zusätzliche Zeilen im Drum-Raster (hinter den festen Klängen).
+// INSTRUMENTS wird dafür beim Laden eines Songs angepasst; alles, was über INSTRUMENTS läuft
+// (Raster, Sound-Ebene, Mixer, Abspielen), kennt die Samples dadurch automatisch.
+export function setSampleSounds(samples) {
+  for (let i = INSTRUMENTS.length - 1; i >= 0; i--) if (INSTRUMENTS[i].sample) INSTRUMENTS.splice(i, 1);
+  for (const s of samples || []) INSTRUMENTS.push({ id: s.id, name: s.name, peak: s.peak, decay: s.decay, sample: true });
+}
+
+export function currentSamples() {
+  return INSTRUMENTS.filter((i) => i.sample).map(({ id, name, peak, decay }) => ({ id, name, peak, decay }));
+}

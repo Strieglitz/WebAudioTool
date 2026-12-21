@@ -544,3 +544,14 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .mix-mute { width: 26px; height: 22px; font-size: 12px; }
 .mix-foot { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.4rem; font-size: 11px; }
 .mix-foot .btn { white-space: nowrap; flex: none; }
+
+/* ---------- Eigene Samples ---------- */
+.ed-label-wrap { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ed-label-wrap .ed-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-label.sample { color: #ffd166; }
+.ed-sample-del { flex: none; opacity: 0.6; }
+.ed-sample-del:hover, .ed-sample-del.danger { opacity: 1; }
+.ed-sample-del.danger { width: auto; padding: 0 0.3rem; border-color: #ff4d6d; color: #ff8fa3; }
+.ed-label-edit { width: 100%; min-width: 0; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #3a4152; border-radius: 5px; padding: 0.2rem 0.3rem; }
+.ed-add-sample { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.3rem; font-size: 12px; }
+.editor.file-over { outline: 2px dashed #ffd166; outline-offset: -4px; }

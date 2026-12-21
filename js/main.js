@@ -1,4 +1,4 @@
-import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, resolveAll, snapOf, setClipBaustein, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addSampleSound, removeSampleSound, renameSampleSound, resolveAll, snapOf, setClipBaustein, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID } from './instruments.js';
 
@@ -8,6 +8,7 @@ import { Timeline } from './timeline.js';
 import { Sound } from './sounds.js';
 import { Player } from './player.js';
 import { Editor } from './editor.js';
+import { putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS } from './samples.js';
 
 const ROW_H = 76;
 
@@ -178,7 +179,64 @@ const editor = new Editor({
   onOpen: (id) => openEditor(id),
   onClose: () => renderLibrary(),
   useCount: () => timeline.useCount,
+  onAddSample: (file) => addSample(file),
+  onRemoveSample: (id) => {
+    removeSampleSound(song, id);
+    layoutChanged();
+    editor.render();
+    renderMixer();
+  },
+  onRenameSample: (id, name) => {
+    renameSampleSound(song, id, name);
+    layoutChanged();
+    editor.render();
+    renderMixer();
+  },
 });
+
+// ---------- Eigene Samples ----------
+
+// Klang-Datei prüfen, in der Browser-Datenbank ablegen und als neue Zeile ins Drum-Raster setzen.
+async function addSample(file) {
+  if (file.size > MAX_BYTES) { editor.sampleNote(`„${file.name}" ist zu groß (höchstens ${MAX_BYTES / 1024 / 1024} MB).`); return; }
+  editor.sampleNote(`Lade „${file.name}" …`);
+  let bytes, buf;
+  const id = newSampleId();
+  try {
+    bytes = await file.arrayBuffer();
+    buf = await sound.loadSample(id, bytes);
+  } catch {
+    editor.sampleNote(`„${file.name}" kann der Browser nicht als Klang lesen. WAV oder MP3 klappt fast immer.`);
+    return;
+  }
+  if (buf.duration > MAX_SECONDS) {
+    delete sound.sampleBuffers[id];
+    editor.sampleNote(`„${file.name}" ist ${Math.round(buf.duration)} Sekunden lang. Höchstens ${MAX_SECONDS} Sekunden gehen.`);
+    return;
+  }
+  try { await putSampleData(id, bytes); } catch {
+    editor.sampleNote('Der Browser hat keinen Platz mehr für das Sample.');
+    return;
+  }
+  const name = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 24) || 'Sample';
+  addSampleSound(song, { id, name, ...shapeOf(buf) });
+  layoutChanged();
+  editor.render();
+  renderMixer();
+  editor.sampleNote(`✔ „${name}" ist jetzt eine Zeile im Raster (in allen Bausteinen dieses Songs).`);
+  sound.play(id);
+}
+
+// Klang-Dateien aller Samples des offenen Songs laden.
+function loadSongSamples() {
+  for (const s of song.samples) {
+    if (sound.sampleBuffers[s.id]) continue;
+    getSampleData(s.id)
+      .then((bytes) => bytes && sound.loadSample(s.id, bytes))
+      .catch(() => { /* fehlt oder kaputt: bleibt still */ });
+  }
+}
+loadSongSamples();
 
 function openEditor(id) {
   editor.open(id);
@@ -494,6 +552,7 @@ function openSong(id) {
   renderSongMenu();
   sound.setVolumes(song.volumes, song.muted);
   renderMixer();
+  loadSongSamples();
 }
 
 const songBtn = document.getElementById('song-btn');
@@ -600,9 +659,17 @@ document.getElementById('song-new').addEventListener('click', () => addSong('emp
 document.getElementById('song-copy').addEventListener('click', () => addSong('copy'));
 document.getElementById('song-demo').addEventListener('click', () => addSong('demo'));
 
-document.getElementById('song-export').addEventListener('click', () => {
+document.getElementById('song-export').addEventListener('click', async () => {
   flushSave();
-  const blob = new Blob([exportSong(song)], { type: 'application/json' });
+  // Die Klang-Dateien der eigenen Samples kommen mit in die Datei.
+  const sampleData = {};
+  for (const s of song.samples) {
+    try {
+      const bytes = await getSampleData(s.id);
+      if (bytes) sampleData[s.id] = toBase64(bytes);
+    } catch { /* fehlt: Song geht trotzdem */ }
+  }
+  const blob = new Blob([exportSong(song, sampleData)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   const safe = song.name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'song';
@@ -624,6 +691,14 @@ songFile.addEventListener('change', async () => {
     const base = file.name.replace(/\.json$/i, '').replace(/\.webaudiotool$/i, '');
     flushSave();
     const id = importSong(text, base);
+    // Klang-Dateien eigener Samples aus der Datei in die Browser-Datenbank legen.
+    const data = JSON.parse(text).sampleData;
+    if (data && typeof data === 'object') {
+      for (const [sid, b64] of Object.entries(data)) {
+        if (!/^smp_[a-z0-9]+$/.test(sid) || typeof b64 !== 'string') continue;
+        try { await putSampleData(sid, fromBase64(b64)); } catch { /* überspringen */ }
+      }
+    }
     openSong(id);
     showSongMsg(`„${song.name}" importiert und geöffnet.`);
   } catch (err) {
@@ -706,7 +781,7 @@ function renderMixer() {
     t.textContent = text;
     mixerPanel.appendChild(t);
   };
-  title('Drums');
+  title(song.samples.length ? 'Drums & eigene Samples' : 'Drums');
   for (const inst of INSTRUMENTS) {
     mixerPanel.appendChild(mixerRow(inst.id, inst.name, 'Klicken zum Anhören', () => sound.play(inst.id)));
   }

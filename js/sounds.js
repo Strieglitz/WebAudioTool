@@ -8,6 +8,7 @@ export class Sound {
     this.volumes = {};  // Lautstärke pro Sound (1 = normal), kommt aus dem Song
     this.muted = {};    // stummgeschaltete Sounds
     this.buses = {};
+    this.sampleBuffers = {};
   }
 
   // Jeder Sound hat einen eigenen Lautstärke-Regler (GainNode) vor der Summe.
@@ -38,6 +39,13 @@ export class Sound {
 
   // Der Browser erlaubt Klang erst nach einem Klick. Deshalb wird alles beim ersten Abspielen erzeugt.
   ensure() {
+    this.create();
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    return this.ctx;
+  }
+
+  // Audio-System anlegen, ohne es zu starten (das geht auch ohne Klick, z. B. um Samples vorzubereiten).
+  create() {
     if (!this.ctx) {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.ctx = ctx;
@@ -64,8 +72,15 @@ export class Sound {
       this.hardClip = makeDrive(20);
       this.openHat = null;
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
     return this.ctx;
+  }
+
+  // Eigenes Sample aus den Bytes einer Klang-Datei vorbereiten. Gibt den AudioBuffer zurück (wirft bei kaputter Datei).
+  async loadSample(id, bytes) {
+    const ctx = this.create();
+    const buf = await ctx.decodeAudioData(bytes.slice(0));
+    this.sampleBuffers[id] = buf;
+    return buf;
   }
 
   get now() { return this.ensure().currentTime; }
@@ -73,8 +88,17 @@ export class Sound {
   play(id, time) {
     const ctx = this.ensure();
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
+    const smp = this.sampleBuffers[id];
+    if (smp) {
+      const src = ctx.createBufferSource();
+      src.buffer = smp;
+      src.connect(this.bus(id));
+      src.start(t);
+      return;
+    }
+    if (id.startsWith('smp_')) return; // Sample noch nicht geladen
     const fn = this[id];
-    if (!fn) return;
+    if (typeof fn !== 'function') return;
     this.dest = this.bus(id);
     fn.call(this, ctx, t);
   }
