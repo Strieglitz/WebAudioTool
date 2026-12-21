@@ -313,6 +313,7 @@ export class Timeline {
       }
       const prev = pointers.get(e.pointerId);
       if (!prev) {
+        this.mouse = { x: e.offsetX, y: e.offsetY };
         this._updateHover(e.offsetX, e.offsetY, e.clientX, e.clientY);
         return;
       }
@@ -411,7 +412,7 @@ export class Timeline {
     c.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // kein Auto-Scroll
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
-    c.addEventListener('pointerleave', () => { if (!pointers.size) this._setHover(null); });
+    c.addEventListener('pointerleave', () => { this.mouse = null; if (!pointers.size) this._setHover(null); });
 
     // Doppelklick: auf einen Clip = alle Clips vom selben Baustein auswählen, sonst hineinzoomen.
     c.addEventListener('dblclick', (e) => {
@@ -441,6 +442,16 @@ export class Timeline {
     }, { passive: false });
 
     window.addEventListener('resize', () => this.resize());
+  }
+
+  // Wo steht die Maus gerade über den Ebenen? { beat (auf Takte eingerastet), row } oder null.
+  mouseSpot() {
+    const m = this.mouse;
+    if (!m || m.y < this.tracksTop || this.inSound(m.y)) return null;
+    const row = Math.floor((m.y - this.tracksTop) / this.rowHeight);
+    if (row < 0 || row >= this.song.tracks.length) return null;
+    const beat = Math.floor((this.startBeat + m.x / this.pxPerBeat) / BEATS_PER_BAR) * BEATS_PER_BAR;
+    return { beat, row };
   }
 
   removeClip(clip) {
