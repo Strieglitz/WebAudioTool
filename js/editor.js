@@ -1,16 +1,18 @@
-// Baustein bearbeiten: Name, Farbe, Symbol, Länge und das Drum-Raster
+// Baustein bearbeiten: Name, Farbe, Symbol, Länge und das Drum-Raster,
+// bei Bass/Synth die Klangfarbe und das Ton-Raster (höher/tiefer statt Noten),
 // bzw. bei einer Kombi die kleine Zeitleiste mit ihren Teilen.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
-import { INSTRUMENTS } from './instruments.js';
+import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch } from './instruments.js';
 import {
   COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, DRUM_LENGTHS, KOMBI_LENGTHS,
-  snapOf, normalize, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
+  snapOf, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates,
 } from './data.js';
 import { drawPreview } from './preview.js';
 
 const LANE_H = 58;
+const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
 
 export class Editor {
   constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount }) {
@@ -63,6 +65,12 @@ export class Editor {
         <div class="ed-colors"></div>
         <div class="ed-symbols"></div>
       </div>
+      <div class="ed-synth" hidden>
+        <div class="ed-sounds"></div>
+        <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
+          <input type="checkbox"> Nur passende Töne
+        </label>
+      </div>
       <div class="ed-grid-wrap"><div class="ed-grid"></div></div>
       <div class="ed-kombi" hidden>
         <div class="kb-ruler"></div>
@@ -82,6 +90,33 @@ export class Editor {
     this.kbRuler = r.querySelector('.kb-ruler');
     this.kbLanes = r.querySelector('.kb-lanes');
     this.backBtn = r.querySelector('.ed-back');
+    this.synthBox = r.querySelector('.ed-synth');
+    this.goodBox = r.querySelector('.ed-good input');
+    this.onlyGood = localStorage.getItem(GOOD_KEY) !== '0';
+    this.goodBox.checked = this.onlyGood;
+    this.goodBox.addEventListener('change', () => {
+      this.onlyGood = this.goodBox.checked;
+      localStorage.setItem(GOOD_KEY, this.onlyGood ? '1' : '0');
+      this._renderGrid();
+    });
+    const sounds = r.querySelector('.ed-sounds');
+    for (const syn of SYNTHS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn small ed-sound';
+      btn.dataset.sound = syn.id;
+      btn.textContent = `${syn.symbol} ${syn.name}`;
+      btn.title = syn.tip + ' Klicken zum Auswählen und Anhören.';
+      btn.addEventListener('click', () => {
+        const b = this.baustein;
+        // Hat der Baustein noch das Symbol der alten Klangfarbe, wandert das Symbol mit.
+        if (SYNTH_BY_ID[b.sound] && b.symbol === SYNTH_BY_ID[b.sound].symbol) b.symbol = syn.symbol;
+        b.sound = syn.id;
+        if (!this.player.playing) this._previewNote(0, 4);
+        this._changed(true);
+      });
+      sounds.appendChild(btn);
+    }
     this.backBtn.addEventListener('click', () => {
       const stack = this.back.slice(0, -1);
       const id = this.back[this.back.length - 1];
@@ -157,14 +192,21 @@ export class Editor {
 
     // Malen im Raster: Klicken schaltet um, Ziehen malt weiter mit demselben Wert.
     this.paint = null;
-    window.addEventListener('pointerup', () => { this.paint = null; });
+    window.addEventListener('pointerup', () => {
+      this.paint = null;
+      this.noteDrag = null;
+    });
   }
 
   render() {
     const b = this.baustein;
     if (!b) { this.close(); return; }
     const isKombi = b.kind === 'kombi';
+    const isSynth = b.kind === 'synth';
     this.root.classList.toggle('is-kombi', isKombi);
+    this.root.classList.toggle('is-synth', isSynth);
+    this.synthBox.hidden = !isSynth;
+    for (const btn of this.root.querySelectorAll('.ed-sound')) btn.classList.toggle('on', btn.dataset.sound === b.sound);
     this.root.style.setProperty('--c', b.color);
     this.nameInput.value = b.name;
     this.lenSelect.innerHTML = '';
@@ -220,6 +262,7 @@ export class Editor {
     const b = this.baustein;
     const g = this.grid;
     g.innerHTML = '';
+    g.classList.toggle('synth', b.kind === 'synth');
     g.style.setProperty('--steps', b.steps);
     g.style.setProperty('--cell', b.steps === 16 ? '30px' : b.steps === 32 ? '20px' : '13px');
     this.cells = [];
@@ -241,6 +284,7 @@ export class Editor {
       head.appendChild(n);
     }
     g.appendChild(head);
+    if (b.kind === 'synth') { this._renderSynthRows(); return; }
 
     for (const inst of INSTRUMENTS) {
       const row = document.createElement('div');
@@ -276,6 +320,121 @@ export class Editor {
       this.cells.push(rowCells);
       g.appendChild(row);
     }
+  }
+
+  // ---------- Bass/Synth: Ton-Raster ----------
+  // Eine Zeile pro Tonhöhe, oben hoch, unten tief. 0 ist der Grundton.
+  // Klick auf ein leeres Feld setzt einen Ton, weiterziehen macht ihn länger (oder höher/tiefer).
+  // Klick auf einen Ton entfernt ihn. Es klingt immer nur ein Ton gleichzeitig.
+
+  _renderSynthRows() {
+    const b = this.baustein;
+    const g = this.grid;
+    const used = new Set(b.notes.map((n) => n.p));
+    this.pitches = [];
+    for (let p = PITCH_MAX; p >= PITCH_MIN; p--) if (!this.onlyGood || isGoodPitch(p) || used.has(p)) this.pitches.push(p);
+    for (const p of this.pitches) {
+      const row = document.createElement('div');
+      row.className = 'ed-row';
+      if (p % 12 === 0) row.classList.add('root');
+      const label = document.createElement('button');
+      label.type = 'button';
+      label.className = 'ed-label';
+      label.textContent = p === 0 ? '● Grundton' : p === 12 ? '+12 Grundton ↑' : p === -12 ? '−12 Grundton ↓' : (p > 0 ? '+' + p : '−' + -p);
+      label.title = 'Klicken zum Anhören. Je weiter oben, desto höher.';
+      label.addEventListener('click', () => this._previewNote(p, 2));
+      row.appendChild(label);
+      const rowCells = [];
+      for (let s = 0; s < b.steps; s++) {
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'cell';
+        if (Math.floor(s / STEPS_PER_BEAT) % 2) cell.classList.add('alt');
+        if (s % STEPS_PER_BAR === 0 && s > 0) cell.classList.add('bar-start');
+        cell.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          cell.releasePointerCapture?.(e.pointerId);
+          this._notePress(p, s);
+        });
+        cell.addEventListener('pointerenter', () => this._noteDragTo(p, s));
+        row.appendChild(cell);
+        rowCells.push(cell);
+      }
+      this.cells.push(rowCells);
+      g.appendChild(row);
+    }
+    this._paintNotes();
+  }
+
+  _paintNotes() {
+    const b = this.baustein;
+    this.cells.forEach((rowCells, r) => {
+      for (const c of rowCells) c.classList.remove('on', 'tie', 'end');
+    });
+    for (const n of b.notes) {
+      const r = this.pitches.indexOf(n.p);
+      if (r < 0) continue;
+      for (let s = n.s; s < n.s + n.len; s++) {
+        const c = this.cells[r][s];
+        if (!c) continue;
+        c.classList.add('on');
+        if (s > n.s) c.classList.add('tie');
+        if (s < n.s + n.len - 1) c.classList.add('end');
+      }
+    }
+  }
+
+  _notePress(p, s) {
+    const b = this.baustein;
+    const hit = b.notes.find((n) => s >= n.s && s < n.s + n.len);
+    if (hit && hit.p === p) {
+      b.notes.splice(b.notes.indexOf(hit), 1);
+      this._notesChanged();
+      return;
+    }
+    // Neuer Ton: was an dieser Stelle schon klingt, wird hier abgeschnitten.
+    b.notes = b.notes.filter((n) => n.s !== s);
+    for (const n of b.notes) if (n.s < s && n.s + n.len > s) n.len = s - n.s;
+    const note = { s, p, len: 1 };
+    b.notes.push(note);
+    this.noteDrag = { note };
+    this._notesChanged();
+    if (!this.player.playing) this._previewNote(p, 1);
+  }
+
+  _noteDragTo(p, s) {
+    const d = this.noteDrag;
+    if (!d) return;
+    const b = this.baustein;
+    const note = d.note;
+    const next = b.notes.filter((n) => n !== note && n.s > note.s).reduce((m, n) => Math.min(m, n.s), b.steps);
+    const len = Math.max(1, Math.min(s, next - 1) - note.s + 1);
+    if (len === note.len && p === note.p) return;
+    const newPitch = p !== note.p;
+    note.len = len;
+    note.p = p;
+    this._notesChanged();
+    if (newPitch && !this.player.playing) this._previewNote(p, 1);
+  }
+
+  _notesChanged() {
+    const b = this.baustein;
+    const keep = this.noteDrag && this.noteDrag.note;
+    b.notes = cleanNotes(b.notes, b.steps);
+    // Das Objekt des gerade gezogenen Tons beibehalten, damit das Weiterziehen klappt.
+    if (keep) {
+      const same = b.notes.find((n) => n.s === keep.s);
+      if (same) { Object.assign(keep, same); b.notes[b.notes.indexOf(same)] = keep; }
+    }
+    resolveAll(this.song);
+    this._paintNotes();
+    this._renderHeader();
+    this.onChange();
+  }
+
+  _previewNote(p, steps) {
+    const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
+    this.sound.playNote(this.baustein.sound, p, steps * sec);
   }
 
   _set(inst, s, v, cell, audible) {

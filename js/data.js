@@ -3,13 +3,16 @@
 // Zeit wird in Schlägen gemessen. 4 Schläge sind 1 Takt, ein Schlag hat 4 Schritte im Raster.
 // Ein Baustein hat Name, Farbe und Symbol und ist entweder
 //   - ein Drum-Raster (kind 'drum'), oder
+//   - ein Bass/Synth-Raster (kind 'synth'): eine Klangfarbe und Töne mit Höhe und Länge
+//     (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps }]), oder
 //   - ein Kombi-Baustein (kind 'kombi'): eine kleine Zeitleiste aus anderen Bausteinen.
 //     Seine Teile (children) sind wieder nur Referenzen, er kann also auch andere Kombis enthalten.
 // Ein Clip ist eine Referenz auf einen Baustein an einer Stelle in einer Ebene.
 // Ändert man den Baustein, ändern sich alle Clips (und alle Kombis) mit, weil sie nur auf ihn zeigen.
-// b.resolved ist das fertig zusammengerechnete Raster eines Bausteins, egal welcher Art.
+// b.resolved ist das fertig zusammengerechnete Drum-Raster eines Bausteins, egal welcher Art,
+// b.resolvedNotes sind alle Töne darin (auch aus den Teilen einer Kombi), b.notesAt dieselben nach Start-Step.
 
-import { INSTRUMENTS } from './instruments.js';
+import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
 export const STEPS_PER_BEAT = 4;
@@ -68,6 +71,13 @@ function demoSong() {
       openhat: 'x... .... x... ....',
       clap:    '.... .... .... x.xx',
     }) },
+    rumble: { name: 'Rumble', symbol: '🌋', color: '#f15bb5', kind: 'synth', sound: 'rumble', steps: 16, notes: [
+      { s: 1, p: 0, len: 3 }, { s: 5, p: 0, len: 3 }, { s: 9, p: 0, len: 3 }, { s: 13, p: 3, len: 3 },
+    ] },
+    acid:   { name: 'Acid-Linie', symbol: '🧪', color: '#ffe8a3', kind: 'synth', sound: 'acid', steps: 16, notes: [
+      { s: 0, p: 0, len: 1 }, { s: 2, p: 12, len: 1 }, { s: 3, p: 0, len: 1 }, { s: 6, p: 3, len: 1 },
+      { s: 8, p: 0, len: 2 }, { s: 10, p: 7, len: 1 }, { s: 11, p: 0, len: 1 }, { s: 14, p: 10, len: 1 }, { s: 15, p: 12, len: 1 },
+    ] },
     drop:   { name: 'Drop-Paket', symbol: '💣', color: '#9b8cff', kind: 'kombi', steps: 64, children: [
       { baustein: 'gabber', start: 0, lane: 0 }, { baustein: 'gabber', start: 4, lane: 0 },
       { baustein: 'gabber', start: 8, lane: 0 }, { baustein: 'gabber', start: 12, lane: 0 },
@@ -104,6 +114,10 @@ function demoSong() {
   once('e3', 'wirbel', 78);
   once('e3', 'crash', 80);
   repeat('e1', 'drop', 80, 112);
+  repeat('e4', 'rumble', 32, 64);
+  repeat('e4', 'rumble', 80, 112);
+  repeat('e5', 'acid', 48, 64);
+  repeat('e5', 'acid', 96, 112);
   repeat('e1', 'bumm', 112, 124);
   repeat('e2', 'hihat', 112, 120);
 
@@ -221,9 +235,10 @@ function hydrate(raw) {
 function serialize(song) {
   const bausteine = {};
   for (const [id, b] of Object.entries(song.bausteine)) {
-    bausteine[id] = b.kind === 'kombi'
-      ? { name: b.name, symbol: b.symbol, color: b.color, kind: 'kombi', steps: b.steps, children: b.children }
-      : { name: b.name, symbol: b.symbol, color: b.color, steps: b.steps, pattern: b.pattern };
+    const base = { name: b.name, symbol: b.symbol, color: b.color };
+    if (b.kind === 'kombi') bausteine[id] = { ...base, kind: 'kombi', steps: b.steps, children: b.children };
+    else if (b.kind === 'synth') bausteine[id] = { ...base, kind: 'synth', steps: b.steps, sound: b.sound, notes: b.notes };
+    else bausteine[id] = { ...base, steps: b.steps, pattern: b.pattern };
   }
   return {
     tempo: song.tempo, songBars: song.songBars, nextId: song.nextId,
@@ -312,6 +327,13 @@ export function normalize(b) {
     b.steps = KOMBI_LENGTHS.includes(b.steps) ? b.steps : 64;
     b.children = (b.children || []).map(({ baustein, start, lane }) => ({ baustein, start: start || 0, lane: lane || 0 }));
     delete b.pattern;
+  } else if (b.kind === 'synth') {
+    b.steps = DRUM_LENGTHS.includes(b.steps) ? b.steps : 16;
+    b.sound = SYNTH_BY_ID[b.sound] ? b.sound : SYNTHS[0].id;
+    b.notes = cleanNotes(b.notes, b.steps);
+    // Leeres Drum-Raster, damit alles, was Drums zusammenrechnet, auch mit Synth-Bausteinen klappt.
+    b.pattern = {};
+    for (const inst of INSTRUMENTS) b.pattern[inst.id] = new Array(b.steps).fill(0);
   } else {
     b.kind = 'drum';
     b.steps = DRUM_LENGTHS.includes(b.steps) ? b.steps : 16;
@@ -325,10 +347,34 @@ export function normalize(b) {
   return b;
 }
 
+// Töne aufräumen: nur gültige, nach Start sortiert, ohne Überlappung (ein Ton zur Zeit).
+// Ein Ton, der in den nächsten hineinragt, wird dort abgeschnitten.
+export function cleanNotes(notes, steps) {
+  const byStart = new Map();
+  for (const n of Array.isArray(notes) ? notes : []) {
+    const s = Math.round(n && n.s), p = Math.round(n && n.p), len = Math.round(n && n.len) || 1;
+    if (!(s >= 0 && s < steps) || !(p >= PITCH_MIN && p <= PITCH_MAX)) continue;
+    byStart.set(s, { s, p, len: Math.max(1, len) });
+  }
+  const out = [...byStart.values()].sort((a, b) => a.s - b.s);
+  out.forEach((n, i) => {
+    const end = i + 1 < out.length ? out[i + 1].s : steps;
+    n.len = Math.min(n.len, end - n.s);
+  });
+  return out;
+}
+
 // Länge ändern. Drum-Raster: beim Verlängern wird das Vorhandene wiederholt, beim Kürzen abgeschnitten.
 // Kombi: Teile hinter dem Ende bleiben gespeichert, klingen aber nicht (bis man wieder verlängert).
 export function setLength(b, steps) {
-  if (b.kind !== 'kombi') {
+  if (b.kind === 'synth') {
+    const old = b.steps;
+    const notes = [];
+    for (let off = 0; off < steps; off += old) {
+      for (const n of b.notes) if (off + n.s < steps) notes.push({ ...n, s: off + n.s });
+    }
+    b.notes = notes;
+  } else if (b.kind !== 'kombi') {
     for (const inst of INSTRUMENTS) {
       const row = b.pattern[inst.id];
       b.pattern[inst.id] = Array.from({ length: steps }, (_, i) => row[i % row.length]);
@@ -345,7 +391,11 @@ export function newBaustein(song, from, kind = 'drum') {
   let b;
   if (from) {
     b = { name: from.name + ' Kopie', symbol: from.symbol, color: from.color, kind: from.kind, steps: from.steps,
-      pattern: structuredClone(from.pattern), children: structuredClone(from.children) };
+      pattern: structuredClone(from.pattern), children: structuredClone(from.children),
+      sound: from.sound, notes: structuredClone(from.notes) };
+  } else if (kind === 'synth') {
+    const syn = SYNTHS[0];
+    b = { name: 'Bass ' + count, symbol: syn.symbol, color: COLORS[(count + 5) % COLORS.length], kind: 'synth', steps: 16, sound: syn.id, notes: [] };
   } else if (kind === 'kombi') {
     b = { name: 'Kombi ' + count, symbol: '📦', color: COLORS[count % COLORS.length], kind: 'kombi', steps: 64, children: [] };
   } else {
@@ -390,12 +440,15 @@ export function kombiUses(song, id) {
 // Wird nach jeder Änderung aufgerufen; das geht schnell genug.
 export function resolveAll(song) {
   const done = new Map();
+  const notesDone = new Map();
   const resolve = (id, stack) => {
     if (done.has(id)) return done.get(id);
     const b = song.bausteine[id];
     let res;
+    let notes = [];
     if (b.kind !== 'kombi') {
       res = b.pattern;
+      if (b.kind === 'synth') notes = b.notes.map((n) => ({ ...n, sound: b.sound }));
     } else {
       res = {};
       for (const inst of INSTRUMENTS) res[inst.id] = new Array(b.steps).fill(0);
@@ -409,14 +462,22 @@ export function resolveAll(song) {
           const src = r[inst.id], dst = res[inst.id];
           for (let s = 0; s < cb.steps && off + s < b.steps; s++) if (src[s]) dst[off + s] = 1;
         }
+        for (const n of notesDone.get(c.baustein)) {
+          const s = off + n.s;
+          if (s < b.steps) notes.push({ ...n, s, len: Math.min(n.len, b.steps - s) });
+        }
       }
       stack.delete(id);
     }
     done.set(id, res);
+    notesDone.set(id, notes);
     return res;
   };
   for (const [id, b] of Object.entries(song.bausteine)) {
     b.resolved = resolve(id, new Set());
+    b.resolvedNotes = notesDone.get(id);
+    b.notesAt = new Array(b.steps);
+    for (const n of b.resolvedNotes) (b.notesAt[n.s] ||= []).push(n);
     b.curve = curveOf(b);
   }
 }
@@ -436,6 +497,15 @@ function curveOf(b) {
         if (v < 0.01) break;
         if (v > curve[i]) curve[i] = v;
       }
+    }
+  }
+  // Töne: ein Block, so lang wie der Ton, der leicht abfällt.
+  for (const note of b.resolvedNotes) {
+    const start = note.s * RES_PER_STEP;
+    const end = Math.min(n, (note.s + note.len) * RES_PER_STEP);
+    for (let i = start; i < end; i++) {
+      const v = 0.55 - 0.15 * ((i - start) / Math.max(1, end - start)) + (i === start ? 0.1 : 0);
+      if (v > curve[i]) curve[i] = v;
     }
   }
   return curve;

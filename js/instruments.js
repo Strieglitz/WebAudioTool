@@ -10,3 +10,23 @@ export const INSTRUMENTS = [
   { id: 'hat',     name: 'Hi-Hat',        peak: 0.4,  decay: 1.2 },
   { id: 'openhat', name: 'Offene Hi-Hat', peak: 0.5,  decay: 5 },
 ];
+
+// Klangfarben für Bass- und Synth-Bausteine. Statt Noten gibt es nur "höher" und "tiefer":
+// 0 ist der Grundton, +12 ist derselbe Ton eine Etage höher, −12 eine Etage tiefer.
+// root = Frequenz des Grundtons in Hz. Alle Klangfarben haben denselben Grundton (A),
+// nur in einer anderen Lage, damit Bass und Synth immer zusammenpassen.
+export const SYNTHS = [
+  { id: 'rumble', name: 'Rumble-Bass', symbol: '🌋', root: 55,  tip: 'Tiefes, verzerrtes Grollen zwischen den Kicks. Typisch für Hardtechno.' },
+  { id: 'sub',    name: 'Sub-Bass',    symbol: '🌊', root: 55,  tip: 'Ganz weicher, tiefer Bass. Man spürt ihn mehr, als man ihn hört.' },
+  { id: 'acid',   name: 'Acid',        symbol: '🧪', root: 110, tip: 'Quietschender, zwitschernder Synth-Bass. Klingt am besten mit vielen kurzen Tönen.' },
+  { id: 'hoover', name: 'Hoover',      symbol: '🌀', root: 220, tip: 'Der fette, schräge Rave-Sound aus Gabber und Hardcore. Gut mit langen Tönen.' },
+  { id: 'stab',   name: 'Rave-Stab',   symbol: '⚡', root: 220, tip: 'Kurzer, harter Akkord-Schlag. Ein Klick klingt gleich nach mehreren Tönen.' },
+];
+export const SYNTH_BY_ID = Object.fromEntries(SYNTHS.map((s) => [s.id, s]));
+
+export const PITCH_MIN = -12;
+export const PITCH_MAX = 12;
+// Töne, die immer gut zusammen klingen (eine dunkle Tonleiter, passt zu Techno).
+// Wird im Editor als "Nur passende Töne" angeboten, damit man nichts über Musiktheorie wissen muss.
+const GOOD = [0, 2, 3, 5, 7, 8, 10];
+export function isGoodPitch(p) { return GOOD.includes(((p % 12) + 12) % 12); }
