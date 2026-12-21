@@ -85,32 +85,43 @@ export class Sound {
 
   get now() { return this.ensure().currentTime; }
 
-  play(id, time) {
+  // Ziel für einen einzelnen Schlag: der Regler des Sounds, bei gain != 1 mit eigenem Lautstärke-Glied davor.
+  _target(id, gain) {
+    const bus = this.bus(id);
+    if (gain === undefined || gain === 1) return bus;
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    g.connect(bus);
+    return g;
+  }
+
+  // gain: Lautstärke dieses Schlags (aus der Lautstärke des Bausteins), 1 = normal.
+  play(id, time, gain = 1) {
     const ctx = this.ensure();
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const smp = this.sampleBuffers[id];
     if (smp) {
       const src = ctx.createBufferSource();
       src.buffer = smp;
-      src.connect(this.bus(id));
+      src.connect(this._target(id, gain));
       src.start(t);
       return;
     }
     if (id.startsWith('smp_')) return; // Sample noch nicht geladen
     const fn = this[id];
     if (typeof fn !== 'function') return;
-    this.dest = this.bus(id);
+    this.dest = this._target(id, gain);
     fn.call(this, ctx, t);
   }
 
   // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden.
-  playNote(soundId, p, dur, time) {
+  playNote(soundId, p, dur, time, gain = 1) {
     const ctx = this.ensure();
     const syn = SYNTH_BY_ID[soundId];
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const f = syn.root * Math.pow(2, p / 12);
-    this.dest = this.bus(soundId);
+    this.dest = this._target(soundId, gain);
     this['_syn_' + soundId](ctx, t, f, Math.max(0.05, dur));
   }
 

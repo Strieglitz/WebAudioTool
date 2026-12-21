@@ -555,3 +555,22 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-label-edit { width: 100%; min-width: 0; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #3a4152; border-radius: 5px; padding: 0.2rem 0.3rem; }
 .ed-add-sample { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.3rem; font-size: 12px; }
 .editor.file-over { outline: 2px dashed #ffd166; outline-offset: -4px; }
+
+/* ---------- Lautstärke pro Baustein ---------- */
+.ed-vol { display: flex; align-items: center; gap: 0.35rem; font-size: 13px; color: #c7cddb; }
+.ed-vol input { width: 7rem; accent-color: var(--c, #2e9a68); cursor: pointer; }
+.ed-vol-val { font-size: 12px; color: #9aa3b8; min-width: 2.8rem; font-variant-numeric: tabular-nums; }
+
+/* ---------- Sound-Bibliothek ---------- */
+.sounds-lib { --c: #ffd166; }
+.sounds-lib.file-over { outline: 2px dashed #ffd166; outline-offset: 4px; border-radius: 8px; }
+.sound-card { --c: #ffd166; cursor: pointer; }
+.sound-card:not(.in-song) { opacity: 0.8; border-style: dashed; }
+.sound-card .card-title { color: #ffd166; }
+.sound-foot { display: flex; align-items: center; gap: 0.3rem; }
+.sound-foot .card-meta { flex: 1; }
+.sound-use { width: auto; padding: 0 0.35rem; height: 18px; }
+.sound-del { height: 18px; }
+.sound-del.danger { width: auto; padding: 0 0.3rem; border-color: #ff4d6d; color: #ff8fa3; }
+.sound-msg { font-size: 12px; max-width: 12rem; }
+.mix-intro { font-size: 12px; line-height: 1.35; margin-bottom: 0.2rem; }
