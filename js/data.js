@@ -491,6 +491,23 @@ export function setLength(b, steps) {
   normalize(b);
 }
 
+// Neue leere Ebene ganz unten anlegen. Gibt die Ebene zurück.
+export function addTrack(song) {
+  const free = (n) => !song.tracks.some((t) => t.id === 'e' + n || t.name === 'Ebene ' + n);
+  let n = song.tracks.length + 1;
+  while (!free(n)) n++;
+  const track = { id: 'e' + n, name: 'Ebene ' + n };
+  song.tracks.push(track);
+  return track;
+}
+
+// Ebene mit allem, was darauf liegt, aus dem Song nehmen. Eine Ebene bleibt immer übrig.
+export function removeTrack(song, id) {
+  if (song.tracks.length < 2) return;
+  song.tracks = song.tracks.filter((t) => t.id !== id);
+  song.clips = song.clips.filter((c) => c.track !== id);
+}
+
 export function newBaustein(song, from) {
   let id;
   do { id = 'b' + song.nextId++; } while (song.bausteine[id]);

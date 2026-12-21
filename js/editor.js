@@ -42,6 +42,12 @@ export class Editor {
     this.render();
   }
 
+  // Cursor ins Namensfeld, alter Name markiert: man kann direkt lostippen.
+  focusName() {
+    this.nameInput.focus({ preventScroll: true });
+    this.nameInput.select();
+  }
+
   close() {
     if (this.player.mode === 'baustein') this.player.stop();
     this.id = null;

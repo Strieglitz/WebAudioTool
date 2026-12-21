@@ -1,4 +1,4 @@
-import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addSampleSound, removeSampleSound, renameSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addTrack, removeTrack, addSampleSound, removeSampleSound, renameSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, speedOf } from './placement.js';
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID } from './instruments.js';
@@ -11,7 +11,7 @@ const kindText = (b) => {
   if (b.children.length) parts.push(`📦${b.children.length}`);
   return parts.length ? parts.join(' ') + ' · ' : '';
 };
-import { Timeline } from './timeline.js';
+import { Timeline, ADD_ROW_H } from './timeline.js';
 import { Sound } from './sounds.js';
 import { Player } from './player.js';
 import { Editor, SOUND_DRAG_TYPE } from './editor.js';
@@ -65,10 +65,56 @@ function renderHeads() {
       label.textContent = t.name;
       changed();
     });
+    head.dataset.id = t.id;
     head.appendChild(label);
+    if (song.tracks.length > 1) head.appendChild(trackDelete(t));
     heads.appendChild(head);
   }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'track-add';
+  add.style.height = ADD_ROW_H + 'px';
+  add.textContent = '+ Ebene';
+  add.title = 'Neue leere Ebene anlegen';
+  add.addEventListener('click', () => {
+    const t = addTrack(song);
+    tracksChanged();
+    // Name gleich markiert, damit man direkt lostippen kann.
+    const label = heads.querySelector(`.track-head[data-id="${CSS.escape(t.id)}"] .track-name`);
+    label.focus();
+    getSelection().selectAllChildren(label);
+  });
+  heads.appendChild(add);
   if (song.soundLane.pos !== 'top') heads.appendChild(soundHead());
+}
+
+// Löschen-Knopf einer Ebene. Liegt etwas darauf, muss man zweimal klicken.
+function trackDelete(t) {
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'mini-btn track-del';
+  del.textContent = '✕';
+  del.title = 'Ebene löschen';
+  let armed = false;
+  del.addEventListener('click', () => {
+    const n = song.clips.filter((c) => c.track === t.id).length;
+    if (n && !armed) {
+      armed = true;
+      del.textContent = 'weg?';
+      del.title = `Noch einmal klicken: Ebene löschen, mit ${n === 1 ? 'dem Baustein' : `allen ${n} Bausteinen`} darauf`;
+      del.classList.add('danger');
+      setTimeout(() => { armed = false; del.textContent = '✕'; del.title = 'Ebene löschen'; del.classList.remove('danger'); }, 3000);
+      return;
+    }
+    removeTrack(song, t.id);
+    tracksChanged();
+  });
+  return del;
+}
+
+function tracksChanged() {
+  timeline.tracksChanged();
+  layoutChanged();
 }
 
 // Kopf der Sound-Ebene: Name, Knöpfe (oben/unten, größer/kleiner) und die Namen der Sounds.
@@ -154,7 +200,10 @@ const timeline = new Timeline({
   },
   onSeek: (beat) => {
     updatePosition(beat);
-    if (player.mode === 'song') player.playSong(beat);
+    if (player.mode === 'song') {
+      player.playSong(beat); // hält kurz an und startet neu, deshalb den Knopf wieder auf Stopp stellen
+      updateTransport();
+    }
   },
   onOpen: (id) => openEditor(id),
   onChange: changed,
@@ -294,10 +343,10 @@ function loadSongSamples() {
 })();
 loadSongSamples();
 
-function openEditor(id) {
+function openEditor(id, behavior = 'smooth') {
   editor.open(id);
   renderLibrary();
-  editor.root.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  editor.root.scrollIntoView({ behavior, block: 'nearest' });
 }
 
 // ---------- Abspielen ----------
@@ -520,7 +569,7 @@ function pasteClips() {
   start = Math.max(0, Math.min(start, end - span));
   const maxDr = Math.max(...items.map((it) => it.dr));
   row = Math.max(0, Math.min(row, song.tracks.length - 1 - maxDr));
-  const clips = items.map((it) => ({ track: song.tracks[row + it.dr].id, baustein: it.baustein, start: start + it.dt, ...propsOf(it) }));
+  const clips = items.map((it) => ({ track: song.tracks[Math.min(row + it.dr, song.tracks.length - 1)].id, baustein: it.baustein, start: start + it.dt, ...propsOf(it) }));
   song.clips.push(...clips);
   timeline.select(clips);
   changed();
@@ -579,7 +628,8 @@ function renderLibrary() {
   add.addEventListener('click', () => {
     const id = newBaustein(song, null);
     changed();
-    openEditor(id);
+    openEditor(id, 'instant'); // sanftes Scrollen würde beim Lostippen abbrechen
+    editor.focusName();
   });
   adds.appendChild(add);
   library.appendChild(adds);
