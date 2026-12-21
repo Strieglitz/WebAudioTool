@@ -1,9 +1,15 @@
-import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addSampleSound, removeSampleSound, renameSampleSound, resolveAll, snapOf, setClipBaustein, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addSampleSound, removeSampleSound, renameSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID } from './instruments.js';
 
-// Kurzer Hinweis, was für ein Baustein das ist (leer bei Drums).
-const kindText = (b) => (b.kind === 'kombi' ? 'Kombi · ' : b.kind === 'synth' ? `${SYNTH_BY_ID[b.sound].name} · ` : '');
+// Kurzer Hinweis, was im Baustein steckt: 🥁 Drums, 🎹 Töne, 📦 andere Bausteine.
+const kindText = (b) => {
+  const parts = [];
+  if (Object.values(b.pattern).some((row) => row.some((v) => v))) parts.push('🥁');
+  if (b.notes.length) parts.push('🎹');
+  if (b.children.length) parts.push(`📦${b.children.length}`);
+  return parts.length ? parts.join(' ') + ' · ' : '';
+};
 import { Timeline } from './timeline.js';
 import { Sound } from './sounds.js';
 import { Player } from './player.js';
@@ -136,9 +142,9 @@ const timeline = new Timeline({
     const title = document.createElement('strong');
     title.style.color = b.color;
     title.textContent = `${b.symbol} ${b.name}`;
-    const kombi = b.kind === 'kombi' ? `Kombi aus ${b.children.length} Teilen · ` : kindText(b);
+    const kombi = kindText(b);
     tooltip.append(title, document.createElement('br'),
-      `${kombi}${b.bars} ${taktWort(b.bars)} lang · kommt ${uses}× vor`, document.createElement('br'));
+      `${kombi}${lengthText(b.steps)} lang · kommt ${uses}× vor`, document.createElement('br'));
     const muted = document.createElement('span');
     muted.className = 'muted';
     muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen`;
@@ -383,6 +389,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '0') timeline.fit();
   else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) setMixer(mixerPanel.hidden);
+  else if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey && timeline.selection.size) repeatSelection();
   else if (e.key === 'v' || e.key === 'V') setView(timeline.view === 'steps' ? 'curve' : 'steps');
   else if (e.key === 'ArrowRight') timeline.panBy(timeline.visibleBeats * 0.2);
   else if (e.key === 'ArrowLeft') timeline.panBy(-timeline.visibleBeats * 0.2);
@@ -451,6 +458,25 @@ selReplace.addEventListener('change', () => {
   changed();
 });
 document.getElementById('sel-del').addEventListener('click', () => timeline.removeSelected());
+
+// Auswahl direkt dahinter noch einmal einsetzen. Danach sind die neuen Kopien ausgewählt,
+// so dass jeder weitere Klick noch eine Wiederholung anhängt.
+function repeatSelection() {
+  const sel = [...timeline.selection];
+  if (!sel.length) return;
+  const lenOf = (c) => song.bausteine[c.baustein].steps / STEPS_PER_BEAT;
+  const from = Math.min(...sel.map((c) => c.start));
+  const to = Math.max(...sel.map((c) => c.start + lenOf(c)));
+  const shift = to - from;
+  const end = song.songBars * BEATS_PER_BAR;
+  const copies = sel.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start + shift }))
+    .filter((c) => c.start + lenOf(c) <= end);
+  if (!copies.length) return;
+  song.clips.push(...copies);
+  timeline.select(copies);
+  changed();
+}
+document.getElementById('sel-rep').addEventListener('click', repeatSelection);
 document.getElementById('sel-clear').addEventListener('click', () => timeline.clearSelection());
 
 // ---------- Bibliothek ----------
@@ -474,8 +500,8 @@ function renderLibrary() {
     canvas.height = 36;
     const meta = document.createElement('div');
     meta.className = 'card-meta';
-    meta.textContent = `${kindText(b)}${b.bars} ${taktWort(b.bars)} · ${uses[id] || 0}× im Song${b.volume !== 1 ? ` · 🔊 ${Math.round(b.volume * 100)} %` : ''}`;
-    if (b.kind === 'kombi') card.classList.add('kombi-card');
+    meta.textContent = `${kindText(b)}${lengthText(b.steps)} · ${uses[id] || 0}× im Song${b.volume !== 1 ? ` · 🔊 ${Math.round(b.volume * 100)} %` : ''}`;
+    if (b.children.length) card.classList.add('kombi-card');
     card.append(title, canvas, meta);
     drawPreview(canvas, song, b, 160, 36, timeline.view);
     card.addEventListener('mouseenter', () => { if (!drag) { timeline.hover = { baustein: id }; timeline.requestDraw(); } });
@@ -485,23 +511,17 @@ function renderLibrary() {
   }
   const adds = document.createElement('div');
   adds.className = 'add-cards';
-  for (const [kind, text, tip] of [
-    ['drum', '+ Neuer Baustein', 'Ein leeres Drum-Raster'],
-    ['synth', '+ Bass / Synth', 'Ein leeres Ton-Raster mit Klangfarben wie Rumble-Bass, Acid oder Hoover'],
-    ['kombi', '+ Neue Kombi', 'Ein Baustein, der aus anderen Bausteinen besteht'],
-  ]) {
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.className = 'card add-card';
-    add.textContent = text;
-    add.title = tip;
-    add.addEventListener('click', () => {
-      const id = newBaustein(song, null, kind);
-      changed();
-      openEditor(id);
-    });
-    adds.appendChild(add);
-  }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'card add-card';
+  add.textContent = '+ Neuer Baustein';
+  add.title = 'Ein leerer Baustein. Darin kannst du Drums, Töne und andere Bausteine kombinieren.';
+  add.addEventListener('click', () => {
+    const id = newBaustein(song, null);
+    changed();
+    openEditor(id);
+  });
+  adds.appendChild(add);
   library.appendChild(adds);
 }
 

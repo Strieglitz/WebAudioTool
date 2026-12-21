@@ -574,3 +574,15 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .sound-del.danger { width: auto; padding: 0 0.3rem; border-color: #ff4d6d; color: #ff8fa3; }
 .sound-msg { font-size: 12px; max-width: 12rem; }
 .mix-intro { font-size: 12px; line-height: 1.35; margin-bottom: 0.2rem; }
+
+/* ---------- Ein Baustein, drei Bereiche ---------- */
+.ed-sec { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid #2c3242; }
+.ed-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; margin-bottom: 0.4rem; }
+.ed-sec-title { font-weight: 600; font-size: 13px; color: #dfe3ec; }
+.ed-sec-tip { font-size: 12px; flex: 1; }
+.ed-sec-hide { margin-left: auto; }
+.ed-sounds { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.ed-sound.used::after { content: ' •'; color: var(--c); }
+.cell.ghost { background: color-mix(in srgb, var(--c) 28%, #1f2330); border-color: color-mix(in srgb, var(--c) 35%, #2c3242); }
+.ed-adds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.6rem; font-size: 12px; }
+.ed-sec-parts .ed-kombi { margin-top: 0; }
