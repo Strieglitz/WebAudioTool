@@ -4,6 +4,7 @@
 // Es gibt nur eine Sorte Baustein. Er hat Name, Farbe, Symbol, Länge und Lautstärke und kann gleichzeitig enthalten:
 //   - Drum-Schläge (pattern: eine Zeile pro Sound),
 //   - Töne (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps, sound: Klangfarbe }]),
+//   - instruments: welche Instrumente im Editor zu sehen sind (Drum-Zeilen, eigene Sounds und Bass/Synth-Klangfarben),
 //   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
 //     ein Baustein kann also auch Bausteine enthalten, die wieder Bausteine enthalten.
 // Alte Songs mit getrennten Sorten (kind 'drum', 'synth', 'kombi') werden beim Laden umgewandelt.
@@ -298,7 +299,7 @@ function cleanSamples(list) {
 
 // ---------- Eigene Samples im Song ----------
 
-// Neues Sample als zusätzliche Zeile im Drum-Raster anlegen.
+// Neues Sample in den Song nehmen. In einen Baustein kommt es erst mit addInstrument().
 export function addSampleSound(song, meta) {
   song.samples.push(meta);
   setSampleSounds(song.samples);
@@ -318,7 +319,10 @@ export function renameSampleSound(song, id, name) {
 export function removeSampleSound(song, id) {
   song.samples = song.samples.filter((x) => x.id !== id);
   setSampleSounds(song.samples);
-  for (const b of Object.values(song.bausteine)) if (b.pattern) delete b.pattern[id];
+  for (const b of Object.values(song.bausteine)) {
+    delete b.pattern[id];
+    b.instruments = b.instruments.filter((x) => x !== id);
+  }
   delete song.free[id];
   delete song.volumes[id];
   delete song.muted[id];
@@ -331,7 +335,7 @@ function serialize(song) {
   for (const [id, b] of Object.entries(song.bausteine)) {
     const base = { name: b.name, symbol: b.symbol, color: b.color };
     if (b.volume !== 1) base.volume = b.volume;
-    bausteine[id] = { ...base, steps: b.steps };
+    bausteine[id] = { ...base, steps: b.steps, instruments: b.instruments };
     // Nur gespeicherte Drum-Zeilen, in denen etwas angeklickt ist.
     const pattern = {};
     for (const [k, row] of Object.entries(b.pattern)) if (row.some((v) => v)) pattern[k] = row;
@@ -448,10 +452,55 @@ export function normalize(b) {
     c.lane = c.lane || 0;
     cleanProps(c);
   }
+  b.instruments = cleanInstruments(b);
   // Lautstärke des Bausteins (1 = normal, 0 bis 1.5). Gilt für alles darin und an jeder Stelle, an der er vorkommt.
   b.volume = Number.isFinite(b.volume) ? Math.max(0, Math.min(1.5, b.volume)) : 1;
   b.bars = b.steps / STEPS_PER_BAR;
   return b;
+}
+
+// Welche Instrumente zeigt der Editor? Alles, was benutzt wird, ist immer dabei, dazu das selbst Hinzugefügte.
+// Neue Bausteine und alte Songs (ohne Liste) starten mit den festen Drums, außer sie bestehen nur aus Tönen oder Bausteinen.
+function cleanInstruments(b) {
+  const used = usedInstruments(b);
+  let listed = b.instruments;
+  if (!Array.isArray(listed)) {
+    const drums = INSTRUMENTS.some((i) => used.has(i.id)) || (!b.notes.length && !b.children.length);
+    listed = drums ? INSTRUMENTS.filter((i) => !i.sample).map((i) => i.id) : [];
+  }
+  const keep = new Set([...listed, ...used]);
+  return [...INSTRUMENTS, ...SYNTHS].map((i) => i.id).filter((id) => keep.has(id));
+}
+
+function usedInstruments(b) {
+  const used = new Set(b.notes.map((n) => n.sound));
+  for (const inst of INSTRUMENTS) if (b.pattern[inst.id].some((v) => v)) used.add(inst.id);
+  return used;
+}
+
+// Wie viele Schläge oder Töne hat ein Instrument in diesem Baustein?
+export function instrumentUses(b, id) {
+  if (SYNTH_BY_ID[id]) return b.notes.filter((n) => n.sound === id).length;
+  return (b.pattern[id] || []).filter((v) => v).length;
+}
+
+export function addInstrument(b, id) {
+  if (!b.instruments.includes(id)) b.instruments.push(id);
+  normalize(b);
+}
+
+// Instrument aus einem Baustein nehmen, mit allen seinen Schlägen oder Tönen darin. Andere Bausteine bleiben, wie sie sind.
+// Ein eigener Sound, den danach nichts mehr im Song benutzt, verschwindet auch aus dem Song (nicht aus der Bibliothek).
+export function removeInstrument(song, b, id) {
+  b.instruments = b.instruments.filter((x) => x !== id);
+  b.notes = b.notes.filter((n) => n.sound !== id);
+  delete b.pattern[id];
+  normalize(b);
+  const orphan = song.samples.some((s) => s.id === id)
+    && !Object.values(song.bausteine).some((x) => x.instruments.includes(id))
+    && !song.free[id].some((v) => v);
+  if (orphan) removeSampleSound(song, id);
+  else resolveAll(song);
 }
 
 // Töne aufräumen: nur gültige, nach Start sortiert, pro Klangfarbe ohne Überlappung (ein Ton zur Zeit).
@@ -515,7 +564,7 @@ export function newBaustein(song, from) {
   let b;
   if (from) {
     b = { name: from.name + ' Kopie', symbol: from.symbol, color: from.color, steps: from.steps,
-      pattern: structuredClone(from.pattern), children: structuredClone(from.children),
+      instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
       notes: structuredClone(from.notes), volume: from.volume };
   } else {
     b = { name: 'Baustein ' + count, symbol: SYMBOLS[count % SYMBOLS.length], color: COLORS[count % COLORS.length], steps: 16, pattern: {} };

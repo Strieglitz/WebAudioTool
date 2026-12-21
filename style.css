@@ -579,11 +579,10 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-label-wrap { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .ed-label-wrap .ed-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-label.sample { color: #ffd166; }
-.ed-sample-del { flex: none; opacity: 0.6; }
-.ed-sample-del:hover, .ed-sample-del.danger { opacity: 1; }
-.ed-sample-del.danger { width: auto; padding: 0 0.3rem; border-color: #ff4d6d; color: #ff8fa3; }
+.ed-inst-del { flex: none; opacity: 0.6; }
+.ed-inst-del:hover, .ed-inst-del.danger { opacity: 1; }
+.ed-inst-del.danger { width: auto; padding: 0 0.3rem; border-color: #ff4d6d; color: #ff8fa3; }
 .ed-label-edit { width: 100%; min-width: 0; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #3a4152; border-radius: 5px; padding: 0.2rem 0.3rem; }
-.ed-add-sample { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.3rem; font-size: 12px; }
 .editor.file-over { outline: 2px dashed #ffd166; outline-offset: -4px; }
 
 /* ---------- Lautstärke pro Baustein ---------- */
@@ -614,7 +613,9 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-sounds { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .ed-sound.used::after { content: ' •'; color: var(--c); }
 .cell.ghost { background: color-mix(in srgb, var(--c) 28%, #1f2330); border-color: color-mix(in srgb, var(--c) 35%, #2c3242); }
-.ed-adds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.6rem; font-size: 12px; }
+.ed-adds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; margin-top: 0.6rem; padding: 0.5rem 0.7rem; font-size: 12px; background: #1c2029; border: 1px solid #2c3242; border-radius: 8px; }
+.ed-add-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.ed-sound-tab { display: inline-flex; align-items: center; gap: 1px; }
 .ed-sec-parts .ed-kombi { margin-top: 0; }
 
 .sound-wave { position: relative; width: 160px; }
