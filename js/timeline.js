@@ -235,6 +235,7 @@ export class Timeline {
     const pointers = new Map();
     let lastPinch = null;
     let move = null; // Clip(s), die gerade gezogen werden
+    let fill = null; // Clip am rechten Rand (oder mit Alt) nach rechts aufziehen: füllt mit Wiederholungen
     let paint = null; // Malen in der Sound-Ebene { value, pointerId }
     let boxing = null; // Auswahl-Kästchen { pointerId, add, base }
     c.addEventListener('pointerdown', (e) => {
@@ -268,7 +269,14 @@ export class Timeline {
       c.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
       const clip = pointers.size === 1 && e.button === 0 ? this.clipAt(e.offsetX, e.offsetY) : null;
-      if (clip) {
+      if (clip && (e.altKey || this.atRightEdge(clip, e.offsetX))) {
+        // Aufziehen: am rechten Rand anfassen (oder mit Alt irgendwo) und nach rechts ziehen.
+        const len = this.song.bausteine[clip.baustein].steps / STEPS_PER_BEAT;
+        fill = { clip, len, copies: [] };
+        move = null;
+        this.select([clip]);
+        this.onHover(null);
+      } else if (clip) {
         // Klick auf einen nicht ausgewählten Clip: nur ihn auswählen (mit Shift: dazunehmen).
         const wasSelected = this.selection.has(clip);
         if (!wasSelected) this.select([clip], e.shiftKey);
@@ -305,7 +313,27 @@ export class Timeline {
       }
       const cur = { x: e.offsetX, y: e.offsetY };
       pointers.set(e.pointerId, cur);
-      if (boxing && pointers.size === 1) {
+      if (fill && pointers.size === 1) {
+        // So viele Wiederholungen direkt hintereinander, bis die Maus erreicht ist (höchstens bis Song-Ende).
+        const { clip, len } = fill;
+        const beat = this.startBeat + e.offsetX / this.pxPerBeat;
+        const max = Math.floor((this.songBeats - clip.start - len) / len + 1e-9);
+        const want = clamp(Math.ceil((beat - clip.start - len) / len - 0.25), 0, Math.max(0, max));
+        if (want !== fill.copies.length) {
+          while (fill.copies.length > want) {
+            const cp = fill.copies.pop();
+            this.song.clips.splice(this.song.clips.indexOf(cp), 1);
+          }
+          while (fill.copies.length < want) {
+            const cp = { track: clip.track, baustein: clip.baustein, start: clip.start + len * (fill.copies.length + 1) };
+            fill.copies.push(cp);
+            this.song.clips.push(cp);
+          }
+          this.selection = new Set([clip, ...fill.copies]);
+          this.onSelect();
+          this.requestDraw();
+        }
+      } else if (boxing && pointers.size === 1) {
         this.box.x1 = e.offsetX;
         this.box.y1 = e.offsetY;
         const { x0, y0, x1, y1 } = this.box;
@@ -361,6 +389,10 @@ export class Timeline {
           boxing = null;
           this.box = null;
           this.requestDraw();
+        }
+        if (fill) {
+          if (fill.copies.length) this.onChange();
+          fill = null;
         }
         if (move && move.moved) this.onChange();
         else if (move && move.wasSelected && e.type === 'pointerup') {
@@ -442,10 +474,18 @@ export class Timeline {
     return null;
   }
 
+  // Ist die Maus am rechten Rand eines Clips (dort kann man ihn aufziehen)?
+  atRightEdge(clip, x) {
+    const len = this.song.bausteine[clip.baustein].steps / STEPS_PER_BEAT;
+    const x1 = this._x(clip.start + len);
+    const w = x1 - this._x(clip.start);
+    return x >= x1 - Math.min(10, Math.max(4, w * 0.35)) && x <= x1 + 1;
+  }
+
   _updateHover(x, y, clientX, clientY) {
     const clip = this.clipAt(x, y);
     const sound = this.inSound(y);
-    this.canvas.style.cursor = y < RULER_H ? 'pointer' : clip ? 'move' : sound ? (this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
+    this.canvas.style.cursor = y < RULER_H ? 'pointer' : clip ? (this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
     this.canvas.title = sound && this.stepPx < MIN_CELL_PX ? 'Klicken zum Hineinzoomen, dann kannst du einzelne Kästchen setzen' : '';
     this._setHover(clip, clientX, clientY);
   }

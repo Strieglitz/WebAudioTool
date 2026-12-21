@@ -147,7 +147,7 @@ const timeline = new Timeline({
       `${kombi}${lengthText(b.steps)} lang · kommt ${uses}× vor`, document.createElement('br'));
     const muted = document.createElement('span');
     muted.className = 'muted';
-    muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen`;
+    muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen · rechten Rand ziehen: auffüllen`;
     tooltip.append(muted);
     tooltip.hidden = false;
     tooltip.style.left = clientX + 14 + 'px';
