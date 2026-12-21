@@ -1,4 +1,4 @@
-import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, resolveAll, snapOf, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, resolveAll, snapOf, setClipBaustein, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
 import { INSTRUMENTS } from './instruments.js';
 import { Timeline } from './timeline.js';
@@ -17,6 +17,8 @@ const player = new Player(sound, song);
 let saveTimer = 0;
 function changed() {
   resolveAll(song);
+  timeline.pruneSelection();
+  renderSelection();
   timeline.requestDraw();
   if (editor.id) editor.refresh();
   renderLibrary();
@@ -131,7 +133,7 @@ const timeline = new Timeline({
       `${kombi}${b.bars} ${taktWort(b.bars)} lang · kommt ${uses}× vor`, document.createElement('br'));
     const muted = document.createElement('span');
     muted.className = 'muted';
-    muted.textContent = `startet bei ${startBar} · Doppelklick: bearbeiten`;
+    muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen`;
     tooltip.append(muted);
     tooltip.hidden = false;
     tooltip.style.left = clientX + 14 + 'px';
@@ -144,6 +146,7 @@ const timeline = new Timeline({
   onOpen: (id) => openEditor(id),
   onChange: changed,
   onPreview: (id) => { if (!player.playing) sound.play(id); },
+  onSelect: () => renderSelection(),
 });
 renderHeads();
 
@@ -269,16 +272,72 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'v' || e.key === 'V') setView(timeline.view === 'steps' ? 'curve' : 'steps');
   else if (e.key === 'ArrowRight') timeline.panBy(timeline.visibleBeats * 0.2);
   else if (e.key === 'ArrowLeft') timeline.panBy(-timeline.visibleBeats * 0.2);
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && timeline.hover && timeline.hover.start != null) {
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && timeline.selection.size) {
+    e.preventDefault();
+    timeline.removeSelected();
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && timeline.hover && timeline.hover.start != null) {
     e.preventDefault();
     timeline.removeClip(timeline.hover);
-  } else if (e.key === 'Escape' && editor.id) editor.close();
+  } else if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    timeline.select(song.clips);
+  } else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && selectedType()) {
+    openEditor(selectedType());
+  } else if (e.key === 'Escape' && songPanel.hidden) {
+    if (timeline.selection.size) timeline.clearSelection();
+    else if (editor.id) editor.close();
+  }
 });
 // Leertaste soll keine Knöpfe auslösen, sondern immer Play/Stop sein.
 document.addEventListener('keyup', (e) => { if (e.key === ' ' && e.target.tagName === 'BUTTON') e.preventDefault(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === ' ' && e.target.tagName === 'BUTTON') { e.preventDefault(); e.target.blur(); }
 }, true);
+
+// ---------- Auswahl: Leiste unten mit Bearbeiten, Ersetzen, Entfernen ----------
+
+const selBar = document.getElementById('selbar');
+const selInfo = document.getElementById('sel-info');
+const selEdit = document.getElementById('sel-edit');
+const selReplace = document.getElementById('sel-replace');
+
+// Sind alle ausgewählten Clips vom selben Baustein? Dann dessen id, sonst null.
+function selectedType() {
+  const ids = new Set([...timeline.selection].map((c) => c.baustein));
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
+function bausteinOptions(select, placeholder, ids) {
+  select.innerHTML = '';
+  select.add(new Option(placeholder, ''));
+  for (const id of ids) {
+    const b = song.bausteine[id];
+    select.add(new Option(`${b.symbol} ${b.name}`, id));
+  }
+  select.value = '';
+}
+
+function renderSelection() {
+  const sel = [...timeline.selection];
+  selBar.hidden = !sel.length;
+  if (!sel.length) return;
+  const type = selectedType();
+  const b = type && song.bausteine[type];
+  selInfo.textContent = b ? `${b.symbol} ${b.name} × ${sel.length} ausgewählt` : `${sel.length} Bausteine ausgewählt`;
+  selInfo.style.color = b ? b.color : '';
+  selEdit.hidden = !b;
+  bausteinOptions(selReplace, '⇄ Ersetzen durch…', Object.keys(song.bausteine).filter((id) => id !== type));
+}
+
+selEdit.addEventListener('click', () => { if (selectedType()) openEditor(selectedType()); });
+selReplace.addEventListener('change', () => {
+  const id = selReplace.value;
+  if (!id) return;
+  for (const c of timeline.selection) setClipBaustein(song, c, id);
+  changed();
+});
+document.getElementById('sel-del').addEventListener('click', () => timeline.removeSelected());
+document.getElementById('sel-clear').addEventListener('click', () => timeline.clearSelection());
 
 // ---------- Bibliothek ----------
 

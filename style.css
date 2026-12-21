@@ -105,6 +105,30 @@ body {
 
 .muted { color: #8a93a8; }
 
+/* hidden muss immer gewinnen, auch gegen display: flex weiter unten. */
+[hidden] { display: none !important; }
+
+/* ---------- Auswahl in der Zeitleiste ---------- */
+.selbar {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem 0.45rem 0.9rem;
+  background: #171a22;
+  border: 1px solid #7ee0a1;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.sel-info { font-weight: 600; }
+.selbar select { max-width: 14rem; }
+
 /* ---------- Knöpfe ---------- */
 .btn {
   font: inherit;

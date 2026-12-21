@@ -53,7 +53,15 @@
     <div class="overview-label">Übersicht</div>
     <canvas id="minimap"></canvas>
   </section>
-  <p class="hint">Mausrad: zoomen · Shift + Mausrad, seitlich wischen oder freie Fläche ziehen: verschieben · Baustein ziehen: umsetzen (auf Takte; mit Shift auf Beats, mit Strg/Alt auf Steps) · Doppelklick auf Baustein: bearbeiten · Rechtsklick oder Entf: entfernen · Sound-Ebene: reinzoomen und Kästchen anklicken · Klick ins Lineal: Startpunkt · Leertaste: Play/Stopp · Taste 0: ganzer Song · Taste V: Kurve/Raster</p>
+  <p class="hint">Mausrad: zoomen · Shift + Mausrad, seitlich wischen oder mit mittlerer Maustaste ziehen: verschieben · Freie Fläche ziehen: Kästchen zum Auswählen (mit Shift dazunehmen) · Klick auf Baustein: auswählen · Doppelklick: alle gleichen auswählen · Strg+A: alle · Entf: Auswahl entfernen · Esc: Auswahl aufheben · Baustein ziehen: umsetzen (auf Takte; mit Shift auf Beats, mit Strg/Alt auf Steps) · Rechtsklick: entfernen · Sound-Ebene: reinzoomen und Kästchen anklicken · Klick ins Lineal: Startpunkt · Leertaste: Play/Stopp · Taste 0: ganzer Song · Taste V: Kurve/Raster</p>
+
+  <div id="selbar" class="selbar" hidden>
+    <span id="sel-info" class="sel-info"></span>
+    <button id="sel-edit" class="btn small" type="button" title="Diesen Baustein bearbeiten (Enter)">✎ Bearbeiten</button>
+    <select id="sel-replace" class="btn small" title="Nur die ausgewählten Stellen durch einen anderen Baustein ersetzen"></select>
+    <button id="sel-del" class="btn small danger" type="button" title="Ausgewählte Bausteine aus dem Song entfernen (Entf)">🗑 Entfernen</button>
+    <button id="sel-clear" class="mini-btn" type="button" title="Auswahl aufheben (Esc)">✕</button>
+  </div>
 
   <section class="library">
     <div class="library-head">
