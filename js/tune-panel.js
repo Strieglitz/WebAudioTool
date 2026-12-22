@@ -1,0 +1,118 @@
+// Klapp-Feld „Sound verändern“ im Baustein-Editor: drei Regler, Wellenform (grau dahinter: vorher) und Speichern als eigener Sound.
+// Es weiß nicht, ob es für die ganze Spur oder für einen einzelnen Schlag gilt, das regelt der Editor über get und set.
+
+import { Sound } from './sounds.js';
+import { drawWave } from './preview.js';
+import { TUNE_KNOBS, cleanTune, combineTunes, knobText } from './tune.js';
+
+const WAVE_W = 260, WAVE_H = 56;
+const NAME_MAX = 24;
+
+// id, name, color: der Sound. scope: Text, wofür die Regler gelten. before: Regler, die schon darunter liegen (die der Spur bei einem Schlag).
+// get/set: die Regler selbst. listen: einmal anspielen. onSave(tune, name): speichern, gibt einen Hinweis-Text zurück.
+export function tunePanel({ id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, onClose }) {
+  const el = document.createElement('div');
+  el.className = 'tune-panel';
+  el.style.setProperty('--tc', color);
+  el.innerHTML = `
+    <div class="tune-head"><strong class="tune-name"></strong><span class="tune-scope"></span>
+      <button class="mini-btn tune-close" type="button" title="Zuklappen (Esc)" aria-label="Zuklappen">✕</button></div>
+    <div class="tune-body">
+      <div class="tune-wave"><canvas title="So sieht der Sound jetzt aus. Grau dahinter: vorher."></canvas></div>
+      <div class="tune-knobs"></div>
+      <div class="tune-actions">
+        <button class="btn small tune-listen" type="button">▶ Anhören</button>
+        <button class="btn small ghost tune-reset" type="button" title="Alle drei Regler zurück in die Mitte">↺ Zurücksetzen</button>
+      </div>
+      <form class="tune-save">
+        <input class="tune-save-name" maxlength="${NAME_MAX}" aria-label="Name für den neuen Sound">
+        <button class="btn small" type="submit" title="Legt den Sound, so wie er jetzt klingt, unter „Eigene Sounds“ in die Bibliothek. Das Original bleibt.">💾 In Bibliothek</button>
+      </form>
+    </div>
+    <div class="tune-msg muted" role="status"></div>`;
+  const $ = (sel) => el.querySelector(sel);
+  $('.tune-name').textContent = '🎛️ ' + name;
+  $('.tune-scope').textContent = scope;
+  const canvas = $('canvas'), msg = $('.tune-msg'), saveName = $('.tune-save-name'), saveBtn = $('.tune-save button');
+  const all = () => combineTunes(before, get());
+
+  const knobs = TUNE_KNOBS.map((k) => {
+    const box = document.createElement('label');
+    box.className = 'tune-knob';
+    box.title = 'Doppelklick: zurück in die Mitte.';
+    if (k.key === 'pitch' && isFile) box.title += ' Bei eigenen Klang-Dateien wird der Sound dabei auch kürzer oder länger, wie bei einer Schallplatte.';
+    if (k.key === 'len' && isFile) box.title += ' Eigene Klang-Dateien lassen sich nur kürzen.';
+    const less = document.createElement('span');
+    less.textContent = k.less;
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = String(-k.limit);
+    input.max = String(k.key === 'len' && isFile ? 0 : k.limit);
+    input.step = String(k.step);
+    input.dataset.key = k.key;
+    input.setAttribute('aria-label', `${k.less} oder ${k.more}`);
+    const more = document.createElement('span');
+    more.textContent = k.more;
+    const val = document.createElement('output');
+    const change = (v) => { set(cleanTune({ ...get(), [k.key]: v })); update(); };
+    input.addEventListener('input', () => change(Number(input.value)));
+    input.addEventListener('change', () => listen(false));
+    input.addEventListener('dblclick', () => { change(0); listen(false); });
+    // Nach dem Ziehen den Fokus abgeben, damit die Leertaste wieder abspielt.
+    input.addEventListener('pointerup', () => input.blur());
+    box.append(less, input, more, val);
+    $('.tune-knobs').appendChild(box);
+    return { k, input, val };
+  });
+
+  // Vorschlag für den Namen, z. B. „Kick höher härter“, bis man selbst etwas tippt.
+  const suggestion = () => {
+    const words = TUNE_KNOBS.filter(({ key }) => all()?.[key]).map((k) => (all()[k.key] > 0 ? k.more : k.less));
+    return [name, ...words].join(' ').slice(0, NAME_MAX).trim();
+  };
+
+  // Wellenform neu rechnen. Beim Ziehen zählt immer nur der neueste Stand.
+  let busy = false, again = false;
+  const old = Sound.wave(id, before, buffers);
+  const drawWaves = async () => {
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      const [a, b] = await Promise.all([old, Sound.wave(id, all(), buffers)]);
+      const peak = Math.max(maxOf(a.data), maxOf(b.data));
+      const opts = { w: WAVE_W, h: WAVE_H, length: Math.max(a.data.length, b.data.length), peak };
+      drawWave(canvas, a.data, '#4a5266', opts);
+      drawWave(canvas, b.data, color, { ...opts, keep: true });
+    } finally { busy = false; }
+    if (again) { again = false; drawWaves(); }
+  };
+
+  function update() {
+    const t = get();
+    for (const { k, input, val } of knobs) {
+      input.value = String(t?.[k.key] || 0);
+      val.textContent = knobText(k.key, t?.[k.key] || 0);
+    }
+    $('.tune-reset').disabled = !t;
+    saveBtn.disabled = !all();
+    if (!saveName.dataset.typed) saveName.value = suggestion();
+    drawWaves();
+  }
+
+  $('.tune-close').addEventListener('click', onClose);
+  $('.tune-listen').addEventListener('click', () => listen(true));
+  $('.tune-reset').addEventListener('click', () => { set(undefined); update(); listen(false); });
+  saveName.addEventListener('input', () => { saveName.dataset.typed = '1'; });
+  $('.tune-save').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    saveBtn.disabled = true;
+    try { msg.textContent = await onSave(all(), saveName.value.trim() || suggestion()); }
+    catch (err) { msg.textContent = err.message; }
+    saveBtn.disabled = false;
+    saveName.blur();
+  });
+  update();
+  return el;
+}
+
+function maxOf(d) { return d.reduce((m, v) => Math.max(m, Math.abs(v)), 0); }

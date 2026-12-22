@@ -2,7 +2,8 @@
 // Die festen Sounds haben je eine eigene Funktion. Die Varianten der Sound-Bibliothek (library.js)
 // sind Rezepte für wenige gemeinsame Baupläne: _engine_kick, _engine_snare, _engine_clap, _engine_hat, _engine_synth.
 
-import { DRUM_BY_ID, SYNTH_BY_ID } from './instruments.js';
+import { DRUM_BY_ID, SYNTH_BY_ID, sourceOf } from './instruments.js';
+import { lengthFactor, pitchFactor } from './tune.js';
 
 export class Sound {
   constructor() {
@@ -78,14 +79,22 @@ export class Sound {
     this.openHat = null;
   }
 
-  // Einen Sound ohne Lautsprecher berechnen, für die Wellenform auf seiner Karte. Gibt einen AudioBuffer zurück.
-  // seconds: so lang wird gerechnet, bei Bass und Synth klingt der Ton davon noteSec lang.
-  static async render(id, seconds, noteSec) {
+  // Einen Sound ohne Lautsprecher berechnen, für seine Wellenform. Gibt { data, seconds } zurück, ohne die Stille am Ende.
+  // tune: Klang-Regler (siehe tune.js), buffers: geladene Klang-Dateien (sampleBuffers).
+  static async wave(id, tune, buffers = {}) {
     const rate = 44100;
+    const src = sourceOf(id, tune);
+    const file = buffers[src.id];
+    const seconds = file ? file.duration / pitchFactor(src.tune) : 2 * Math.max(1, lengthFactor(src.tune));
     const s = new Sound();
     s._setup(new OfflineAudioContext(1, Math.ceil(seconds * rate), rate));
-    if (SYNTH_BY_ID[id]) s.playNote(id, 0, noteSec, 0); else s.play(id, 0);
-    return s.ctx.startRendering();
+    s.sampleBuffers = buffers;
+    if (SYNTH_BY_ID[src.id]) s.playNote(id, 0, NOTE_SEC, 0, 1, tune); else s.play(id, 0, 1, tune);
+    const d = (await s.ctx.startRendering()).getChannelData(0);
+    const peak = d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    let end = d.length;
+    while (end > 1 && Math.abs(d[end - 1]) <= peak * 0.02) end--;
+    return { data: d.slice(0, end), seconds: end / rate };
   }
 
   // Eigenes Sample aus den Bytes einer Klang-Datei vorbereiten. Gibt den AudioBuffer zurück (wirft bei kaputter Datei).
@@ -99,45 +108,74 @@ export class Sound {
   get now() { return this.ensure().currentTime; }
 
   // Ziel für einen einzelnen Schlag: der Regler des Sounds, bei gain != 1 mit eigenem Lautstärke-Glied davor.
-  _target(id, gain) {
+  // hard: −1 (weich und dumpf) bis 1 (voll verzerrt), kind: Sorte des Sounds (siehe HARDNESS).
+  _target(id, gain, hard = 0, kind = 'sample') {
     const bus = this.bus(id);
-    if (gain === undefined || gain === 1) return bus;
-    const g = this.ctx.createGain();
-    g.gain.value = gain;
-    g.connect(bus);
-    return g;
+    const h = HARDNESS[kind];
+    const level = (gain ?? 1) * (hard > 0 ? Math.pow(h.louder, -Math.sqrt(hard)) : 1);
+    let to = bus;
+    if (level !== 1) {
+      to = this.ctx.createGain();
+      to.gain.value = level;
+      to.connect(bus);
+    }
+    if (!hard) return to;
+    const node = hard > 0
+      ? this._shaper(this.ctx, Math.round(Math.pow(h.drive, hard) * 100) / 100)
+      : fixedFilter(this.ctx, 'lowpass', h.top * Math.pow(h.dull / h.top, -hard), 0.7);
+    node.connect(to);
+    return node;
   }
 
   // gain: Lautstärke dieses Schlags (aus der Lautstärke des Bausteins), 1 = normal.
-  play(id, time, gain = 1) {
+  // tune: Klang-Regler für diesen Schlag (siehe tune.js), fehlt = Original.
+  play(id, time, gain = 1, tune = undefined) {
     const ctx = this.ensure();
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
-    const smp = this.sampleBuffers[id];
-    if (smp) {
-      const src = ctx.createBufferSource();
-      src.buffer = smp;
-      src.connect(this._target(id, gain));
-      src.start(t);
-      return;
-    }
-    const def = DRUM_BY_ID[id];
+    const from = sourceOf(id, tune);
+    const pitch = pitchFactor(from.tune), len = lengthFactor(from.tune), hard = from.tune?.hard;
+    const smp = this.sampleBuffers[from.id];
+    if (smp) { this._sample(ctx, t, smp, pitch, len, this._target(id, gain, hard)); return; }
+    const def = DRUM_BY_ID[from.id];
     if (!def) return; // Sample noch nicht geladen
-    this.dest = this._target(id, gain);
-    if (def.engine) this['_engine_' + def.engine](ctx, t, def.params);
-    else this[id](ctx, t);
+    this.dest = this._target(id, gain, hard, def.cat);
+    if (def.engine) this['_engine_' + def.engine](ctx, t, tuneParams(def.engine, def.params, pitch, len));
+    else this[from.id](ctx, t, pitch, len);
+  }
+
+  // Klang-Datei: höher heißt schneller abgespielt (und dadurch kürzer), wie bei einer Schallplatte.
+  // Kürzer blendet früher aus. Länger als die Datei geht nicht.
+  _sample(ctx, t, buffer, pitch, len, to) {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = pitch;
+    src.start(t);
+    if (len < 1) {
+      const end = t + (buffer.duration / pitch) * len;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(1, t);
+      g.gain.setValueAtTime(1, t + (end - t) * 0.6);
+      g.gain.linearRampToValueAtTime(0, end);
+      g.connect(to);
+      to = g;
+      src.stop(end);
+    }
+    src.connect(to);
   }
 
   // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden.
-  playNote(soundId, p, dur, time, gain = 1) {
+  playNote(soundId, p, dur, time, gain = 1, tune = undefined) {
     const ctx = this.ensure();
-    const syn = SYNTH_BY_ID[soundId];
+    const from = sourceOf(soundId, tune);
+    const syn = SYNTH_BY_ID[from.id];
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
-    const f = syn.root * Math.pow(2, p / 12);
-    this.dest = this._target(soundId, gain);
-    const len = Math.max(0.05, dur);
-    if (syn.engine) this._engine_synth(ctx, t, f, len, syn.params);
-    else this['_syn_' + soundId](ctx, t, f, len);
+    const f = syn.root * Math.pow(2, p / 12) * pitchFactor(from.tune);
+    const stretch = lengthFactor(from.tune);
+    this.dest = this._target(soundId, gain, from.tune?.hard, syn.type);
+    const len = Math.max(0.05, dur * stretch);
+    if (syn.engine) this._engine_synth(ctx, t, f, len, tuneParams('synth', syn.params, 1, stretch));
+    else this['_syn_' + from.id](ctx, t, f, len, stretch);
   }
 
   // ---------- Bass und Synth ----------
@@ -283,8 +321,8 @@ export class Sound {
   }
 
   // Kurzer Akkord (Grundton, dunkle Terz, Quinte) mit schnell schließendem Filter.
-  _syn_stab(ctx, t, f, dur) {
-    const len = Math.min(0.45, Math.max(0.18, dur));
+  _syn_stab(ctx, t, f, dur, stretch) {
+    const len = Math.min(0.45 * stretch, Math.max(0.18 * stretch, dur));
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.Q.value = 4;
@@ -306,23 +344,24 @@ export class Sound {
   }
 
   // ---------- Klänge ----------
+  // pitch: Tonhöhe mal, len: Länge mal (beide 1 = Original). Der Anschlag bleibt gleich schnell, nur der Ausklang ändert sich.
 
-  kick(ctx, t) {
+  kick(ctx, t, pitch, len) {
     const o = ctx.createOscillator();
     o.type = 'sine';
-    o.frequency.setValueAtTime(190, t);
-    o.frequency.exponentialRampToValueAtTime(48, t + 0.11);
-    const g = env(ctx, t, 1, 0.42);
+    o.frequency.setValueAtTime(190 * pitch, t);
+    o.frequency.exponentialRampToValueAtTime(48 * pitch, t + 0.11);
+    const g = env(ctx, t, 1, 0.42 * len);
     const sh = ctx.createWaveShaper();
     sh.curve = this.softClip;
     o.connect(g).connect(sh).connect(this.dest);
     o.start(t);
-    o.stop(t + 0.5);
+    o.stop(t + 0.42 * len + 0.08);
     this._click(ctx, t, 0.45);
   }
 
   // Harte Techno-Kick: kurzer, verzerrter Schlag, danach rollt ein tiefes Grollen bis zum nächsten Beat.
-  hardkick(ctx, t) {
+  hardkick(ctx, t, pitch, len) {
     // Der neue Schlag schneidet das Grollen des vorigen ab, sonst wird es matschig.
     if (this.kickTail && this.kickTail.end > t) {
       this.kickTail.gain.gain.cancelScheduledValues(t);
@@ -331,13 +370,13 @@ export class Sound {
     // Schlag
     const o = ctx.createOscillator();
     o.type = 'sine';
-    o.frequency.setValueAtTime(420, t);
-    o.frequency.exponentialRampToValueAtTime(52, t + 0.075);
+    o.frequency.setValueAtTime(420 * pitch, t);
+    o.frequency.exponentialRampToValueAtTime(52 * pitch, t + 0.075);
     const body = ctx.createGain();
     body.gain.setValueAtTime(0, t);
     body.gain.linearRampToValueAtTime(1, t + 0.002);
-    body.gain.setValueAtTime(1, t + 0.09);
-    body.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    body.gain.setValueAtTime(1, t + 0.09 * len);
+    body.gain.exponentialRampToValueAtTime(0.001, t + 0.3 * len);
     const drive = ctx.createWaveShaper();
     drive.curve = this.kickDrive || (this.kickDrive = makeDrive(8));
     drive.oversample = '4x';
@@ -349,14 +388,14 @@ export class Sound {
     punch.gain.value = 0.85;
     o.connect(body).connect(drive).connect(lp).connect(punch).connect(this.dest);
     o.start(t);
-    o.stop(t + 0.32);
+    o.stop(t + 0.3 * len + 0.02);
     this._click(ctx, t, 0.7);
 
     // Grollen: tiefer Ton und dumpfes Rauschen, zusammen verzerrt. Kommt erst nach dem Schlag hoch.
-    const end = t + 0.6;
+    const end = t + 0.6 * len;
     const low = ctx.createOscillator();
     low.type = 'sine';
-    low.frequency.value = 52;
+    low.frequency.value = 52 * pitch;
     const dull = ctx.createBiquadFilter();
     dull.type = 'lowpass';
     dull.frequency.value = 110;
@@ -369,12 +408,12 @@ export class Sound {
     dark.frequency.value = 180;
     const tail = ctx.createGain();
     tail.gain.setValueAtTime(0, t);
-    tail.gain.setValueAtTime(0, t + 0.1);
-    tail.gain.linearRampToValueAtTime(0.45, t + 0.2);
-    tail.gain.setValueAtTime(0.45, t + 0.34);
+    tail.gain.setValueAtTime(0, t + 0.1 * len);
+    tail.gain.linearRampToValueAtTime(0.45, t + 0.2 * len);
+    tail.gain.setValueAtTime(0.45, t + 0.34 * len);
     tail.gain.exponentialRampToValueAtTime(0.001, end);
     low.connect(tailDrive);
-    this._noise(ctx, t, 0.6).connect(dull).connect(air).connect(tailDrive);
+    this._noise(ctx, t, 0.6 * len).connect(dull).connect(air).connect(tailDrive);
     tailDrive.connect(dark).connect(tail).connect(this.dest);
     low.start(t);
     low.stop(end);
@@ -382,17 +421,17 @@ export class Sound {
   }
 
   // Sehr stark verzerrter, langer Kick, typisch für Gabber und Hardcore.
-  gabber(ctx, t) {
+  gabber(ctx, t, pitch, len) {
     const o = ctx.createOscillator();
     o.type = 'sine';
-    o.frequency.setValueAtTime(320, t);
-    o.frequency.exponentialRampToValueAtTime(58, t + 0.07);
-    o.frequency.exponentialRampToValueAtTime(50, t + 0.5);
+    o.frequency.setValueAtTime(320 * pitch, t);
+    o.frequency.exponentialRampToValueAtTime(58 * pitch, t + 0.07);
+    o.frequency.exponentialRampToValueAtTime(50 * pitch, t + 0.5 * len);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(1, t + 0.002);
-    g.gain.setValueAtTime(1, t + 0.18);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+    g.gain.setValueAtTime(1, t + 0.18 * len);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.55 * len);
     const sh = ctx.createWaveShaper();
     sh.curve = this.hardClip;
     sh.oversample = '2x';
@@ -403,14 +442,14 @@ export class Sound {
     post.gain.value = 0.5;
     o.connect(g).connect(sh).connect(lp).connect(post).connect(this.dest);
     o.start(t);
-    o.stop(t + 0.6);
+    o.stop(t + 0.55 * len + 0.05);
   }
 
-  clap(ctx, t) {
-    const src = this._noise(ctx, t, 0.35);
+  clap(ctx, t, pitch, len) {
+    const src = this._noise(ctx, t, 0.123 + 0.227 * len);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 1300;
+    bp.frequency.value = 1300 * pitch;
     bp.Q.value = 1.1;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
@@ -421,24 +460,24 @@ export class Sound {
       g.gain.exponentialRampToValueAtTime(0.12, tt + 0.01);
     }
     g.gain.setValueAtTime(1.1, t + 0.033);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.033 + 0.227 * len);
     src.connect(bp).connect(g).connect(this.dest);
   }
 
-  snare(ctx, t) {
+  snare(ctx, t, pitch, len) {
     const o = ctx.createOscillator();
     o.type = 'triangle';
-    o.frequency.setValueAtTime(200, t);
-    o.frequency.exponentialRampToValueAtTime(160, t + 0.08);
-    const og = env(ctx, t, 0.5, 0.12);
+    o.frequency.setValueAtTime(200 * pitch, t);
+    o.frequency.exponentialRampToValueAtTime(160 * pitch, t + 0.08);
+    const og = env(ctx, t, 0.5, 0.12 * len);
     o.connect(og).connect(this.dest);
     o.start(t);
-    o.stop(t + 0.15);
-    const src = this._noise(ctx, t, 0.22);
+    o.stop(t + 0.12 * len + 0.03);
+    const src = this._noise(ctx, t, 0.19 * len + 0.03);
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 1500;
-    const ng = env(ctx, t, 0.6, 0.19);
+    hp.frequency.value = brighter(1500, pitch);
+    const ng = env(ctx, t, 0.6, 0.19 * len);
     src.connect(hp).connect(ng).connect(this.dest);
   }
 
@@ -450,14 +489,14 @@ export class Sound {
     this.openHat = null;
   }
 
-  hat(ctx, t) {
+  hat(ctx, t, pitch, len) {
     this._chokeHat(t);
-    this._metal(ctx, t, 0.055, 0.7);
+    this._metal(ctx, t, 0.055 * len, 0.7, pitch);
   }
 
-  openhat(ctx, t) {
-    const g = this._metal(ctx, t, 0.32, 0.55);
-    this.openHat = { gain: g, end: t + 0.32 };
+  openhat(ctx, t, pitch, len) {
+    const g = this._metal(ctx, t, 0.32 * len, 0.55, pitch);
+    this.openHat = { gain: g, end: t + 0.32 * len };
   }
 
   // ---------- Baupläne für die Varianten der Sound-Bibliothek (Werte: siehe library.js) ----------
@@ -521,6 +560,7 @@ export class Sound {
     }
     const last = t + p.hits * p.gap;
     g.gain.setValueAtTime(1, last);
+    // Der Anschlag bleibt, außer der ganze Sound wird kürzer gestellt (siehe tuneParams).
     if (p.tail) g.gain.exponentialRampToValueAtTime(p.tail[0], last + p.tail[1]);
     g.gain.exponentialRampToValueAtTime(0.001, last + p.len);
     chain(this._noise(ctx, t, last - t + p.len), fixedFilter(ctx, 'bandpass', p.freq, p.q), g, this._output(ctx, p));
@@ -529,7 +569,7 @@ export class Sound {
   _engine_hat(ctx, t, p) {
     if (p.choke === 'closed') this._chokeHat(t);
     const g = ctx.createGain();
-    const attack = p.attack || 0.002;
+    const attack = Math.min(p.attack || 0.002, p.len * 0.4);
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(1, t + attack);
     g.gain.exponentialRampToValueAtTime(0.001, t + p.len);
@@ -620,6 +660,7 @@ export class Sound {
   _noise(ctx, t, dur) {
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
+    src.loop = true; // sonst hört langes Rauschen (Crash, verlängerte Sounds) auf, sobald der Puffer zu Ende ist
     src.start(t, Math.random() * 1.5);
     src.stop(t + dur);
     return src;
@@ -634,19 +675,19 @@ export class Sound {
   }
 
   // Metallischer Klang aus sechs Rechteck-Tönen (wie bei klassischen Drumcomputern).
-  _metal(ctx, t, dur, level) {
+  _metal(ctx, t, dur, level, pitch) {
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 10000;
+    bp.frequency.value = brighter(10000, pitch);
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 7000;
+    hp.frequency.value = brighter(7000, pitch);
     const g = env(ctx, t, level, dur);
     bp.connect(hp).connect(g).connect(this.dest);
     for (const r of METAL) {
       const o = ctx.createOscillator();
       o.type = 'square';
-      o.frequency.value = 40 * r;
+      o.frequency.value = 40 * r * pitch;
       o.connect(bp);
       o.start(t);
       o.stop(t + dur + 0.02);
@@ -657,6 +698,40 @@ export class Sound {
 
 // Tonhöhen der sechs Rechteck-Töne im Verhältnis zueinander, zusammen klingt das nach Metall.
 const METAL = [2, 3, 4.16, 5.43, 6.79, 8.21];
+
+// So lang ist ein Ton von Bass und Synth beim Anhören.
+export const NOTE_SEC = 0.5;
+
+// Regler weicher/härter, je nach Sorte. drive: Verzerrung ganz rechts, louder: um so viel wird sie dabei leiser gestellt.
+// Nach links macht ein Filter dumpfer: von top bis dull (in Hz).
+const HARDNESS = {
+  kick:   { drive: 12, louder: 1.8, top: 7000, dull: 220 },
+  snare:  { drive: 20, louder: 4.5, top: 12000, dull: 2200 },
+  clap:   { drive: 20, louder: 6.4, top: 9000, dull: 1300 },
+  hat:    { drive: 25, louder: 9, top: 18000, dull: 6500 },
+  bass:   { drive: 14, louder: 2.4, top: 6000, dull: 160 },
+  synth:  { drive: 20, louder: 4, top: 9000, dull: 450 },
+  sample: { drive: 14, louder: 3, top: 10000, dull: 500 },
+};
+
+// Rauschen wird beim Höherstellen nur halb so weit verschoben, sonst wäre es schnell unhörbar hoch.
+const brighter = (freq, pitch) => Math.min(16000, freq * Math.sqrt(pitch));
+
+// Rezept eines Bauplans (siehe library.js) höher/tiefer und kürzer/länger machen.
+function tuneParams(engine, p, pitch, len) {
+  if (pitch === 1 && len === 1) return p;
+  switch (engine) {
+    case 'kick': return { ...p, from: p.from * pitch, to: p.to * pitch, hold: p.hold * len, len: p.len * len };
+    case 'snare': {
+      const [from, to, toneLen, level] = p.tone;
+      return { ...p, hp: brighter(p.hp, pitch), ...(p.lp && { lp: brighter(p.lp, pitch) }), tone: [from * pitch, to * pitch, toneLen * len, level], len: p.len * len };
+    }
+    case 'clap': return { ...p, freq: p.freq * pitch, len: p.len * len, ...(p.tail && { tail: [p.tail[0], p.tail[1] * Math.min(1, len)] }) };
+    case 'hat': return { ...p, hp: brighter(p.hp, pitch), ...(p.bp && { bp: brighter(p.bp, pitch) }), ...(p.base && { base: p.base * pitch }), len: p.len * len };
+    case 'synth': return { ...p, lp: [p.lp[0], p.lp[1], p.lp[2] * len], ...(p.max && { max: p.max * len }) };
+  }
+  return p;
+}
 
 function chain(...nodes) { nodes.reduce((a, b) => a.connect(b)); }
 

@@ -5,6 +5,8 @@
 //   - Drum-Schläge (pattern: eine Zeile pro Sound),
 //   - Töne (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps, sound: Klangfarbe, v: Lautstärke (fehlt = 1) }]),
 //   - soundVolumes: Lautstärke pro Klangfarbe nur in diesem Baustein ({ acid: 0.6 }, fehlt = 1),
+//   - tunes: Klang-Regler pro Sound nur in diesem Baustein ({ kick: { pitch: 3 } }, siehe tune.js),
+//   - hitTunes: dasselbe für einzelne Schläge ({ kick: { 4: { hard: 0.5 } } }, die Zahl ist der Step). Ein Ton hat seine Regler direkt dabei (tune),
 //   - instruments: welche Instrumente im Editor zu sehen sind (Drum-Zeilen, eigene Sounds und Bass/Synth-Klangfarben),
 //   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
 //     ein Baustein kann also auch Bausteine enthalten, die wieder Bausteine enthalten.
@@ -14,12 +16,14 @@
 // Clips und enthaltene Bausteine dürfen eigene Werte für Lautstärke und Tempo haben (siehe placement.js).
 //
 // Zusammengerechnet (auch aus allen enthaltenen Bausteinen, mit deren Lautstärke und Tempo):
-//   b.hits: alle Drum-Schläge [{ id: Sound, s: Position in Steps, v: Lautstärke, w: Breite im Raster in Steps }],
+//   b.hits: alle Drum-Schläge [{ id: Sound, s: Position in Steps, v: Lautstärke, w: Breite im Raster in Steps, tune: Klang-Regler }],
 //   b.resolvedNotes: alle Töne, b.hitsAt und b.notesAt: dieselben, sortiert nach ganzem Step.
 // Durch das Tempo können Positionen zwischen zwei Steps liegen (z. B. s = 2.5).
 
+import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
+import { soundMeta } from './samples.js';
 import { cleanProps, propsOf, placeBeats, speedOf, volumeOf } from './placement.js';
-import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, setSongSounds } from './instruments.js';
+import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, currentSongSounds, isSynth, setSongSounds } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
 export const STEPS_PER_BEAT = 4;
@@ -295,18 +299,22 @@ function usedVariants(song) {
   return [...ids].filter(isVariant);
 }
 
+const isBuiltIn = (id) => Object.hasOwn(DRUM_BY_ID, id) || (Object.hasOwn(SYNTH_BY_ID, id) && !SYNTH_BY_ID[id].custom);
+
 function cleanSamples(list) {
   const seen = new Set();
   const out = [];
   for (const s of Array.isArray(list) ? list : []) {
     if (!s || typeof s.id !== 'string' || !/^smp_[a-z0-9]+$/.test(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
-    out.push({
+    out.push(soundMeta({
       id: s.id,
       name: String(s.name || 'Sample').slice(0, 24),
       peak: Number.isFinite(s.peak) ? s.peak : 0.85,
       decay: Number.isFinite(s.decay) ? s.decay : 8,
-    });
+      base: isBuiltIn(s.base) ? s.base : undefined,
+      tune: cleanTune(s.tune),
+    }));
   }
   return out;
 }
@@ -329,7 +337,7 @@ export function addVariant(song, id) {
 function soundAdded(song, id) {
   setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) normalize(b);
-  song.free[id] = new Uint8Array(song.songBars * STEPS_PER_BAR);
+  if (!isSynth(id)) song.free[id] = new Uint8Array(song.songBars * STEPS_PER_BAR);
   resolveAll(song);
 }
 
@@ -347,6 +355,9 @@ export function removeSongSound(song, id) {
   setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) {
     delete b.pattern[id];
+    delete b.tunes[id];
+    delete b.hitTunes[id];
+    b.notes = b.notes.filter((n) => n.sound !== id);
     b.instruments = b.instruments.filter((x) => x !== id);
   }
   delete song.free[id];
@@ -374,6 +385,8 @@ function serialize(song) {
     if (Object.keys(pattern).length) bausteine[id].pattern = pattern;
     if (b.notes.length) bausteine[id].notes = b.notes;
     if (Object.keys(b.soundVolumes).length) bausteine[id].soundVolumes = b.soundVolumes;
+    if (Object.keys(b.tunes).length) bausteine[id].tunes = b.tunes;
+    if (Object.keys(b.hitTunes).length) bausteine[id].hitTunes = b.hitTunes;
     if (b.children.length) bausteine[id].children = b.children;
   }
   return {
@@ -452,10 +465,10 @@ export function importSong(text, fallbackName = 'Import') {
   // Auch einen "nackten" Song ohne Hülle akzeptieren.
   const data = file && file.format === FILE_FORMAT ? file.song : file;
   if (!validData(data)) throw new Error('In der Datei steckt kein Song von diesem Tool.');
-  // hydrate() stellt die Drum-Zeilen auf den importierten Song um, danach wieder zurück auf den offenen Song.
-  const open = [...INSTRUMENTS];
+  // hydrate() stellt die Sounds auf den importierten Song um, danach wieder zurück auf den offenen Song.
+  const open = currentSongSounds();
   try { hydrate(data); } catch { throw new Error('Der Song in der Datei ist beschädigt.'); }
-  finally { INSTRUMENTS.splice(0, INSTRUMENTS.length, ...open); }
+  finally { setSongSounds(...open); }
   const name = uniqueName(String((file && file.format === FILE_FORMAT && file.name) || fallbackName).trim().slice(0, 80) || 'Import');
   const idx = ensureIndex();
   const id = addToIndex(idx, name, data);
@@ -492,6 +505,17 @@ export function normalize(b) {
     const v = cleanLevel(levels[id]);
     if (SYNTH_BY_ID[id] && v !== 1) b.soundVolumes[id] = v;
   }
+  const tunes = b.tunes || {}, hitTunes = b.hitTunes || {};
+  b.tunes = {};
+  b.hitTunes = {};
+  for (const id of b.instruments) {
+    const t = cleanTune(tunes[id]);
+    if (t) b.tunes[id] = t;
+    if (SYNTH_BY_ID[id]) continue;
+    // Regler einzelner Schläge verschwinden mit dem Schlag.
+    const single = Object.entries(hitTunes[id] || {}).filter(([s]) => b.pattern[id][s]).map(([s, x]) => [s, cleanTune(x)]).filter(([, x]) => x);
+    if (single.length) b.hitTunes[id] = Object.fromEntries(single);
+  }
   // Lautstärke des Bausteins (1 = normal, 0 bis 1.5). Gilt für alles darin und an jeder Stelle, an der er vorkommt.
   b.volume = Number.isFinite(b.volume) ? Math.max(0, Math.min(1.5, b.volume)) : 1;
   b.bars = b.steps / STEPS_PER_BAR;
@@ -504,6 +528,10 @@ function cleanLevel(v) { return Number.isFinite(v) ? Math.max(0, Math.min(MAX_LE
 
 export const noteLevel = (n) => n.v ?? 1;
 export const soundLevel = (b, id) => b.soundVolumes[id] ?? 1;
+
+// Klang-Regler, wie ein Schlag oder Ton wirklich klingt: die der Spur und seine eigenen zusammen.
+export const hitTune = (b, id, s) => combineTunes(b.tunes[id], b.hitTunes[id]?.[s]);
+export const noteTune = (b, n) => combineTunes(b.tunes[n.sound], n.tune);
 
 // Welche Instrumente zeigt der Editor? Alles, was benutzt wird, ist immer dabei, dazu das selbst Hinzugefügte.
 // Neue Bausteine und alte Songs (ohne Liste) starten mit den festen Drums, außer sie bestehen nur aus Tönen oder Bausteinen.
@@ -544,7 +572,7 @@ export function removeInstrument(song, b, id) {
   normalize(b);
   const orphan = (song.sounds.includes(id) || song.samples.some((s) => s.id === id))
     && !Object.values(song.bausteine).some((x) => x.instruments.includes(id))
-    && !song.free[id].some((v) => v);
+    && !song.free[id]?.some((v) => v);
   // Auch bei Bass und Synth aus der Bibliothek bleibt keine unsichtbare Mixer-Einstellung zurück.
   if (SYNTH_BY_ID[id] && !SYNTH_BY_ID[id].core && !inSong(song, id)) {
     delete song.volumes[id];
@@ -565,6 +593,8 @@ export function cleanNotes(notes, steps) {
     const note = { s, p, len: Math.max(1, len), sound };
     const v = cleanLevel(n.v);
     if (v !== 1) note.v = v;
+    const tune = cleanTune(n.tune);
+    if (tune) note.tune = tune;
     byStart.set(sound + '|' + s, note);
   }
   const out = [...byStart.values()].sort((a, b) => a.s - b.s);
@@ -589,6 +619,9 @@ export function setLength(b, steps) {
   for (const inst of INSTRUMENTS) {
     const row = b.pattern[inst.id];
     b.pattern[inst.id] = Array.from({ length: steps }, (_, i) => row[i % row.length]);
+  }
+  for (const [id, single] of Object.entries(b.hitTunes)) {
+    b.hitTunes[id] = Object.fromEntries(Array.from({ length: steps }, (_, i) => [i, single[i % old]]).filter(([, t]) => t));
   }
   b.steps = steps;
   normalize(b);
@@ -619,7 +652,7 @@ export function newBaustein(song, from) {
   if (from) {
     b = { name: from.name + ' Kopie', symbol: from.symbol, color: from.color, steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
-      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, volume: from.volume };
+      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), volume: from.volume };
   } else {
     b = { name: 'Baustein ' + count, symbol: SYMBOLS[count % SYMBOLS.length], color: COLORS[count % COLORS.length], steps: 16, pattern: {} };
   }
@@ -669,15 +702,15 @@ export function resolveAll(song) {
     // Jeder Sound zählt pro Zeitpunkt nur einmal, der lauteste gewinnt.
     // Ganz leise gestellte Schläge behalten einen winzigen Wert, damit man sie im Raster noch sieht.
     const byKey = new Map();
-    const addHit = (sound, s, v, w) => {
-      const key = `${sound}|${s}`;
+    const addHit = (sound, s, v, w, tune) => {
+      const key = `${sound}|${s}|${tuneKey(tune)}`;
       const old = byKey.get(key);
       const loud = Math.max(0.001, v * vol);
-      if (!old || loud > old.v) byKey.set(key, { id: sound, s, v: loud, w });
+      if (!old || loud > old.v) byKey.set(key, { id: sound, s, v: loud, w, tune });
     };
     // Eigene Schläge und Töne …
-    for (const inst of INSTRUMENTS) b.pattern[inst.id].forEach((on, s) => { if (on) addHit(inst.id, s, 1, 1); });
-    const notes = b.notes.map((n) => ({ ...n, vol: vol * noteLevel(n) * soundLevel(b, n.sound) }));
+    for (const inst of INSTRUMENTS) b.pattern[inst.id].forEach((on, s) => { if (on) addHit(inst.id, s, 1, 1, hitTune(b, inst.id, s)); });
+    const notes = b.notes.map((n) => ({ ...n, vol: vol * noteLevel(n) * soundLevel(b, n.sound), tune: noteTune(b, n) }));
     // … und alles aus den enthaltenen Bausteinen, mit der Lautstärke und dem Tempo ihrer Stelle.
     stack.add(id);
     for (const c of b.children) {
@@ -687,7 +720,7 @@ export function resolveAll(song) {
       const speed = speedOf(c), cvol = volumeOf(c);
       for (const h of inner.hits) {
         const s = off + h.s / speed;
-        if (s < b.steps) addHit(h.id, s, h.v * cvol, h.w / speed);
+        if (s < b.steps) addHit(h.id, s, h.v * cvol, h.w / speed, h.tune);
       }
       for (const n of inner.notes) {
         const s = off + n.s / speed;
@@ -722,9 +755,10 @@ function curveOf(b) {
   const sounds = Object.fromEntries(INSTRUMENTS.map((inst) => [inst.id, inst]));
   for (const h of b.hits) {
     const inst = sounds[h.id];
+    const decay = inst.decay * lengthFactor(h.tune);
     const start = Math.floor(h.s * RES_PER_STEP);
     for (let i = start; i < n; i++) {
-      const v = Math.min(1, inst.peak * h.v) * Math.exp(-(i - start) / inst.decay);
+      const v = Math.min(1, inst.peak * h.v) * Math.exp(-(i - start) / decay);
       if (v < 0.01) break;
       if (v > curve[i]) curve[i] = v;
     }
