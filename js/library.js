@@ -52,14 +52,15 @@ export const DRUM_VARIANTS = [
     engine: 'snare', params: { tone: [1750, 820, 0.045, 0.9], hp: 3000, len: 0.02, level: 0.4, drive: 2.5, gain: 0.81 } },
 
   // hits: so viele schnelle Schläge im Abstand gap. freq, q: Klangfarbe des Rauschens. len: Ausklang.
+  // tail: [Lautstärke, Sekunden] fällt erst schnell auf diese Lautstärke, erst dann kommt der leise Ausklang. So bleibt der Schlag knackig.
   { id: 'clap_tight', cat: 'clap', name: 'Tight-Clap', tip: 'Kurz und trocken, ohne Nachklang.', peak: 0.6, decay: 1.8,
     engine: 'clap', params: { hits: 2, gap: 0.009, freq: 1700, q: 1.4, len: 0.1, gain: 1.38 } },
   { id: 'clap_909', cat: 'clap', name: '909-Clap', tip: 'Der klassische Techno-Clap.', peak: 0.7, decay: 3.5,
     engine: 'clap', params: { hits: 4, gap: 0.0095, freq: 1050, q: 1.8, len: 0.24, gain: 1.57 } },
-  { id: 'clap_big', cat: 'clap', name: 'Big-Clap', tip: 'Groß und lang, wie in einer Halle.', peak: 0.7, decay: 9,
-    engine: 'clap', params: { hits: 4, gap: 0.013, freq: 1250, q: 0.7, len: 0.65, gain: 0.72 } },
-  { id: 'clap_crowd', cat: 'clap', name: 'Crowd-Clap', tip: 'Viele Hände, die nicht ganz gleichzeitig klatschen.', peak: 0.65, decay: 5,
-    engine: 'clap', params: { hits: 8, gap: 0.012, freq: 1500, q: 0.9, len: 0.34, gain: 0.76 } },
+  { id: 'clap_big', cat: 'clap', name: 'Big-Clap', tip: 'Kräftiger, tiefer Schlag mit leisem Raum dahinter.', peak: 0.7, decay: 3.5,
+    engine: 'clap', params: { hits: 3, gap: 0.01, freq: 1000, q: 0.8, tail: [0.1, 0.07], len: 0.4, gain: 1.17 } },
+  { id: 'clap_crowd', cat: 'clap', name: 'Crowd-Clap', tip: 'Mehrere Hände dicht hintereinander, breit und hell.', peak: 0.65, decay: 2.5,
+    engine: 'clap', params: { hits: 5, gap: 0.006, freq: 1600, q: 0.6, tail: [0.12, 0.05], len: 0.2, gain: 0.81 } },
   { id: 'clap_hard', cat: 'clap', name: 'Hard-Clap', tip: 'Verzerrt und aggressiv. Für Hardtech und Gabber.', peak: 0.8, decay: 4,
     engine: 'clap', params: { hits: 3, gap: 0.011, freq: 1400, q: 1, len: 0.26, drive: 10, gain: 0.23 } },
 
