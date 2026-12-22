@@ -1,7 +1,8 @@
-import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addTrack, removeTrack, addSampleSound, removeSampleSound, renameSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview } from './preview.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, speedOf } from './placement.js';
-import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID } from './instruments.js';
+import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID } from './instruments.js';
+import { CATEGORIES } from './library.js';
 
 // Kurzer Hinweis, was im Baustein steckt: 🥁 Drums, 🎹 Töne, 📦 andere Bausteine.
 const kindText = (b) => {
@@ -235,10 +236,14 @@ const editor = new Editor({
   song, sound, player,
   onChange: changed,
   onOpen: (id) => openEditor(id),
-  onClose: () => renderLibrary(),
+  onClose: () => { renderLibrary(); renderSounds(); },
   useCount: () => timeline.useCount,
   onAddSample: (file) => uploadFiles([file], true),
   onUseSound: (id) => useSound(id),
+  onBrowse: (cat) => {
+    setSoundTab(cat);
+    soundSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  },
   onInstruments: () => soundsChanged(),
   onRenameSample: (id, name) => renameSound(id, name),
 });
@@ -279,6 +284,7 @@ async function uploadSound(file) {
 
 // Mehrere Dateien hochladen. toSong: gleich als Zeile in den offenen Song nehmen (aus dem Editor).
 async function uploadFiles(files, toSong) {
+  if (!toSong) setSoundTab(OWN_TAB); // damit man die neuen Karten sieht
   const note = (t) => { if (toSong) editor.sampleNote(t); else soundNote(t); };
   const done = [];
   for (const f of files) {
@@ -301,18 +307,26 @@ async function uploadFiles(files, toSong) {
     : `✔ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek.`);
 }
 
-// Sound aus der Bibliothek in den Song nehmen, und als Zeile in den offenen Baustein.
+// Sound aus der Bibliothek (eingebaut oder eigener) in den offenen Baustein nehmen.
+// Ist keiner offen, kommen Drums und eigene Sounds nur in den Song: als Zeile in der Sound-Ebene.
 function useSound(id) {
-  const meta = listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
+  const builtIn = DRUM_BY_ID[id] || SYNTH_BY_ID[id];
+  const meta = builtIn || listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
   if (!meta) return;
-  if (!song.samples.some((x) => x.id === id)) {
+  if (builtIn) addVariant(song, id);
+  else if (!song.samples.some((x) => x.id === id)) {
     addSampleSound(song, { id: meta.id, name: meta.name, peak: meta.peak, decay: meta.decay });
     loadSongSamples();
   }
   if (editor.id) {
+    const text = `✔ „${meta.name}" ist jetzt im Baustein „${editor.baustein.name}".`;
+    editor.sampleNote(text);
     editor.add(id, false);
-    editor.sampleNote(`✔ „${meta.name}" ist jetzt eine Zeile in diesem Baustein.`);
-  } else soundsChanged();
+    soundNote(text);
+  } else {
+    soundsChanged();
+    soundNote(`✔ „${meta.name}" ist jetzt eine Zeile in der Sound-Ebene der Zeitleiste. Für einen Baustein: erst den Baustein öffnen.`);
+  }
 }
 
 function renameSound(id, name) {
@@ -347,6 +361,7 @@ loadSongSamples();
 function openEditor(id, behavior = 'smooth') {
   editor.open(id);
   renderLibrary();
+  renderSounds();
   editor.root.scrollIntoView({ behavior, block: 'nearest' });
 }
 
@@ -1014,7 +1029,7 @@ function renderMixer() {
     mixerPanel.appendChild(mixerRow(inst.id, inst.name, 'Klicken zum Anhören', () => sound.play(inst.id)));
   }
   title('Bass & Synth');
-  for (const syn of SYNTHS) {
+  for (const syn of SYNTHS.filter((x) => x.core || inSong(song, x.id))) {
     mixerPanel.appendChild(mixerRow(syn.id, `${syn.symbol} ${syn.name}`, 'Klicken zum Anhören',
       () => sound.playNote(syn.id, 0, (60 / song.tempo) * 0.75)));
   }
@@ -1054,17 +1069,25 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !mixerPane
 renderMixer();
 
 // ---------- Sound-Bibliothek ----------
-// Eigene Klang-Dateien, getrennt von den Bausteinen, für alle Songs.
+// Eingebaute Varianten nach Sorte (library.js) und eigene Klang-Dateien, getrennt von den Bausteinen, für alle Songs.
 
 const soundList = document.getElementById('sound-list');
 const soundSection = document.getElementById('sounds');
 const soundFile = document.getElementById('sound-file');
-let soundMsgText = '';
+const soundTabs = document.getElementById('sound-tabs');
+const soundMsg = document.getElementById('sound-msg');
+const OWN_TAB = 'own';
+const SOUND_TAB_KEY = 'webaudiotool.soundTab';
+let soundTab = localStorage.getItem(SOUND_TAB_KEY);
+if (soundTab !== OWN_TAB && !CATEGORIES.some((c) => c.id === soundTab)) soundTab = CATEGORIES[0].id;
 
-function soundNote(text) {
-  soundMsgText = text;
-  const el = soundList.querySelector('.sound-msg');
-  if (el) el.textContent = text;
+function soundNote(text) { soundMsg.textContent = text; }
+
+function setSoundTab(id) {
+  soundTab = id;
+  localStorage.setItem(SOUND_TAB_KEY, id);
+  soundNote('');
+  renderSounds();
 }
 
 // Form des Sounds als kleine Kurve (wie laut er anfängt und wie er abklingt).
@@ -1086,7 +1109,7 @@ function drawSoundShape(canvas, meta, color) {
 }
 
 // Echte Wellenform des Sounds: pro Pixel der lauteste Ausschlag nach oben und unten.
-function drawWave(canvas, buf, color) {
+function drawWave(canvas, d, color) {
   const w = 160, h = 30, dpr = window.devicePixelRatio || 1;
   canvas.style.width = w + 'px';
   canvas.style.height = h + 'px';
@@ -1094,22 +1117,21 @@ function drawWave(canvas, buf, color) {
   canvas.height = h * dpr;
   const ctx = canvas.getContext('2d');
   ctx.scale(dpr, dpr);
-  const d = buf.getChannelData(0);
-  const per = Math.max(1, Math.floor(d.length / w));
+  const per = Math.max(1, d.length / w);
   let peak = 0;
   for (let i = 0; i < d.length; i += 16) peak = Math.max(peak, Math.abs(d[i]));
   const scale = peak > 0 ? (h / 2 - 1) / peak : 0;
   ctx.fillStyle = color;
   for (let x = 0; x < w; x++) {
     let lo = 0, hi = 0;
-    const a = x * per, e = Math.min(d.length, a + per);
+    const a = Math.floor(x * per), e = Math.min(d.length, Math.ceil(a + per));
     for (let i = a; i < e; i++) { const v = d[i]; if (v < lo) lo = v; else if (v > hi) hi = v; }
     const y0 = h / 2 - hi * scale, y1 = h / 2 - lo * scale;
     ctx.fillRect(x, y0, 1, Math.max(1, y1 - y0));
   }
 }
 
-const fmtSec = (t) => (t < 10 ? t.toFixed(1).replace('.', ',') : String(Math.round(t))) + ' s';
+const fmtSec = (t) => (t < 1 ? t.toFixed(2).replace('.', ',') : t < 10 ? t.toFixed(1).replace('.', ',') : String(Math.round(t))) + ' s';
 
 // Klang-Datei eines Sounds laden (falls noch nicht geschehen). Gibt den AudioBuffer oder null zurück.
 async function soundBuffer(id) {
@@ -1138,140 +1160,219 @@ function runPlayhead(head, duration) {
   tick();
 }
 
+// Wellenform eines eingebauten Sounds: einmal berechnen, Stille am Ende weglassen, merken.
+const NOTE_SEC = 0.5; // so lang ist ein Ton von Bass und Synth beim Anhören
+const builtInWaves = new Map();
+function builtInWave(id) {
+  if (!builtInWaves.has(id)) {
+    builtInWaves.set(id, Sound.render(id, 2, NOTE_SEC).then((buf) => {
+      const d = buf.getChannelData(0);
+      const peak = d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      let end = d.length;
+      while (end > 1 && Math.abs(d[end - 1]) < peak * 0.02) end--;
+      return { data: d.slice(0, end), seconds: end / buf.sampleRate };
+    }));
+  }
+  return builtInWaves.get(id);
+}
+
+const ownWave = async (id) => {
+  const buf = await soundBuffer(id);
+  return buf && { data: buf.getChannelData(0), seconds: buf.duration };
+};
+
 function renderSounds() {
-  const lib = listLibrary();
-  const inSong = new Set(song.samples.map((x) => x.id));
+  const own = listLibrary();
+  const sounds = [...DRUMS, ...SYNTHS];
+  const inTab = (cat) => sounds.filter((x) => (x.cat || x.type) === cat);
+  soundTabs.innerHTML = '';
+  for (const [id, name, count] of [...CATEGORIES.map((c) => [c.id, c.name, inTab(c.id).length]), [OWN_TAB, '◆ Eigene Sounds', own.length]]) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'btn small ghost';
+    tab.classList.toggle('active', id === soundTab);
+    tab.setAttribute('aria-pressed', String(id === soundTab));
+    tab.textContent = `${name} ${count}`;
+    tab.addEventListener('click', () => setSoundTab(id));
+    soundTabs.appendChild(tab);
+  }
   soundList.innerHTML = '';
-  for (const meta of lib) {
-    const used = inSong.has(meta.id);
-    const card = document.createElement('div');
-    card.className = 'card sound-card';
-    if (used) card.classList.add('in-song');
-    card.draggable = true;
-    card.title = 'Klicken: anhören · Doppelklick auf den Namen: umbenennen · Auf einen Drum-Baustein ziehen: als Zeile ins Raster';
-    const title = document.createElement('div');
-    title.className = 'card-title';
-    title.textContent = '◆ ' + meta.name;
-    const wave = document.createElement('div');
-    wave.className = 'sound-wave';
-    const canvas = document.createElement('canvas');
-    canvas.className = 'card-curve';
-    const head = document.createElement('div');
-    head.className = 'sound-playhead';
-    head.hidden = true;
-    wave.append(canvas, head);
-    const foot = document.createElement('div');
-    foot.className = 'sound-foot';
-    const state = document.createElement('span');
-    state.className = 'card-meta';
-    const usedText = used ? '✓ im Song' : 'nicht in diesem Song';
-    state.textContent = usedText;
-    foot.appendChild(state);
-    if (!used) {
-      const use = document.createElement('button');
-      use.type = 'button';
-      use.className = 'mini-btn sound-use';
-      use.textContent = '+ in Song';
-      use.title = 'In diesen Song nehmen (und in den Baustein, der gerade offen ist)';
-      use.addEventListener('click', (e) => { e.stopPropagation(); useSound(meta.id); soundNote(`✔ „${meta.name}" ist jetzt im Song. In einen Baustein kommt er dort über „＋ Hinzufügen“.`); });
-      foot.appendChild(use);
-    } else {
-      const out = document.createElement('button');
-      out.type = 'button';
-      out.className = 'mini-btn sound-use';
-      out.textContent = '− aus Song';
-      out.title = 'Aus diesem Song nehmen, mit allen seinen Schlägen. Der Sound bleibt in der Bibliothek.';
-      let sure = false;
-      out.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (sure) { removeSampleSound(song, meta.id); soundsChanged(); return; }
-        sure = true;
-        out.textContent = 'überall weg?';
-        out.classList.add('danger');
-        setTimeout(() => { sure = false; if (out.isConnected) { out.textContent = '− aus Song'; out.classList.remove('danger'); } }, 3000);
-      });
-      foot.appendChild(out);
-    }
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'mini-btn sound-del';
-    del.textContent = '🗑';
-    del.title = 'Aus der Sound-Bibliothek nehmen. Songs, die den Sound benutzen, behalten ihn.';
-    let armed = false;
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!armed) {
-        armed = true;
-        del.textContent = 'weg?';
-        del.classList.add('danger');
-        setTimeout(() => { armed = false; if (del.isConnected) { del.textContent = '🗑'; del.classList.remove('danger'); } }, 3000);
-        return;
-      }
-      removeFromLibrary(meta.id);
-      soundNote(`„${meta.name}" ist aus der Bibliothek raus.${used ? ' In diesem Song bleibt er als Zeile, bis du ihn in den Bausteinen mit ✕ entfernst.' : ''}`);
-      renderSounds();
-      if (editor.id) editor.render();
+  if (soundTab === OWN_TAB) {
+    for (const meta of own) soundList.appendChild(ownCard(meta));
+    soundList.appendChild(uploadCard());
+    return;
+  }
+  const { color } = CATEGORIES.find((c) => c.id === soundTab);
+  for (const def of inTab(soundTab)) {
+    const { card, title, foot } = soundCard({
+      id: def.id,
+      name: def.symbol ? `${def.symbol} ${def.name}` : def.name,
+      color: def.color || color,
+      shape: def.peak ? def : { peak: 0.8, decay: 10 },
+      wave: () => builtInWave(def.id),
+      listen: () => (def.type ? sound.playNote(def.id, 0, NOTE_SEC) : sound.play(def.id)),
+      removable: !def.core && !def.type,
     });
-    foot.appendChild(del);
-    card.append(title, wave, foot);
-    const color = used ? '#ffd166' : '#b39a52';
-    drawSoundShape(canvas, meta, color);
-    // Sobald die Datei geladen ist: echte Wellenform und Länge zeigen.
-    soundBuffer(meta.id).then((buf) => {
-      if (!buf || !canvas.isConnected) return;
-      drawWave(canvas, buf, color);
-      const len = document.createElement('span');
-      len.className = 'sound-len';
-      len.textContent = fmtSec(buf.duration);
-      len.title = 'Länge des Sounds';
-      title.appendChild(len);
-      card.title = `${meta.name} · ${fmtSec(buf.duration)} lang · ` + card.title;
-    });
-    card.addEventListener('click', async () => {
-      const buf = await soundBuffer(meta.id);
-      if (!buf) return;
-      sound.play(meta.id);
-      runPlayhead(head, buf.duration);
-    });
-    title.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      const input = document.createElement('input');
-      input.className = 'ed-label-edit';
-      input.value = meta.name;
-      input.maxLength = 24;
-      title.replaceWith(input);
-      input.focus();
-      input.select();
-      let done = false;
-      const finish = (save) => {
-        if (done) return;
-        done = true;
-        const v = input.value.trim();
-        if (save && v && v !== meta.name) renameSound(meta.id, v); else renderSounds();
-      };
-      input.addEventListener('click', (ev) => ev.stopPropagation());
-      input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); });
-      input.addEventListener('blur', () => finish(true));
-    });
-    card.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData(SOUND_DRAG_TYPE, meta.id);
-      e.dataTransfer.effectAllowed = 'copy';
-    });
+    card.title = 'Klicken: anhören · Auf den offenen Baustein ziehen: hineinnehmen';
+    title.title = def.name;
+    const tip = document.createElement('div');
+    tip.className = 'sound-tip';
+    tip.textContent = def.tip;
+    foot.before(tip);
     soundList.appendChild(card);
   }
-  const side = document.createElement('div');
-  side.className = 'add-cards';
+}
+
+// Karte für einen Sound: Name, Wellenform, Klick zum Anhören, Fußzeile mit den Knöpfen zum Benutzen.
+// wave: lädt oder berechnet { data, seconds }, listen: spielt ihn einmal, removable: lässt sich aus dem Song nehmen.
+function soundCard({ id, name, color, shape, wave, listen, removable }) {
+  const used = editor.id ? editor.baustein.instruments.includes(id) : inSong(song, id);
+  const card = document.createElement('div');
+  card.className = 'card sound-card';
+  card.classList.toggle('in-song', used);
+  card.style.setProperty('--c', color);
+  card.dataset.id = id;
+  card.draggable = true;
+  const title = document.createElement('div');
+  title.className = 'card-title';
+  const label = document.createElement('span');
+  label.className = 'card-name';
+  label.textContent = name;
+  title.appendChild(label);
+  const waveBox = document.createElement('div');
+  waveBox.className = 'sound-wave';
+  const canvas = document.createElement('canvas');
+  canvas.className = 'card-curve';
+  const head = document.createElement('div');
+  head.className = 'sound-playhead';
+  head.hidden = true;
+  waveBox.append(canvas, head);
+  const foot = document.createElement('div');
+  foot.className = 'sound-foot';
+  foot.append(...useControls(id, used, removable));
+  card.append(title, waveBox, foot);
+
+  drawSoundShape(canvas, shape, color);
+  // Sobald die Wellenform da ist: zeigen, dazu die Länge.
+  wave().then((w) => {
+    if (!w || !canvas.isConnected) return;
+    drawWave(canvas, w.data, color);
+    const len = document.createElement('span');
+    len.className = 'sound-len';
+    len.textContent = fmtSec(w.seconds);
+    len.title = 'Länge des Sounds';
+    title.appendChild(len);
+  });
+  card.addEventListener('click', async () => {
+    const w = await wave();
+    if (!w) return;
+    listen();
+    runPlayhead(head, w.seconds);
+  });
+  card.addEventListener('dragstart', (e) => {
+    e.dataTransfer.setData(SOUND_DRAG_TYPE, id);
+    e.dataTransfer.effectAllowed = 'copy';
+  });
+  return { card, title, foot };
+}
+
+// Fußzeile: ist der Sound im offenen Baustein (oder, wenn keiner offen ist, im Song)? Und der Knopf, um das zu ändern.
+function useControls(id, used, removable) {
+  const state = document.createElement('span');
+  state.className = 'card-meta';
+  const button = (text, tip, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mini-btn sound-use';
+    b.textContent = text;
+    b.title = tip;
+    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(b); });
+    return b;
+  };
+  if (editor.id) {
+    if (used) { state.textContent = '✓ im Baustein'; return [state]; }
+    return [state, button('＋ in Baustein', `In den offenen Baustein „${editor.baustein.name}" nehmen`, () => useSound(id))];
+  }
+  if (!used) {
+    if (SYNTH_BY_ID[id]) { state.textContent = 'Zum Benutzen Baustein öffnen'; return [state]; }
+    return [state, button('＋ in Song', 'Als Zeile in die Sound-Ebene der Zeitleiste nehmen. Für einen Baustein: erst den Baustein öffnen.', () => useSound(id))];
+  }
+  state.textContent = '✓ im Song';
+  if (!removable) return [state];
+  let sure = false;
+  return [state, button('− aus Song', 'Aus diesem Song nehmen, mit allen seinen Schlägen. Der Sound bleibt in der Bibliothek.', (b) => {
+    if (sure) { removeSongSound(song, id); soundsChanged(); return; }
+    sure = true;
+    b.textContent = 'überall weg?';
+    b.classList.add('danger');
+    setTimeout(() => { sure = false; if (b.isConnected) { b.textContent = '− aus Song'; b.classList.remove('danger'); } }, 3000);
+  })];
+}
+
+// Eigener Sound: zusätzlich umbenennen und aus der Bibliothek löschen.
+function ownCard(meta) {
+  const { card, title, foot } = soundCard({
+    id: meta.id,
+    name: '◆ ' + meta.name,
+    color: '#ffd166',
+    shape: meta,
+    wave: () => ownWave(meta.id),
+    listen: () => sound.play(meta.id),
+    removable: true,
+  });
+  card.title = 'Klicken: anhören · Doppelklick auf den Namen: umbenennen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'mini-btn sound-del';
+  del.textContent = '🗑';
+  del.title = 'Aus der Sound-Bibliothek nehmen. Songs, die den Sound benutzen, behalten ihn.';
+  let armed = false;
+  del.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!armed) {
+      armed = true;
+      del.textContent = 'weg?';
+      del.classList.add('danger');
+      setTimeout(() => { armed = false; if (del.isConnected) { del.textContent = '🗑'; del.classList.remove('danger'); } }, 3000);
+      return;
+    }
+    removeFromLibrary(meta.id);
+    soundNote(`„${meta.name}" ist aus der Bibliothek raus.${inSong(song, meta.id) ? ' In diesem Song bleibt er als Zeile, bis du ihn in den Bausteinen mit ✕ entfernst.' : ''}`);
+    renderSounds();
+    if (editor.id) editor.render();
+  });
+  foot.appendChild(del);
+  title.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    const input = document.createElement('input');
+    input.className = 'ed-label-edit';
+    input.value = meta.name;
+    input.maxLength = 24;
+    title.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      if (save && v && v !== meta.name) renameSound(meta.id, v); else renderSounds();
+    };
+    input.addEventListener('click', (ev) => ev.stopPropagation());
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); });
+    input.addEventListener('blur', () => finish(true));
+  });
+  return card;
+}
+
+function uploadCard() {
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'card add-card';
   add.textContent = '⬆ Sounds hochladen';
   add.title = 'Klang-Dateien (WAV, MP3, OGG …) in die Bibliothek legen. Du kannst sie auch auf diesen Bereich ziehen.';
   add.addEventListener('click', () => soundFile.click());
-  const msg = document.createElement('div');
-  msg.className = 'sound-msg muted';
-  msg.textContent = soundMsgText || (lib.length ? '' : 'Noch keine eigenen Sounds. Lade eine Datei hoch oder zieh sie hierher.');
-  side.append(add, msg);
-  soundList.appendChild(side);
+  return add;
 }
 
 soundFile.addEventListener('change', () => {

@@ -103,13 +103,18 @@ const SECTIONS = [
   ], note: 'Eine Änderung am Baustein wirkt an jeder Stelle, an der er vorkommt. Soll nur eine Stelle anders sein: „Kopie anlegen“ und dort ersetzen.' },
 
   { id: 'sounds', title: 'Sounds & Mixer', groups: [
+    { name: 'Sound-Bibliothek', rows: [
+      ['Kicks, Snares, Claps …', 'Unter „Sounds“ gibt es von jeder Sorte mehrere Varianten'],
+      ['Klick auf eine Karte', 'Anhören'],
+      ['„＋ in Baustein“', 'In den offenen Baustein nehmen. Du kannst die Karte auch hineinziehen'],
+      ['„＋ in Song“', 'Wenn kein Baustein offen ist: als Zeile in die Sound-Ebene der Zeitleiste nehmen'],
+      ['„📚 Mehr“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
+    ] },
     { name: 'Eigene Sounds', rows: [
       ['Datei auf „Sounds“ ziehen', 'Hochladen (WAV, MP3, OGG …)'],
       ['Klick', 'Anhören'],
       ['Doppelklick auf den Namen', 'Umbenennen'],
-      ['„+ in Song“', 'In den Song nehmen, und als Zeile in den Baustein, der gerade offen ist'],
-      ['Auf offenen Baustein ziehen', 'Als Zeile ins Drum-Raster nehmen'],
-      ['„− aus Song“', 'Mit allen Schlägen aus diesem Song nehmen. Bleibt in der Bibliothek'],
+      ['„− aus Song“', 'Wenn kein Baustein offen ist: mit allen Schlägen aus diesem Song nehmen. Bleibt in der Bibliothek'],
     ] },
     { name: 'Mixer', rows: [
       ['Regler', 'Grundlautstärke pro Sound für den ganzen Song'],

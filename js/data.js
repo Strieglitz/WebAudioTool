@@ -19,7 +19,7 @@
 // Durch das Tempo können Positionen zwischen zwei Steps liegen (z. B. s = 2.5).
 
 import { cleanProps, propsOf, placeBeats, speedOf, volumeOf } from './placement.js';
-import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, setSampleSounds, currentSamples } from './instruments.js';
+import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, setSongSounds } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
 export const STEPS_PER_BEAT = 4;
@@ -256,9 +256,10 @@ function hydrate(raw) {
   song.nextId = Number.isFinite(song.nextId) ? song.nextId : 1;
   song.sections = Array.isArray(song.sections) ? song.sections : [];
   song.BEATS_PER_BAR = BEATS_PER_BAR;
-  // Eigene Samples zuerst, damit ihre Zeilen in allen Rastern ergänzt werden.
+  // Sounds aus der Bibliothek und eigene Samples zuerst, damit ihre Zeilen in allen Rastern ergänzt werden.
+  song.sounds = usedVariants(song);
   song.samples = cleanSamples(song.samples);
-  setSampleSounds(song.samples);
+  setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) normalize(b);
   song.clips = song.clips.filter((c) => song.bausteine[c.baustein]).map(cleanProps);
   // Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Gespeichert als Liste der Schritte.
@@ -282,6 +283,18 @@ function hydrate(raw) {
   return song;
 }
 
+const isVariant = (id) => Object.hasOwn(DRUM_BY_ID, id) && !DRUM_BY_ID[id].core;
+
+// Drum-Varianten aus der Sound-Bibliothek, die zum Song gehören: die gemerkten und alle, die irgendwo vorkommen.
+function usedVariants(song) {
+  const ids = new Set(Array.isArray(song.sounds) ? song.sounds : []);
+  for (const b of Object.values(song.bausteine)) {
+    for (const id of [...(Array.isArray(b.instruments) ? b.instruments : []), ...Object.keys(b.pattern || {})]) ids.add(id);
+  }
+  for (const id of Object.keys(song.free || {})) ids.add(id);
+  return [...ids].filter(isVariant);
+}
+
 function cleanSamples(list) {
   const seen = new Set();
   const out = [];
@@ -298,14 +311,25 @@ function cleanSamples(list) {
   return out;
 }
 
-// ---------- Eigene Samples im Song ----------
+// ---------- Sounds im Song: eigene Samples und Drum-Varianten aus der Bibliothek ----------
 
 // Neues Sample in den Song nehmen. In einen Baustein kommt es erst mit addInstrument().
 export function addSampleSound(song, meta) {
   song.samples.push(meta);
-  setSampleSounds(song.samples);
+  soundAdded(song, meta.id);
+}
+
+// Dasselbe für eine Drum-Variante. Feste Drums sind immer da, Bass und Synth braucht man nicht anzumelden.
+export function addVariant(song, id) {
+  if (!isVariant(id) || song.sounds.includes(id)) return;
+  song.sounds.push(id);
+  soundAdded(song, id);
+}
+
+function soundAdded(song, id) {
+  setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) normalize(b);
-  song.free[meta.id] = new Uint8Array(song.songBars * STEPS_PER_BAR);
+  song.free[id] = new Uint8Array(song.songBars * STEPS_PER_BAR);
   resolveAll(song);
 }
 
@@ -313,13 +337,14 @@ export function renameSampleSound(song, id, name) {
   const s = song.samples.find((x) => x.id === id);
   if (!s) return;
   s.name = name.slice(0, 24);
-  setSampleSounds(song.samples);
+  setSongSounds(song.sounds, song.samples);
 }
 
-// Sample aus dem Song nehmen: auch alle seine Schläge in allen Bausteinen und in der Sound-Ebene.
-export function removeSampleSound(song, id) {
+// Sample oder Variante aus dem Song nehmen: auch alle Schläge in allen Bausteinen und in der Sound-Ebene.
+export function removeSongSound(song, id) {
   song.samples = song.samples.filter((x) => x.id !== id);
-  setSampleSounds(song.samples);
+  song.sounds = song.sounds.filter((x) => x !== id);
+  setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) {
     delete b.pattern[id];
     b.instruments = b.instruments.filter((x) => x !== id);
@@ -328,6 +353,12 @@ export function removeSampleSound(song, id) {
   delete song.volumes[id];
   delete song.muted[id];
   resolveAll(song);
+}
+
+// Ist ein Sound in diesem Song? Bass und Synth, sobald ein Baustein sie hat.
+export function inSong(song, id) {
+  if (SYNTH_BY_ID[id]) return Object.values(song.bausteine).some((b) => b.instruments.includes(id));
+  return INSTRUMENTS.some((i) => i.id === id);
 }
 
 // Arbeits-Song in die speicherbare Form bringen (ohne ausgerechnete Werte).
@@ -352,7 +383,7 @@ function serialize(song) {
     free: Object.fromEntries(Object.entries(song.free).map(([id, row]) => [id, [...row.keys()].filter((i) => row[i])])),
     soundLane: song.soundLane,
     volumes: song.volumes, muted: song.muted,
-    samples: song.samples,
+    sounds: song.sounds, samples: song.samples,
   };
 }
 
@@ -421,10 +452,10 @@ export function importSong(text, fallbackName = 'Import') {
   // Auch einen "nackten" Song ohne Hülle akzeptieren.
   const data = file && file.format === FILE_FORMAT ? file.song : file;
   if (!validData(data)) throw new Error('In der Datei steckt kein Song von diesem Tool.');
-  // hydrate() stellt die Sample-Zeilen auf den importierten Song um, danach wieder zurück auf den offenen Song.
-  const open = currentSamples();
+  // hydrate() stellt die Drum-Zeilen auf den importierten Song um, danach wieder zurück auf den offenen Song.
+  const open = [...INSTRUMENTS];
   try { hydrate(data); } catch { throw new Error('Der Song in der Datei ist beschädigt.'); }
-  finally { setSampleSounds(open); }
+  finally { INSTRUMENTS.splice(0, INSTRUMENTS.length, ...open); }
   const name = uniqueName(String((file && file.format === FILE_FORMAT && file.name) || fallbackName).trim().slice(0, 80) || 'Import');
   const idx = ensureIndex();
   const id = addToIndex(idx, name, data);
@@ -481,7 +512,7 @@ function cleanInstruments(b) {
   let listed = b.instruments;
   if (!Array.isArray(listed)) {
     const drums = INSTRUMENTS.some((i) => used.has(i.id)) || (!b.notes.length && !b.children.length);
-    listed = drums ? INSTRUMENTS.filter((i) => !i.sample).map((i) => i.id) : [];
+    listed = drums ? INSTRUMENTS.filter((i) => i.core).map((i) => i.id) : [];
   }
   const keep = new Set([...listed, ...used]);
   return [...INSTRUMENTS, ...SYNTHS].map((i) => i.id).filter((id) => keep.has(id));
@@ -505,16 +536,21 @@ export function addInstrument(b, id) {
 }
 
 // Instrument aus einem Baustein nehmen, mit allen seinen Schlägen oder Tönen darin. Andere Bausteine bleiben, wie sie sind.
-// Ein eigener Sound, den danach nichts mehr im Song benutzt, verschwindet auch aus dem Song (nicht aus der Bibliothek).
+// Ein eigener Sound oder eine Variante, die danach nichts mehr im Song benutzt, verschwindet auch aus dem Song (nicht aus der Bibliothek).
 export function removeInstrument(song, b, id) {
   b.instruments = b.instruments.filter((x) => x !== id);
   b.notes = b.notes.filter((n) => n.sound !== id);
   delete b.pattern[id];
   normalize(b);
-  const orphan = song.samples.some((s) => s.id === id)
+  const orphan = (song.sounds.includes(id) || song.samples.some((s) => s.id === id))
     && !Object.values(song.bausteine).some((x) => x.instruments.includes(id))
     && !song.free[id].some((v) => v);
-  if (orphan) removeSampleSound(song, id);
+  // Auch bei Bass und Synth aus der Bibliothek bleibt keine unsichtbare Mixer-Einstellung zurück.
+  if (SYNTH_BY_ID[id] && !SYNTH_BY_ID[id].core && !inSong(song, id)) {
+    delete song.volumes[id];
+    delete song.muted[id];
+  }
+  if (orphan) removeSongSound(song, id);
   else resolveAll(song);
 }
 

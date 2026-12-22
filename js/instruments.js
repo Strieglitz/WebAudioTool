@@ -1,29 +1,40 @@
-// Die Klänge, die es im Drum-Raster gibt. Eine Zeile im Raster = ein Klang.
-// peak und decay beschreiben nur, wie der Klang in der Mini-Vorschau aussieht
-// (wie laut er anfängt und wie schnell er abklingt).
+import { DRUM_VARIANTS, SYNTH_VARIANTS } from './library.js';
 
-export const INSTRUMENTS = [
-  { id: 'kick',    name: 'Kick',          peak: 1.0,  decay: 7 },
-  { id: 'hardkick', name: 'Hard-Kick',    peak: 1.0,  decay: 9 },
-  { id: 'gabber',  name: 'Gabber-Kick',   peak: 1.0,  decay: 11 },
-  { id: 'clap',    name: 'Clap',          peak: 0.7,  decay: 3 },
-  { id: 'snare',   name: 'Snare',         peak: 0.65, decay: 3 },
-  { id: 'hat',     name: 'Hi-Hat',        peak: 0.4,  decay: 1.2 },
-  { id: 'openhat', name: 'Offene Hi-Hat', peak: 0.5,  decay: 5 },
-];
+// Alle Klänge, die das Drum-Raster kennt: die festen (core) und die Varianten aus der Sound-Bibliothek.
+// Die festen sind in jedem Song da. Eine Variante kommt erst dazu, wenn man sie in den Song nimmt.
+// peak und decay beschreiben nur, wie der Klang in der Mini-Vorschau aussieht
+// (wie laut er anfängt und wie schnell er abklingt). cat ist das Fach in der Sound-Bibliothek.
+const DRUM_ORDER = ['kick', 'clap', 'snare', 'hat'];
+export const DRUMS = [
+  { id: 'kick',    cat: 'kick', core: true, name: 'Kick',          peak: 1.0,  decay: 7, tip: 'Rund und kräftig, der Allrounder.' },
+  { id: 'hardkick', cat: 'kick', core: true, name: 'Hard-Kick',    peak: 1.0,  decay: 9, tip: 'Harter Schlag, danach rollt ein tiefes Grollen bis zum nächsten Beat.' },
+  { id: 'gabber',  cat: 'kick', core: true, name: 'Gabber-Kick',   peak: 1.0,  decay: 11, tip: 'Stark verzerrt und lang, typisch für Gabber.' },
+  { id: 'clap',    cat: 'clap', core: true, name: 'Clap',          peak: 0.7,  decay: 3, tip: 'Klatschen mit kurzem Nachklang.' },
+  { id: 'snare',   cat: 'snare', core: true, name: 'Snare',        peak: 0.65, decay: 3, tip: 'Normale Snare, nicht zu hart.' },
+  { id: 'hat',     cat: 'hat', core: true, name: 'Hi-Hat',         peak: 0.4,  decay: 1.2, tip: 'Kurz und metallisch.' },
+  { id: 'openhat', cat: 'hat', core: true, name: 'Offene Hi-Hat',  peak: 0.5,  decay: 5, tip: 'Klingt nach, bis die nächste geschlossene Hi-Hat kommt.' },
+  ...DRUM_VARIANTS,
+].sort((a, b) => DRUM_ORDER.indexOf(a.cat) - DRUM_ORDER.indexOf(b.cat));
+export const DRUM_BY_ID = Object.fromEntries(DRUMS.map((d) => [d.id, d]));
+
+// Die Klänge, die im offenen Song eine Drum-Zeile haben können. Eine Zeile im Raster = ein Klang.
+// Wird beim Laden eines Songs angepasst (siehe setSongSounds).
+export const INSTRUMENTS = DRUMS.filter((d) => d.core);
 
 // Klangfarben für Bass- und Synth-Bausteine. Statt Noten gibt es nur "höher" und "tiefer":
 // 0 ist der Grundton, +12 ist derselbe Ton eine Etage höher, −12 eine Etage tiefer.
 // root = Frequenz des Grundtons in Hz. Alle Klangfarben haben denselben Grundton (A),
 // nur in einer anderen Lage, damit Bass und Synth immer zusammenpassen.
 // color = Farbe der Klangfarbe im Ton-Raster, damit man mehrere in einem Baustein auseinanderhält.
+// core = steht immer in der Leiste „Hinzufügen“ und im Mixer. Varianten aus der Bibliothek nur, wenn der Song sie benutzt.
 export const SYNTHS = [
-  { id: 'rumble', type: 'bass',  name: 'Rumble-Bass', symbol: '🌋', color: '#ff8c42', root: 55,  tip: 'Tiefes, verzerrtes Grollen zwischen den Kicks. Typisch für Hardtechno.' },
-  { id: 'hardbass', type: 'bass', name: 'Hard-Bass',  symbol: '💥', color: '#ff3d6e', root: 55,  tip: 'Voll auf die Zwölf: harter Schlag am Anfang, dann brutal verzerrter Bass mit viel Druck.' },
-  { id: 'sub',    type: 'bass',  name: 'Sub-Bass',    symbol: '🌊', color: '#4aa8ff', root: 55,  tip: 'Ganz weicher, tiefer Bass. Man spürt ihn mehr, als man ihn hört.' },
-  { id: 'acid',   type: 'bass',  name: 'Acid',        symbol: '🧪', color: '#a4e22e', root: 110, tip: 'Quietschender, zwitschernder Synth-Bass. Klingt am besten mit vielen kurzen Tönen.' },
-  { id: 'hoover', type: 'synth', name: 'Hoover',      symbol: '🌀', color: '#b48cff', root: 220, tip: 'Der fette, schräge Rave-Sound aus Gabber und Hardcore. Gut mit langen Tönen.' },
-  { id: 'stab',   type: 'synth', name: 'Rave-Stab',   symbol: '⚡', color: '#ffe14d', root: 220, tip: 'Kurzer, harter Akkord-Schlag. Ein Klick klingt gleich nach mehreren Tönen.' },
+  { id: 'rumble', type: 'bass', core: true,  name: 'Rumble-Bass', symbol: '🌋', color: '#ff8c42', root: 55,  tip: 'Tiefes, verzerrtes Grollen zwischen den Kicks. Typisch für Hardtechno.' },
+  { id: 'hardbass', type: 'bass', core: true, name: 'Hard-Bass',  symbol: '💥', color: '#ff3d6e', root: 55,  tip: 'Voll auf die Zwölf: harter Schlag am Anfang, dann brutal verzerrter Bass mit viel Druck.' },
+  { id: 'sub',    type: 'bass', core: true,  name: 'Sub-Bass',    symbol: '🌊', color: '#4aa8ff', root: 55,  tip: 'Ganz weicher, tiefer Bass. Man spürt ihn mehr, als man ihn hört.' },
+  { id: 'acid',   type: 'bass', core: true,  name: 'Acid',        symbol: '🧪', color: '#a4e22e', root: 110, tip: 'Quietschender, zwitschernder Synth-Bass. Klingt am besten mit vielen kurzen Tönen.' },
+  { id: 'hoover', type: 'synth', core: true, name: 'Hoover',      symbol: '🌀', color: '#b48cff', root: 220, tip: 'Der fette, schräge Rave-Sound aus Gabber und Hardcore. Gut mit langen Tönen.' },
+  { id: 'stab',   type: 'synth', core: true, name: 'Rave-Stab',   symbol: '⚡', color: '#ffe14d', root: 220, tip: 'Kurzer, harter Akkord-Schlag. Ein Klick klingt gleich nach mehreren Tönen.' },
+  ...SYNTH_VARIANTS,
 ];
 export const SYNTH_BY_ID = Object.fromEntries(SYNTHS.map((s) => [s.id, s]));
 
@@ -34,14 +45,12 @@ export const PITCH_MAX = 12;
 const GOOD = [0, 2, 3, 5, 7, 8, 10];
 export function isGoodPitch(p) { return GOOD.includes(((p % 12) + 12) % 12); }
 
-// Eigene Samples eines Songs stehen hinter den festen Klängen und können im Drum-Raster eine Zeile bekommen.
+// Bibliotheks-Drums und eigene Samples, die der offene Song benutzt, können im Drum-Raster eine Zeile bekommen.
 // INSTRUMENTS wird dafür beim Laden eines Songs angepasst; alles, was über INSTRUMENTS läuft
-// (Raster, Sound-Ebene, Mixer, Abspielen), kennt die Samples dadurch automatisch.
-export function setSampleSounds(samples) {
-  for (let i = INSTRUMENTS.length - 1; i >= 0; i--) if (INSTRUMENTS[i].sample) INSTRUMENTS.splice(i, 1);
-  for (const s of samples || []) INSTRUMENTS.push({ id: s.id, name: s.name, peak: s.peak, decay: s.decay, sample: true });
-}
-
-export function currentSamples() {
-  return INSTRUMENTS.filter((i) => i.sample).map(({ id, name, peak, decay }) => ({ id, name, peak, decay }));
+// (Raster, Sound-Ebene, Mixer, Abspielen), kennt die Sounds dadurch automatisch.
+// ids: Varianten aus DRUMS, samples: eigene Klang-Dateien (stehen immer hinten).
+export function setSongSounds(ids, samples) {
+  INSTRUMENTS.length = 0;
+  INSTRUMENTS.push(...DRUMS.filter((d) => d.core || ids.includes(d.id)));
+  for (const s of samples) INSTRUMENTS.push({ id: s.id, name: s.name, peak: s.peak, decay: s.decay, sample: true });
 }

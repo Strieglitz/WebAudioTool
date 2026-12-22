@@ -1,6 +1,8 @@
 // Synthetische Drum-, Bass- und Synth-Klänge mit der Web Audio API. Keine Samples, alles wird live erzeugt.
+// Die festen Sounds haben je eine eigene Funktion. Die Varianten der Sound-Bibliothek (library.js)
+// sind Rezepte für wenige gemeinsame Baupläne: _engine_kick, _engine_snare, _engine_clap, _engine_hat, _engine_synth.
 
-import { SYNTH_BY_ID } from './instruments.js';
+import { DRUM_BY_ID, SYNTH_BY_ID } from './instruments.js';
 
 export class Sound {
   constructor() {
@@ -40,39 +42,50 @@ export class Sound {
   // Der Browser erlaubt Klang erst nach einem Klick. Deshalb wird alles beim ersten Abspielen erzeugt.
   ensure() {
     this.create();
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state === 'suspended' && !(this.ctx instanceof OfflineAudioContext)) this.ctx.resume();
     return this.ctx;
   }
 
   // Audio-System anlegen, ohne es zu starten (das geht auch ohne Klick, z. B. um Samples vorzubereiten).
   create() {
-    if (!this.ctx) {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      this.ctx = ctx;
-      // Summe aller Klänge -> Kompressor, damit nichts übersteuert.
-      this.out = ctx.createGain();
-      this.out.gain.value = 0.8;
-      this.master = ctx.createGain(); // Gesamtlautstärke, ganz am Ende
-      this.master.gain.value = this.level('master');
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -8;
-      comp.knee.value = 6;
-      comp.ratio.value = 10;
-      comp.attack.value = 0.002;
-      comp.release.value = 0.12;
-      this.out.connect(comp).connect(this.master).connect(ctx.destination);
-
-      // Rauschen für Clap, Snare und Klick des Kicks.
-      const len = ctx.sampleRate * 2;
-      this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
-      const d = this.noise.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-
-      this.softClip = makeDrive(2.5);
-      this.hardClip = makeDrive(20);
-      this.openHat = null;
-    }
+    if (!this.ctx) this._setup(new (window.AudioContext || window.webkitAudioContext)());
     return this.ctx;
+  }
+
+  _setup(ctx) {
+    this.ctx = ctx;
+    // Summe aller Klänge -> Kompressor, damit nichts übersteuert.
+    this.out = ctx.createGain();
+    this.out.gain.value = 0.8;
+    this.master = ctx.createGain(); // Gesamtlautstärke, ganz am Ende
+    this.master.gain.value = this.level('master');
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -8;
+    comp.knee.value = 6;
+    comp.ratio.value = 10;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.12;
+    this.out.connect(comp).connect(this.master).connect(ctx.destination);
+
+    // Rauschen für Clap, Snare und Klick des Kicks.
+    const len = ctx.sampleRate * 2;
+    this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+    this.softClip = makeDrive(2.5);
+    this.hardClip = makeDrive(20);
+    this.openHat = null;
+  }
+
+  // Einen Sound ohne Lautsprecher berechnen, für die Wellenform auf seiner Karte. Gibt einen AudioBuffer zurück.
+  // seconds: so lang wird gerechnet, bei Bass und Synth klingt der Ton davon noteSec lang.
+  static async render(id, seconds, noteSec) {
+    const rate = 44100;
+    const s = new Sound();
+    s._setup(new OfflineAudioContext(1, Math.ceil(seconds * rate), rate));
+    if (SYNTH_BY_ID[id]) s.playNote(id, 0, noteSec, 0); else s.play(id, 0);
+    return s.ctx.startRendering();
   }
 
   // Eigenes Sample aus den Bytes einer Klang-Datei vorbereiten. Gibt den AudioBuffer zurück (wirft bei kaputter Datei).
@@ -107,11 +120,11 @@ export class Sound {
       src.start(t);
       return;
     }
-    if (id.startsWith('smp_')) return; // Sample noch nicht geladen
-    const fn = this[id];
-    if (typeof fn !== 'function') return;
+    const def = DRUM_BY_ID[id];
+    if (!def) return; // Sample noch nicht geladen
     this.dest = this._target(id, gain);
-    fn.call(this, ctx, t);
+    if (def.engine) this['_engine_' + def.engine](ctx, t, def.params);
+    else this[id](ctx, t);
   }
 
   // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden.
@@ -122,7 +135,9 @@ export class Sound {
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const f = syn.root * Math.pow(2, p / 12);
     this.dest = this._target(soundId, gain);
-    this['_syn_' + soundId](ctx, t, f, Math.max(0.05, dur));
+    const len = Math.max(0.05, dur);
+    if (syn.engine) this._engine_synth(ctx, t, f, len, syn.params);
+    else this['_syn_' + soundId](ctx, t, f, len);
   }
 
   // ---------- Bass und Synth ----------
@@ -427,19 +442,176 @@ export class Sound {
     src.connect(hp).connect(ng).connect(this.dest);
   }
 
+  // Eine geschlossene Hi-Hat schneidet eine noch klingende offene ab.
+  _chokeHat(t) {
+    if (!this.openHat || this.openHat.end <= t) return;
+    this.openHat.gain.gain.cancelScheduledValues(t);
+    this.openHat.gain.gain.setTargetAtTime(0, t, 0.008);
+    this.openHat = null;
+  }
+
   hat(ctx, t) {
-    // Eine geschlossene Hi-Hat schneidet eine noch klingende offene ab.
-    if (this.openHat && this.openHat.end > t) {
-      this.openHat.gain.gain.cancelScheduledValues(t);
-      this.openHat.gain.gain.setTargetAtTime(0, t, 0.008);
-      this.openHat = null;
-    }
+    this._chokeHat(t);
     this._metal(ctx, t, 0.055, 0.7);
   }
 
   openhat(ctx, t) {
     const g = this._metal(ctx, t, 0.32, 0.55);
     this.openHat = { gain: g, end: t + 0.32 };
+  }
+
+  // ---------- Baupläne für die Varianten der Sound-Bibliothek (Werte: siehe library.js) ----------
+
+  _engine_kick(ctx, t, p) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(p.from, t);
+    o.frequency.exponentialRampToValueAtTime(p.to, t + p.sweep);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(1, t + 0.002);
+    amp.gain.setValueAtTime(1, t + p.hold);
+    amp.gain.exponentialRampToValueAtTime(0.001, t + p.len);
+    const drive = this._shaper(ctx, p.drive);
+    const out = ctx.createGain();
+    out.gain.value = p.gain;
+    out.connect(this.dest);
+    // Leiser werden vor der Verzerrung macht den Ausklang sauber, danach bleibt er dreckig.
+    const tail = [];
+    if (p.mid) {
+      const mid = ctx.createBiquadFilter();
+      mid.type = 'peaking';
+      [mid.frequency.value, mid.gain.value] = p.mid;
+      tail.push(mid);
+    }
+    if (p.lp) tail.push(sweepFilter(ctx, t, p.lp, 0.7));
+    chain(o, ...(p.dirtyTail ? [drive, ...tail, amp] : [amp, drive, ...tail]), out);
+    if (p.noise) {
+      const n = ctx.createGain();
+      n.gain.value = p.noise;
+      chain(this._noise(ctx, t, p.len), n, p.dirtyTail ? drive : amp);
+    }
+    o.start(t);
+    o.stop(t + p.len + 0.02);
+    if (p.click) this._click(ctx, t, p.click * p.gain);
+  }
+
+  _engine_snare(ctx, t, p) {
+    const out = this._output(ctx, p);
+    const [from, to, toneLen, toneLevel] = p.tone;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + toneLen * 0.6);
+    chain(o, env(ctx, t, toneLevel, toneLen), out);
+    o.start(t);
+    o.stop(t + toneLen + 0.02);
+    const filters = [fixedFilter(ctx, 'highpass', p.hp)];
+    if (p.lp) filters.push(fixedFilter(ctx, 'lowpass', p.lp));
+    chain(this._noise(ctx, t, p.len + 0.02), ...filters, env(ctx, t, p.level, p.len), out);
+  }
+
+  _engine_clap(ctx, t, p) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    for (let k = 0; k < p.hits; k++) {
+      const tt = t + k * p.gap;
+      g.gain.setValueAtTime(1.2, tt);
+      g.gain.exponentialRampToValueAtTime(0.12, tt + p.gap * 0.92);
+    }
+    const last = t + p.hits * p.gap;
+    g.gain.setValueAtTime(1, last);
+    g.gain.exponentialRampToValueAtTime(0.001, last + p.len);
+    chain(this._noise(ctx, t, last - t + p.len), fixedFilter(ctx, 'bandpass', p.freq, p.q), g, this._output(ctx, p));
+  }
+
+  _engine_hat(ctx, t, p) {
+    if (p.choke === 'closed') this._chokeHat(t);
+    const g = ctx.createGain();
+    const attack = p.attack || 0.002;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(1, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.001, t + p.len);
+    const input = fixedFilter(ctx, 'highpass', p.hp);
+    const end = t + p.len + 0.02;
+    const metal = p.source === 'metal' ? 1 : p.metal;
+    if (metal) {
+      const m = ctx.createGain();
+      m.gain.value = metal;
+      chain(m, fixedFilter(ctx, 'bandpass', p.bp), input);
+      for (const r of METAL) {
+        const o = ctx.createOscillator();
+        o.type = 'square';
+        o.frequency.value = p.base * r;
+        o.connect(m);
+        o.start(t);
+        o.stop(end);
+      }
+    }
+    if (p.source === 'noise') {
+      const n = this._noise(ctx, t, p.len + 0.02);
+      if (p.bp) chain(n, fixedFilter(ctx, 'bandpass', p.bp, 0.6), input); else n.connect(input);
+    }
+    chain(input, g, this._output(ctx, p));
+    if (p.choke === 'open') this.openHat = { gain: g, end };
+  }
+
+  _engine_synth(ctx, t, f, dur, p) {
+    const len = p.max ? Math.min(p.max, dur) : dur;
+    const stop = t + len + p.release * 6;
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(p.gain, t + p.attack);
+    // fade: klingt schon während des Tons ab, wie gezupft.
+    if (p.fade) amp.gain.exponentialRampToValueAtTime(p.gain * 0.15, t + Math.max(len, p.attack + 0.01));
+    else amp.gain.setValueAtTime(p.gain, t + len);
+    amp.gain.setTargetAtTime(0, t + len, p.release);
+    amp.connect(this.dest);
+    const mix = ctx.createGain();
+    const lp = sweepFilter(ctx, t, p.lp, p.q);
+    chain(mix, ...(p.drive ? [this._shaper(ctx, p.drive)] : []), lp, amp);
+    if (p.wobble) {
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      [lfo.frequency.value, depth.gain.value] = p.wobble;
+      lfo.connect(depth).connect(lp.frequency);
+      lfo.start(t);
+      lfo.stop(stop);
+    }
+    const osc = (type, mul, detune, level, to) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.detune.value = detune;
+      o.frequency.setValueAtTime(f * mul * (p.glide ? p.glide[0] : 1), t);
+      if (p.glide) o.frequency.exponentialRampToValueAtTime(f * mul, t + p.glide[1]);
+      const g = ctx.createGain();
+      g.gain.value = level;
+      o.connect(g).connect(to);
+      o.start(t);
+      o.stop(stop);
+    };
+    for (const [type, mul, detune, level] of p.osc) osc(type, mul, detune, level, mix);
+    if (p.sub) osc('sine', 1, 0, p.sub, amp);
+  }
+
+  // Verzerrung mit der Härte k. Die Kurven werden nur einmal berechnet.
+  _shaper(ctx, k) {
+    this.drives ||= {};
+    const sh = ctx.createWaveShaper();
+    sh.curve = this.drives[k] ||= makeDrive(k);
+    sh.oversample = '2x';
+    return sh;
+  }
+
+  // Ausgang einer Drum-Variante: Lautstärke, davor nach Bedarf Verzerrung.
+  _output(ctx, p) {
+    const out = ctx.createGain();
+    out.gain.value = p.gain;
+    out.connect(this.dest);
+    if (!p.drive) return out;
+    const sh = this._shaper(ctx, p.drive);
+    sh.connect(out);
+    return sh;
   }
 
   // ---------- Bausteine der Klänge ----------
@@ -470,7 +642,7 @@ export class Sound {
     hp.frequency.value = 7000;
     const g = env(ctx, t, level, dur);
     bp.connect(hp).connect(g).connect(this.dest);
-    for (const r of [2, 3, 4.16, 5.43, 6.79, 8.21]) {
+    for (const r of METAL) {
       const o = ctx.createOscillator();
       o.type = 'square';
       o.frequency.value = 40 * r;
@@ -480,6 +652,27 @@ export class Sound {
     }
     return g;
   }
+}
+
+// Tonhöhen der sechs Rechteck-Töne im Verhältnis zueinander, zusammen klingt das nach Metall.
+const METAL = [2, 3, 4.16, 5.43, 6.79, 8.21];
+
+function chain(...nodes) { nodes.reduce((a, b) => a.connect(b)); }
+
+function fixedFilter(ctx, type, freq, q = 1) {
+  const f = ctx.createBiquadFilter();
+  f.type = type;
+  f.frequency.value = freq;
+  f.Q.value = q;
+  return f;
+}
+
+// Tiefpass, der in sec Sekunden von einer Höhe zur anderen wandert.
+function sweepFilter(ctx, t, [from, to, sec], q) {
+  const f = fixedFilter(ctx, 'lowpass', from, q);
+  f.frequency.setValueAtTime(from, t);
+  f.frequency.exponentialRampToValueAtTime(to, t + sec);
+  return f;
 }
 
 function env(ctx, t, level, dur) {

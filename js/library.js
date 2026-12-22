@@ -1,0 +1,105 @@
+// Die eingebauten Varianten der Sound-Bibliothek. Ein Sound ist hier nur ein Rezept:
+//   engine = welcher Klang-Bauplan aus sounds.js (kick, snare, clap, hat oder synth),
+//   params = seine Werte (Tonhöhe, Länge, Härte …).
+// Ein neuer Sound ist deshalb nur ein neuer Eintrag. Die ids stehen in gespeicherten Songs:
+// eine id nie ändern oder löschen, und params nur ändern, wenn Songs damit auch anders klingen sollen.
+//
+// Die ersten, fest eingebauten Sounds (Kick, Clap, Acid …) stehen in instruments.js und haben eigene Funktionen in sounds.js.
+
+// Fächer der Bibliothek. Bass und Synth haben pro Klangfarbe eine eigene Farbe.
+export const CATEGORIES = [
+  { id: 'kick',  name: 'Kicks', color: '#ff6b85' },
+  { id: 'snare', name: 'Snares', color: '#f78c6b' },
+  { id: 'clap',  name: 'Claps', color: '#f15bb5' },
+  { id: 'hat',   name: 'Hi-Hats & Becken', color: '#06d6a0' },
+  { id: 'bass',  name: 'Bässe' },
+  { id: 'synth', name: 'Synths' },
+];
+
+// peak und decay: Form in der Mini-Vorschau, wie in instruments.js.
+export const DRUM_VARIANTS = [
+  // from -> to: der Ton fällt in sweep Sekunden von from auf to Hz. hold: so lange bleibt er voll, len: dann ist er weg.
+  // drive: Härte. dirtyTail: bleibt bis zum Ende verzerrt (sonst wird der Ausklang sauber). lp: Filter von, bis, in Sekunden.
+  { id: 'kick_punch', cat: 'kick', name: 'Punch-Kick', tip: 'Kurz und trocken, viel Knack. Lässt Platz für den Bass.', peak: 1, decay: 4,
+    engine: 'kick', params: { from: 260, to: 55, sweep: 0.06, hold: 0.02, len: 0.2, drive: 3, click: 0.8, gain: 1.08 } },
+  { id: 'kick_deep', cat: 'kick', name: 'Deep-Kick', tip: 'Weich, rund und tief. Für ruhigeren Techno oder das Intro.', peak: 0.9, decay: 8,
+    engine: 'kick', params: { from: 130, to: 44, sweep: 0.09, hold: 0.06, len: 0.5, drive: 1.2, click: 0.08, gain: 0.90 } },
+  { id: 'kick_909', cat: 'kick', name: '909-Kick', tip: 'Der Klassiker aus dem Drumcomputer. Passt fast immer.', peak: 1, decay: 6,
+    engine: 'kick', params: { from: 230, to: 50, sweep: 0.08, hold: 0.05, len: 0.36, drive: 1.8, click: 0.55, gain: 0.91 } },
+  { id: 'kick_boom', cat: 'kick', name: 'Boom-Kick', tip: 'Langer, tiefer Bauch, der nachschwingt. Am besten mit viel Abstand setzen.', peak: 1, decay: 16,
+    engine: 'kick', params: { from: 150, to: 41, sweep: 0.05, hold: 0.2, len: 1.1, drive: 1.5, click: 0.2, gain: 0.84 } },
+  { id: 'kick_tek', cat: 'kick', name: 'Tek-Kick', tip: 'Schnell, hell und knallig, wie auf dem Teknival. Für Hardtech.', peak: 1, decay: 5,
+    engine: 'kick', params: { from: 900, to: 62, sweep: 0.075, hold: 0.09, len: 0.24, drive: 6, lp: [9000, 1800, 0.1], click: 0.5, gain: 0.75 } },
+  { id: 'kick_schranz', cat: 'kick', name: 'Schranz-Kick', tip: 'Dumpf, dreckig und mit Rauschen drin. Für harten, dunklen Techno.', peak: 1, decay: 6,
+    engine: 'kick', params: { from: 300, to: 50, sweep: 0.07, hold: 0.1, len: 0.34, drive: 9, dirtyTail: true, noise: 0.35, lp: [3500, 500, 0.12], click: 0.5, gain: 0.76 } },
+  { id: 'kick_raw', cat: 'kick', name: 'Raw-Kick', tip: 'Harter Schlag mit knurrendem Schwanz, wie im Rawstyle.', peak: 1, decay: 8,
+    engine: 'kick', params: { from: 700, to: 55, sweep: 0.12, hold: 0.24, len: 0.42, drive: 14, dirtyTail: true, lp: [8000, 1300, 0.3], mid: [900, 9], click: 0.4, gain: 0.54 } },
+  { id: 'kick_hardcore', cat: 'kick', name: 'Hardcore-Kick', tip: 'Der brutalste: komplett verzerrt und mit klarem Ton. Für Gabber ab 170 BPM.', peak: 1, decay: 7,
+    engine: 'kick', params: { from: 480, to: 65, sweep: 0.05, hold: 0.22, len: 0.36, drive: 30, dirtyTail: true, lp: [9000, 4200, 0.2], mid: [1600, 6], click: 0.6, gain: 0.65 } },
+
+  // tone: Fell der Trommel (Ton von, bis in Hz, Länge, Lautstärke). hp/lp: Rauschen nur zwischen diesen Höhen. len, level: das Rauschen.
+  { id: 'snare_tight', cat: 'snare', name: 'Tight-Snare', tip: 'Ganz kurz und trocken. Gut für schnelle Wirbel.', peak: 0.6, decay: 1.6,
+    engine: 'snare', params: { tone: [260, 200, 0.06, 0.5], hp: 2200, len: 0.09, level: 0.7, gain: 1.07 } },
+  { id: 'snare_909', cat: 'snare', name: '909-Snare', tip: 'Der Klassiker: knackig, mit hellem Rauschen.', peak: 0.65, decay: 3.2,
+    engine: 'snare', params: { tone: [330, 185, 0.11, 0.6], hp: 1100, lp: 9000, len: 0.2, level: 0.6, gain: 1.12 } },
+  { id: 'snare_fat', cat: 'snare', name: 'Fat-Snare', tip: 'Tief und dick, mit viel Bauch.', peak: 0.75, decay: 4.5,
+    engine: 'snare', params: { tone: [240, 130, 0.2, 0.9], hp: 600, lp: 6500, len: 0.28, level: 0.55, drive: 2.5, gain: 0.61 } },
+  { id: 'snare_noise', cat: 'snare', name: 'Noise-Snare', tip: 'Fast nur Rauschen, lang und zischend. Gut vor dem Drop.', peak: 0.6, decay: 6,
+    engine: 'snare', params: { tone: [220, 180, 0.05, 0.2], hp: 2600, len: 0.42, level: 0.7, gain: 0.64 } },
+  { id: 'snare_hard', cat: 'snare', name: 'Hardcore-Snare', tip: 'Verzerrt und laut, setzt sich gegen harte Kicks durch.', peak: 0.75, decay: 4,
+    engine: 'snare', params: { tone: [420, 190, 0.16, 1], hp: 900, lp: 8000, len: 0.24, level: 0.9, drive: 9, gain: 0.36 } },
+  { id: 'snare_rim', cat: 'snare', name: 'Rimshot', tip: 'Ein kurzes, hölzernes „Tock“. Gut für kleine Zwischenschläge.', peak: 0.5, decay: 1,
+    engine: 'snare', params: { tone: [1750, 820, 0.045, 0.9], hp: 3000, len: 0.02, level: 0.4, drive: 2.5, gain: 0.81 } },
+
+  // hits: so viele schnelle Schläge im Abstand gap. freq, q: Klangfarbe des Rauschens. len: Ausklang.
+  { id: 'clap_tight', cat: 'clap', name: 'Tight-Clap', tip: 'Kurz und trocken, ohne Nachklang.', peak: 0.6, decay: 1.8,
+    engine: 'clap', params: { hits: 2, gap: 0.009, freq: 1700, q: 1.4, len: 0.1, gain: 1.38 } },
+  { id: 'clap_909', cat: 'clap', name: '909-Clap', tip: 'Der klassische Techno-Clap.', peak: 0.7, decay: 3.5,
+    engine: 'clap', params: { hits: 4, gap: 0.0095, freq: 1050, q: 1.8, len: 0.24, gain: 1.57 } },
+  { id: 'clap_big', cat: 'clap', name: 'Big-Clap', tip: 'Groß und lang, wie in einer Halle.', peak: 0.7, decay: 9,
+    engine: 'clap', params: { hits: 4, gap: 0.013, freq: 1250, q: 0.7, len: 0.65, gain: 0.72 } },
+  { id: 'clap_crowd', cat: 'clap', name: 'Crowd-Clap', tip: 'Viele Hände, die nicht ganz gleichzeitig klatschen.', peak: 0.65, decay: 5,
+    engine: 'clap', params: { hits: 8, gap: 0.012, freq: 1500, q: 0.9, len: 0.34, gain: 0.76 } },
+  { id: 'clap_hard', cat: 'clap', name: 'Hard-Clap', tip: 'Verzerrt und aggressiv. Für Hardtech und Gabber.', peak: 0.8, decay: 4,
+    engine: 'clap', params: { hits: 3, gap: 0.011, freq: 1400, q: 1, len: 0.26, drive: 10, gain: 0.23 } },
+
+  // source: 'metal' (Drumcomputer) oder 'noise' (Rauschen). base: Tonhöhe des Metalls. bp/hp: wie hell.
+  // choke: 'closed' schneidet eine offene Hi-Hat ab, 'open' lässt sich abschneiden.
+  { id: 'hat_tight', cat: 'hat', name: 'Tight-Hat', tip: 'Extrem kurz und fein. Für schnelle Sechzehntel.', peak: 0.35, decay: 0.8,
+    engine: 'hat', params: { source: 'metal', base: 52, bp: 11500, hp: 9000, len: 0.028, choke: 'closed', gain: 0.98 } },
+  { id: 'hat_noise', cat: 'hat', name: 'Noise-Hat', tip: 'Zischt statt zu klingeln. Rau und hell.', peak: 0.4, decay: 1.2,
+    engine: 'hat', params: { source: 'noise', hp: 8000, len: 0.06, choke: 'closed', gain: 0.27 } },
+  { id: 'hat_dirty', cat: 'hat', name: 'Dirty-Hat', tip: 'Tiefer, blechern und verzerrt. Für dreckige Beats.', peak: 0.45, decay: 1.6,
+    engine: 'hat', params: { source: 'metal', base: 33, bp: 5500, hp: 3500, len: 0.08, drive: 8, choke: 'closed', gain: 0.17 } },
+  { id: 'hat_shaker', cat: 'hat', name: 'Shaker', tip: 'Weich geschüttelt, ohne harten Anfang. Macht Beats lockerer.', peak: 0.35, decay: 1.8,
+    engine: 'hat', params: { source: 'noise', bp: 6500, hp: 4000, len: 0.11, attack: 0.03, gain: 0.22 } },
+  { id: 'hat_open909', cat: 'hat', name: 'Offene 909-Hat', tip: 'Lang und zischend, für den Offbeat zwischen den Kicks.', peak: 0.5, decay: 6,
+    engine: 'hat', params: { source: 'noise', metal: 0.5, base: 46, bp: 9500, hp: 6500, len: 0.38, choke: 'open', gain: 0.24 } },
+  { id: 'hat_ride', cat: 'hat', name: 'Ride', tip: 'Klingelndes Becken, das durchläuft. Treibt den Drop an.', peak: 0.45, decay: 9,
+    engine: 'hat', params: { source: 'metal', base: 74, bp: 7500, hp: 5200, len: 0.6, gain: 0.23 } },
+  { id: 'hat_crash', cat: 'hat', name: 'Crash', tip: 'Großes Becken, klingt lange aus. Einmal auf den ersten Schlag vom Drop.', peak: 0.6, decay: 26,
+    engine: 'hat', params: { source: 'noise', metal: 0.35, base: 61, bp: 6000, hp: 2800, len: 1.8, gain: 0.26 } },
+];
+
+// osc: [Wellenform, Tonhöhe mal, Verstimmung, Lautstärke]. drive: Härte. lp: Filter von, bis, in Sekunden, q: wie sehr er pfeift.
+// glide: rutscht in Sekunden aus dieser Tonhöhe (mal) in den Ton. wobble: Filter wackelt [mal pro Sekunde, wie stark].
+// max: länger klingt ein Ton nie (für kurze Schläge). sub: sauberer tiefer Sinus dazu.
+export const SYNTH_VARIANTS = [
+  { id: 'bass_reese', type: 'bass', name: 'Reese-Bass', symbol: '🐍', color: '#2fd6c3', root: 55, tip: 'Breit und schwebend, brummt in sich. Gut mit langen Tönen.',
+    engine: 'synth', params: { osc: [['sawtooth', 1, -14, 0.5], ['sawtooth', 1, 14, 0.5]], drive: 2, lp: [900, 650, 0.3], q: 1, sub: 0.5, attack: 0.01, release: 0.04, gain: 0.38 } },
+  { id: 'bass_donk', type: 'bass', name: 'Donk-Bass', symbol: '🪵', color: '#e0a15a', root: 110, tip: 'Kurzes, hohles „Donk“. Zwischen die Kicks setzen.',
+    engine: 'synth', params: { osc: [['sine', 1, 0, 1], ['square', 2, 0, 0.18]], drive: 2.5, glide: [3.5, 0.03], lp: [3000, 500, 0.09], q: 3, attack: 0.002, release: 0.03, max: 0.2, fade: true, gain: 0.59 } },
+  { id: 'bass_offbeat', type: 'bass', name: 'Offbeat-Bass', symbol: '🦘', color: '#ff7ad9', root: 55, tip: 'Knackig und kurz, hüpft zwischen den Kicks. Für Hardtech und Hardstyle.',
+    engine: 'synth', params: { osc: [['sawtooth', 1, -6, 0.5], ['square', 1, 6, 0.4]], drive: 4, lp: [2600, 350, 0.12], q: 4, sub: 0.6, attack: 0.003, release: 0.03, max: 0.28, fade: true, gain: 0.40 } },
+  { id: 'bass_growl', type: 'bass', name: 'Growl-Bass', symbol: '🐻', color: '#c98b6b', root: 55, tip: 'Knurrt und wackelt. Je länger der Ton, desto mehr hört man es.',
+    engine: 'synth', params: { osc: [['sawtooth', 1, 0, 0.6], ['square', 0.5, 5, 0.4]], drive: 6, lp: [900, 900, 0.1], q: 7, wobble: [9, 650], sub: 0.4, attack: 0.008, release: 0.03, gain: 0.38 } },
+  { id: 'bass_acidhard', type: 'bass', name: 'Hard-Acid', symbol: '☣️', color: '#d8ff3e', root: 110, tip: 'Acid, aber richtig verzerrt: schreit und kratzt.',
+    engine: 'synth', params: { osc: [['square', 1, 0, 0.8]], drive: 14, lp: [4200, 380, 0.22], q: 16, attack: 0.003, release: 0.02, gain: 0.20 } },
+
+  { id: 'syn_screech', type: 'synth', name: 'Screech', symbol: '🦅', color: '#ff6b57', root: 220, tip: 'Schriller, kreischender Ton aus dem Hardstyle. Sparsam einsetzen.',
+    engine: 'synth', params: { osc: [['sawtooth', 1, -9, 0.5], ['square', 1.5, 9, 0.35]], drive: 12, glide: [0.6, 0.06], lp: [1200, 5200, 0.18], q: 9, attack: 0.004, release: 0.04, gain: 0.16 } },
+  { id: 'syn_supersaw', type: 'synth', name: 'Supersaw', symbol: '🌅', color: '#ffb3e6', root: 220, tip: 'Breiter, heller Trance-Teppich. Gut mit langen Tönen vor dem Drop.',
+    engine: 'synth', params: { osc: [['sawtooth', 1, -24, 0.2], ['sawtooth', 1, -13, 0.2], ['sawtooth', 1, 0, 0.25], ['sawtooth', 1, 12, 0.2], ['sawtooth', 1, 25, 0.2], ['sawtooth', 2, 6, 0.1]], lp: [6500, 5000, 0.4], q: 0.7, attack: 0.02, release: 0.09, gain: 0.65 } },
+  { id: 'syn_pluck', type: 'synth', name: 'Pluck', symbol: '💧', color: '#7fd0ff', root: 220, tip: 'Kurz gezupft und klar. Für schnelle kleine Melodien.',
+    engine: 'synth', params: { osc: [['sawtooth', 1, -5, 0.5], ['sawtooth', 1, 6, 0.5]], lp: [5200, 420, 0.16], q: 3, attack: 0.002, release: 0.05, max: 0.32, fade: true, gain: 0.50 } },
+];
