@@ -4,6 +4,7 @@
 import { INSTRUMENTS } from './instruments.js';
 import { STEPS_PER_BEAT } from './data.js';
 import { speedOf, volumeOf } from './placement.js';
+import { tuneKey } from './tune.js';
 
 const LOOKAHEAD = 0.12; // Sekunden im Voraus planen
 const TICK_MS = 25;
@@ -70,9 +71,10 @@ export class Player {
     // Jeder Klang höchstens einmal pro Zeitpunkt (der lauteste zählt), auch wenn er mehrfach vorkommt.
     // at = Position innerhalb dieses Steps (0 bis 1); durch das Tempo einer Stelle auch zwischen den Steps.
     const hits = new Map();
-    const hitAt = (id, at, v) => {
-      const key = `${id}|${at}`;
-      if (v > (hits.get(key)?.v || 0)) hits.set(key, { id, at, v });
+    // Derselbe Klang mit anderen Klang-Reglern zählt als eigener.
+    const hitAt = (id, at, v, tune) => {
+      const key = `${id}|${at}|${tuneKey(tune)}`;
+      if (v > (hits.get(key)?.v || 0)) hits.set(key, { id, at, v, tune });
     };
     const notes = new Map(); // Bass/Synth-Töne, die hier anfangen (doppelte nur einmal)
     // Alles spielen, was von diesem Baustein in den aktuellen Step fällt. local = Steps seit seinem Start.
@@ -81,12 +83,12 @@ export class Player {
       if (from < 0) return;
       for (let i = Math.floor(from); i < to && i < b.steps; i++) {
         for (const h of b.hitsAt[i] || []) {
-          if (h.s >= from && h.s < to) hitAt(h.id, (h.s - from) / speed, h.v * vol);
+          if (h.s >= from && h.s < to) hitAt(h.id, (h.s - from) / speed, h.v * vol, h.tune);
         }
         for (const n of b.notesAt[i] || []) {
           if (n.s < from || n.s >= to) continue;
-          const note = { sound: n.sound, p: n.p, len: n.len / speed, vol: n.vol * vol, at: (n.s - from) / speed };
-          if (note.vol > 0) notes.set(`${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}`, note);
+          const note = { sound: n.sound, p: n.p, len: n.len / speed, vol: n.vol * vol, at: (n.s - from) / speed, tune: n.tune };
+          if (note.vol > 0) notes.set(`${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}`, note);
         }
       }
     };
@@ -99,8 +101,8 @@ export class Player {
       for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
     }
     const sec = this.secPerStep;
-    for (const h of hits.values()) this.sound.play(h.id, time + h.at * sec, h.v);
-    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol);
+    for (const h of hits.values()) this.sound.play(h.id, time + h.at * sec, h.v, h.tune);
+    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune);
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.

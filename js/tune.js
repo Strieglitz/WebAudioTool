@@ -1,0 +1,45 @@
+// Klang-Regler: höher/tiefer, kürzer/länger, weicher/härter.
+// Ein „Tune“ ist ein kleines Objekt mit nur den veränderten Werten, z. B. { pitch: 3, hard: 0.4 }. Fehlt es, klingt der Sound wie das Original.
+// Tunes gibt es an drei Stellen, sie werden zusammengezählt (combineTunes):
+//   am eigenen Sound aus der Bibliothek, an der Spur in einem Baustein (b.tunes) und am einzelnen Schlag oder Ton.
+
+// limit: so weit geht der Regler. max: weiter geht es auch zusammengezählt nie.
+export const TUNE_KNOBS = [
+  { key: 'pitch', less: 'tiefer',  more: 'höher',  limit: 12, max: 24,  step: 1 },    // in 12 Stufen bis zur nächsten Etage
+  { key: 'len',   less: 'kürzer',  more: 'länger', limit: 1,  max: 1.5, step: 0.05 }, // 1 = dreimal so lang, −1 = ein Drittel
+  { key: 'hard',  less: 'weicher', more: 'härter', limit: 1,  max: 1,   step: 0.05 },
+];
+
+// Ungültiges und Nullen weglassen. Gibt undefined zurück, wenn nichts verändert ist.
+export function cleanTune(t) {
+  const out = {};
+  for (const { key, max } of TUNE_KNOBS) {
+    const v = t && Number.isFinite(t[key]) ? Math.round(Math.max(-max, Math.min(max, t[key])) * 100) / 100 : 0;
+    if (v) out[key] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function combineTunes(a, b) {
+  if (!a || !b) return a || b;
+  return cleanTune(Object.fromEntries(TUNE_KNOBS.map(({ key }) => [key, (a[key] || 0) + (b[key] || 0)])));
+}
+
+// Kurzer Text zum Vergleichen: gleiche Tunes haben denselben, das Original hat ''.
+export const tuneKey = (t) => (t ? TUNE_KNOBS.map(({ key }) => t[key] || 0).join('/') : '');
+
+export const pitchFactor = (t) => Math.pow(2, (t?.pitch || 0) / 12);
+export const lengthFactor = (t) => Math.pow(3, t?.len || 0);
+
+export function knobText(key, v) {
+  if (!v) return 'Original';
+  if (key === 'len') return '×' + Math.pow(3, v).toFixed(1).replace('.', ',');
+  const n = key === 'hard' ? Math.round(v * 100) : v;
+  return (n > 0 ? '+' : '−') + Math.abs(n);
+}
+
+// Kurzbeschreibung für Hinweise, z. B. „höher +3 · länger ×1,5“.
+export function tuneText(t) {
+  return TUNE_KNOBS.filter(({ key }) => t?.[key])
+    .map((k) => `${t[k.key] > 0 ? k.more : k.less} ${knobText(k.key, t[k.key])}`).join(' · ');
+}

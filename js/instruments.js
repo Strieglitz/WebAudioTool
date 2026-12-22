@@ -1,4 +1,5 @@
 import { DRUM_VARIANTS, SYNTH_VARIANTS } from './library.js';
+import { combineTunes } from './tune.js';
 
 // Alle Klänge, die das Drum-Raster kennt: die festen (core) und die Varianten aus der Sound-Bibliothek.
 // Die festen sind in jedem Song da. Eine Variante kommt erst dazu, wenn man sie in den Song nimmt.
@@ -27,6 +28,7 @@ export const INSTRUMENTS = DRUMS.filter((d) => d.core);
 // nur in einer anderen Lage, damit Bass und Synth immer zusammenpassen.
 // color = Farbe der Klangfarbe im Ton-Raster, damit man mehrere in einem Baustein auseinanderhält.
 // core = steht immer in der Leiste „Hinzufügen“ und im Mixer. Varianten aus der Bibliothek nur, wenn der Song sie benutzt.
+// Hinter den eingebauten stehen die selbst gespeicherten (custom) des offenen Songs (siehe setSongSounds).
 export const SYNTHS = [
   { id: 'rumble', type: 'bass', core: true,  name: 'Rumble-Bass', symbol: '🌋', color: '#ff8c42', root: 55,  tip: 'Tiefes, verzerrtes Grollen zwischen den Kicks. Typisch für Hardtechno.' },
   { id: 'hardbass', type: 'bass', core: true, name: 'Hard-Bass',  symbol: '💥', color: '#ff3d6e', root: 55,  tip: 'Voll auf die Zwölf: harter Schlag am Anfang, dann brutal verzerrter Bass mit viel Druck.' },
@@ -37,6 +39,20 @@ export const SYNTHS = [
   ...SYNTH_VARIANTS,
 ];
 export const SYNTH_BY_ID = Object.fromEntries(SYNTHS.map((s) => [s.id, s]));
+const BUILT_IN_SYNTHS = [...SYNTHS];
+
+// Selbst angepasste Sounds: { id, base: eingebauter Sound, tune: Klang-Regler }. Bei Klang-Dateien fehlt base, sie haben eigene Daten.
+const customs = new Map();
+export function registerCustom({ id, base, tune }) { if (base || tune) customs.set(id, { base, tune }); }
+
+// Woraus wird ein Sound gemacht? Gibt den eingebauten Sound (oder die Klang-Datei) und die zusammengezählten Regler zurück.
+export function sourceOf(id, tune) {
+  const own = customs.get(id);
+  return own ? { id: own.base || id, tune: combineTunes(own.tune, tune) } : { id, tune };
+}
+
+// Wird der Sound als Ton gespielt (Bass, Synth) und nicht als Drum-Schlag?
+export const isSynth = (id) => !!SYNTH_BY_ID[sourceOf(id).id];
 
 export const PITCH_MIN = -12;
 export const PITCH_MAX = 12;
@@ -48,9 +64,21 @@ export function isGoodPitch(p) { return GOOD.includes(((p % 12) + 12) % 12); }
 // Bibliotheks-Drums und eigene Samples, die der offene Song benutzt, können im Drum-Raster eine Zeile bekommen.
 // INSTRUMENTS wird dafür beim Laden eines Songs angepasst; alles, was über INSTRUMENTS läuft
 // (Raster, Sound-Ebene, Mixer, Abspielen), kennt die Sounds dadurch automatisch.
-// ids: Varianten aus DRUMS, samples: eigene Klang-Dateien (stehen immer hinten).
+// ids: Varianten aus DRUMS, samples: eigene Sounds, also Klang-Dateien und selbst angepasste (stehen immer hinten).
+// Angepasste Bässe und Synths kommen zu SYNTHS statt ins Drum-Raster.
+let songSounds = [[], []];
+export const currentSongSounds = () => songSounds;
 export function setSongSounds(ids, samples) {
+  songSounds = [ids, samples];
+  for (const s of SYNTHS.splice(BUILT_IN_SYNTHS.length)) delete SYNTH_BY_ID[s.id];
   INSTRUMENTS.length = 0;
   INSTRUMENTS.push(...DRUMS.filter((d) => d.core || ids.includes(d.id)));
-  for (const s of samples) INSTRUMENTS.push({ id: s.id, name: s.name, peak: s.peak, decay: s.decay, sample: true });
+  for (const s of samples) {
+    registerCustom(s);
+    if (isSynth(s.id)) {
+      const syn = { ...SYNTH_BY_ID[s.base], id: s.id, name: s.name, core: false, custom: true };
+      SYNTHS.push(syn);
+      SYNTH_BY_ID[s.id] = syn;
+    } else INSTRUMENTS.push({ id: s.id, name: s.name, peak: s.peak, decay: s.decay, sample: true });
+  }
 }

@@ -317,11 +317,12 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   padding: 0.25rem 0.4rem;
 }
 
+.editor { --ed-label-w: 10.6rem; }
 .ed-grid-wrap { overflow-x: auto; padding-bottom: 0.3rem; }
 .ed-grid { --steps: 16; display: grid; gap: 4px; min-width: max-content; }
 .ed-row {
   display: grid;
-  grid-template-columns: 8.7rem repeat(var(--steps), minmax(var(--cell, 30px), 1fr));
+  grid-template-columns: var(--ed-label-w) repeat(var(--steps), minmax(var(--cell, 30px), 1fr));
   gap: 3px;
   align-items: center;
 }
@@ -671,7 +672,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .sound-card .card-title { display: flex; align-items: baseline; gap: 0.4rem; }
 .sound-len { margin-left: auto; flex: none; font-size: 12px; font-weight: 500; color: color-mix(in srgb, var(--c) 60%, #8a93a8); font-variant-numeric: tabular-nums; }
 /* Bausteine darin: genau unter den Kästchen des Rasters, damit Längen vergleichbar sind. */
-.ed-sec-parts .ed-kombi { margin-left: calc(8.7rem + 3px); }
+.ed-sec-parts .ed-kombi { margin-left: calc(var(--ed-label-w) + 3px); }
 
 /* Umbenennen direkt auf der Karte */
 .card-title-row { display: flex; align-items: center; gap: 0.3rem; }
@@ -747,3 +748,42 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-clear { width: auto; padding: 0 0.35rem; }
 .ed-clear.danger { border-color: #ff4d6d; color: #ff8fa3; }
 .ed-clear:disabled, .ed-clear-all:disabled { opacity: 0.35; cursor: default; }
+
+/* ---------- Sound verändern (Klapp-Feld im Baustein-Editor) ---------- */
+.ed-tune { flex: none; width: 28px; height: 22px; font-size: 14px; color: #e6e9f0; border-color: #6f788d; }
+.ed-tune:hover, .ed-tune[aria-expanded="true"] { border-color: #e6e9f0; background: #2c3242; }
+.ed-tune.changed { border-color: var(--sc, var(--c)); background: color-mix(in srgb, var(--sc, var(--c)) 35%, transparent); }
+.cell.tuned { position: relative; }
+.cell.tuned::after, .tune-hit.tuned::after {
+  content: ''; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; max-width: 60%; border-radius: 50%; background: #ffffff; box-shadow: 0 0 0 1px #10121a;
+}
+.tune-hit {
+  position: relative; height: 16px; min-width: 0; padding: 0; font: inherit; font-size: 12px; cursor: pointer;
+  color: var(--tc); background: color-mix(in srgb, var(--tc) 22%, transparent); border: 1px solid var(--tc); border-radius: 4px;
+}
+.tune-hit.bar-start { margin-left: 6px; }
+.tune-hit.empty { visibility: hidden; }
+.tune-hit:hover { background: color-mix(in srgb, var(--tc) 45%, transparent); }
+.tune-hit.on { background: var(--tc); color: #10121a; box-shadow: 0 0 0 2px #ffffff; }
+.tune-whole { height: 22px; font-weight: 600; }
+/* Zählt nicht zur Breite des Rasters und bleibt beim seitlichen Scrollen links stehen. */
+.tune-slot { contain: inline-size; margin: 2px 0 8px; }
+.tune-panel {
+  position: sticky; left: 0; max-width: min(100%, calc(100vw - 5rem)); padding: 0.55rem 0.8rem;
+  background: #1c2029; border: 1px solid var(--tc); border-radius: 8px; font-size: 13px; color: #c7cddb;
+}
+.tune-head { display: flex; align-items: baseline; gap: 0.6rem; margin-bottom: 0.5rem; }
+.tune-name { color: var(--tc); font-size: 14px; }
+.tune-scope { flex: 1; font-size: 12px; color: #9aa3b8; }
+.tune-body { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 1.4rem; }
+.tune-wave { flex: none; padding: 4px; line-height: 0; background: #12151c; border-radius: 6px; }
+.tune-knobs { display: grid; gap: 0.35rem; }
+.tune-knob { display: grid; grid-template-columns: 3.4rem 11rem 3.4rem 3.6rem; align-items: center; gap: 0.5rem; }
+.tune-knob span:first-child { text-align: right; }
+.tune-knob input { width: 100%; accent-color: var(--tc); cursor: pointer; }
+.tune-knob output { font-size: 12px; color: #9aa3b8; font-variant-numeric: tabular-nums; }
+.tune-actions { display: grid; gap: 0.4rem; }
+.tune-save { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tune-save-name { width: 12rem; font: inherit; color: inherit; background: #12151c; border: 1px solid #3a4152; border-radius: 6px; padding: 0.25rem 0.5rem; }
+.tune-panel button:disabled { opacity: 0.4; cursor: default; }
+.tune-msg:not(:empty) { margin-top: 0.5rem; font-size: 12px; }

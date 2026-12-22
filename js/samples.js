@@ -78,11 +78,17 @@ export function listLibrary() {
 
 function writeLibrary(list) { localStorage.setItem(LIB_KEY, JSON.stringify(list)); }
 
-// Sound in die Bibliothek aufnehmen (wenn er noch fehlt). meta: { id, name, peak, decay }.
+// Eintrag eines eigenen Sounds, ohne alles, was nicht dazugehört: { id, name, peak, decay }.
+// Selbst angepasste haben dazu tune (Klang-Regler) und base (der eingebaute Sound, aus dem sie gemacht sind; fehlt bei Klang-Dateien).
+export function soundMeta({ id, name, peak, decay, base, tune }) {
+  return { id, name, peak, decay, ...(base && { base }), ...(tune && { tune }) };
+}
+
+// Sound in die Bibliothek aufnehmen (wenn er noch fehlt).
 export function addToLibrary(meta) {
   const list = listLibrary();
   if (list.some((s) => s.id === meta.id)) return;
-  list.push({ id: meta.id, name: meta.name, peak: meta.peak, decay: meta.decay, added: Date.now() });
+  list.push({ ...soundMeta(meta), added: Date.now() });
   writeLibrary(list);
 }
 

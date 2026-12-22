@@ -113,3 +113,29 @@ export function drawPreview(canvas, song, b, w, h, view, vol = 1) {
   ctx.scale(dpr, dpr);
   drawSteps(ctx, song, b, 0, 0, w, h, { outlines: false });
 }
+
+// Echte Wellenform eines Sounds: pro Pixel der lauteste Ausschlag nach oben und unten.
+// length und peak: gemeinsamer Maßstab, um zwei Sounds zu vergleichen. keep: über das schon Gezeichnete legen.
+export function drawWave(canvas, d, color, { w = 160, h = 30, length = d.length, peak = 0, keep = false } = {}) {
+  const dpr = window.devicePixelRatio || 1;
+  const ctx = canvas.getContext('2d');
+  if (!keep) {
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.scale(dpr, dpr);
+  }
+  const per = Math.max(1, length / w);
+  if (!peak) for (let i = 0; i < d.length; i += 16) peak = Math.max(peak, Math.abs(d[i]));
+  const scale = peak > 0 ? (h / 2 - 1) / peak : 0;
+  ctx.fillStyle = color;
+  for (let x = 0; x < w; x++) {
+    let lo = 0, hi = 0;
+    const a = Math.floor(x * per), e = Math.min(d.length, Math.ceil(a + per));
+    if (a >= d.length) break;
+    for (let i = a; i < e; i++) { const v = d[i]; if (v < lo) lo = v; else if (v > hi) hi = v; }
+    const y0 = h / 2 - hi * scale, y1 = h / 2 - lo * scale;
+    ctx.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+  }
+}

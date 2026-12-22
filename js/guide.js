@@ -94,6 +94,14 @@ const SECTIONS = [
       ['„Clear all“', 'Alle Töne von Bass und Synth in diesem Baustein löschen'],
       ['Balken unter dem Raster ziehen', 'Einzelnen Ton lauter / leiser. Seitlich weiterziehen: mehrere. Doppelklick: 100 %'],
     ] },
+    { name: '🎛️ Sound verändern', rows: [
+      ['🎛️ am Instrument', 'Regler aufklappen: tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein'],
+      ['Schlag in der Leiste anklicken', 'Regler gelten nur noch für diesen Schlag oder Ton. „Ganze Spur“ schaltet zurück'],
+      ['Rechtsklick auf einen Schlag oder Ton', 'Dasselbe, direkt im Raster'],
+      ['Punkt im Kästchen', 'Dieser Schlag klingt anders als der Rest der Spur'],
+      ['Doppelklick auf einen Regler', 'Zurück in die Mitte'],
+      ['„💾 In Bibliothek“', 'Als neuen Sound unter „Eigene Sounds“ speichern. Das Original bleibt'],
+    ] },
     { name: '📦 Bausteine darin', rows: [
       ['Klick', 'Lautstärke und Tempo nur für diese Stelle (mit `Shift` mehrere auswählen)'],
       ['Ziehen', 'Verschieben. Rastet auf Beats ein, mit `Strg` oder `Alt` auf Steps'],
@@ -111,6 +119,7 @@ const SECTIONS = [
       ['„📚 Mehr“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
     { name: 'Eigene Sounds', rows: [
+      ['🎛️ im Baustein, dann „💾 In Bibliothek“', 'Einen veränderten Sound unter eigenem Namen speichern'],
       ['Datei auf „Sounds“ ziehen', 'Hochladen (WAV, MP3, OGG …)'],
       ['Klick', 'Anhören'],
       ['Doppelklick auf den Namen', 'Umbenennen'],
