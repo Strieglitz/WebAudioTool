@@ -787,3 +787,47 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .tune-save-name { width: 12rem; font: inherit; color: inherit; background: #12151c; border: 1px solid #3a4152; border-radius: 6px; padding: 0.25rem 0.5rem; }
 .tune-panel button:disabled { opacity: 0.4; cursor: default; }
 .tune-msg:not(:empty) { margin-top: 0.5rem; font-size: 12px; }
+
+/* ---------- Baukasten: Sounds selbst bauen ---------- */
+.kit {
+  width: min(62rem, calc(100vw - 1.5rem)); max-height: calc(100vh - 1.5rem); padding: 0; overflow-y: auto;
+  color: #e6e9f0; background: #151820; border: 1px solid #3a4152; border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.kit::backdrop { background: rgba(8, 9, 13, 0.7); }
+.kit > * { margin: 0 1.2rem 0.9rem; }
+.kit-head { display: flex; align-items: center; justify-content: space-between; margin-top: 0.9rem; }
+.kit-head h2 { margin: 0; font-size: 1.15rem; }
+.kit-starts, .kit-listen, .kit-save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; }
+.kit-starts .muted { margin-right: 0.2rem; font-size: 13px; }
+.kit button:disabled { opacity: 0.4; cursor: default; }
+.kit-view { position: relative; overflow: hidden; background: #0e1015; border-radius: 8px; line-height: 0; user-select: none; -webkit-user-select: none; }
+.kit-view canvas { cursor: pointer; }
+.kit-handle {
+  position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; touch-action: none;
+  background: #ffffff; border: 3px solid #12151c; box-shadow: 0 0 0 1px #ffffff;
+}
+/* Größere Fläche zum Treffen, vor allem mit dem Finger. */
+.kit-handle::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; }
+.kit-handle:hover, .kit-handle:active { background: #ffd166; }
+.kit-handle span {
+  position: absolute; left: 20px; top: -4px; padding: 0 0.35rem; font-size: 12px; line-height: 20px; white-space: nowrap; pointer-events: none;
+  color: #ffffff; background: rgba(18, 21, 28, 0.85); border-radius: 4px;
+}
+.kit-beat { min-width: 14rem; }
+.kit-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.7rem; }
+.kit-group { padding: 0.6rem 0.8rem 0.8rem; background: #1c2029; border-radius: 8px; border-top: 3px solid var(--kc); }
+.kit-group.off .kit-knob { opacity: 0.4; }
+.kit-group-head { display: flex; align-items: center; gap: 0.45rem; color: var(--kc); font-size: 15px; }
+label.kit-group-head { cursor: pointer; }
+.kit-group-head input { width: 16px; height: 16px; margin: 0; accent-color: var(--kc); cursor: pointer; }
+.kit-tip { margin: 0.15rem 0 0; font-size: 12px; line-height: 1.35; color: #9aa3b8; }
+.kit-knob { display: grid; grid-template-columns: 1fr auto; gap: 0 0.5rem; margin-top: 0.7rem; font-size: 13px; }
+.kit-knob output { color: #c7cddb; font-variant-numeric: tabular-nums; }
+.kit-knob input, .kit-knob .kit-tip { grid-column: 1 / -1; }
+.kit-knob input { width: 100%; margin: 0.25rem 0 0; accent-color: var(--kc); cursor: pointer; }
+.kit-save { position: sticky; bottom: 0; margin: 0; padding: 0.7rem 1.2rem; font-size: 13px; background: #1c2029; border-top: 1px solid #2c3242; }
+.kit-name { width: 13rem; margin-left: 0.3rem; font: inherit; color: inherit; background: #12151c; border: 1px solid #3a4152; border-radius: 6px; padding: 0.35rem 0.5rem; }
+.kit-use { display: flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+.kit-store { background: #1f6f4a; border-color: #2e9a68; font-weight: 600; }
+.kit-store:hover { background: #24805a; }
+@media (min-width: 52rem) { .kit-groups { grid-template-columns: 1fr 1fr 1fr 1fr; } }

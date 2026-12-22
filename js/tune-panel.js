@@ -9,8 +9,9 @@ const WAVE_W = 260, WAVE_H = 56;
 const NAME_MAX = 24;
 
 // id, name, color: der Sound. scope: Text, wofür die Regler gelten. before: Regler, die schon darunter liegen (die der Spur bei einem Schlag).
+// onBuild: öffnet den Baukasten, nur bei dort gebauten Sounds.
 // get/set: die Regler selbst. listen: einmal anspielen. onSave(tune, name): speichern, gibt einen Hinweis-Text zurück.
-export function tunePanel({ id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, onClose }) {
+export function tunePanel({ id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, onBuild, onClose }) {
   const el = document.createElement('div');
   el.className = 'tune-panel';
   el.style.setProperty('--tc', color);
@@ -99,6 +100,15 @@ export function tunePanel({ id, name, color, scope, before, isFile, buffers, get
     drawWaves();
   }
 
+  if (onBuild) {
+    const build = document.createElement('button');
+    build.type = 'button';
+    build.className = 'btn small ghost';
+    build.textContent = '🛠️ Umbauen';
+    build.title = 'Diesen Sound im Baukasten öffnen';
+    build.addEventListener('click', onBuild);
+    $('.tune-actions').appendChild(build);
+  }
   $('.tune-close').addEventListener('click', onClose);
   $('.tune-listen').addEventListener('click', () => listen(true));
   $('.tune-reset').addEventListener('click', () => { set(undefined); update(); listen(false); });

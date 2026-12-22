@@ -4,6 +4,7 @@
 
 import { DRUM_BY_ID, SYNTH_BY_ID, sourceOf } from './instruments.js';
 import { lengthFactor, pitchFactor } from './tune.js';
+import { KITS, renderKit } from './kits.js';
 
 export class Sound {
   constructor() {
@@ -12,6 +13,8 @@ export class Sound {
     this.muted = {};    // stummgeschaltete Sounds
     this.buses = {};
     this.sampleBuffers = {};
+    this.kitBuffers = new Map(); // ausgerechnete Sounds aus dem Baukasten
+    this.kitTails = {};          // was von ihnen gerade noch klingt
   }
 
   // Jeder Sound hat einen eigenen Lautstärke-Regler (GainNode) vor der Summe.
@@ -136,11 +139,39 @@ export class Sound {
     const pitch = pitchFactor(from.tune), len = lengthFactor(from.tune), hard = from.tune?.hard;
     const smp = this.sampleBuffers[from.id];
     if (smp) { this._sample(ctx, t, smp, pitch, len, this._target(id, gain, hard)); return; }
+    if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._target(id, gain, hard, KITS[from.kit].cat)); return; }
     const def = DRUM_BY_ID[from.id];
     if (!def) return; // Sample noch nicht geladen
     this.dest = this._target(id, gain, hard, def.cat);
     if (def.engine) this['_engine_' + def.engine](ctx, t, tuneParams(def.engine, def.params, pitch, len));
     else this[from.id](ctx, t, pitch, len);
+  }
+
+  // Sound aus dem Baukasten. Ein neuer Schlag schneidet den vorigen vom selben Sound ab, sonst werden lange Kicks matschig.
+  _kit(ctx, t, id, { kit, params }, pitch, len, to) {
+    const before = this.kitTails[id];
+    if (before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
+    const src = ctx.createBufferSource();
+    src.buffer = this._kitBuffer(ctx, kit, params, pitch, len);
+    const gain = ctx.createGain();
+    src.connect(gain).connect(to);
+    src.start(t);
+    this.kitTails[id] = { gain, start: t, end: t + src.buffer.duration };
+  }
+
+  // Einmal ausrechnen und merken. Beim Drehen an den Reglern kommen ständig neue dazu, deshalb fliegen die ältesten wieder raus.
+  _kitBuffer(ctx, kit, params, pitch, len) {
+    const key = JSON.stringify([kit, params, pitch, len]);
+    let buffer = this.kitBuffers.get(key);
+    if (buffer) this.kitBuffers.delete(key);
+    else {
+      const { data } = renderKit(kit, params, ctx.sampleRate, pitch, len);
+      buffer = ctx.createBuffer(1, data.length, ctx.sampleRate);
+      buffer.copyToChannel(data, 0);
+    }
+    this.kitBuffers.set(key, buffer);
+    if (this.kitBuffers.size > 60) this.kitBuffers.delete(this.kitBuffers.keys().next().value);
+    return buffer;
   }
 
   // Klang-Datei: höher heißt schneller abgespielt (und dadurch kürzer), wie bei einer Schallplatte.

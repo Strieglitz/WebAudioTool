@@ -80,17 +80,23 @@ function writeLibrary(list) { localStorage.setItem(LIB_KEY, JSON.stringify(list)
 
 // Eintrag eines eigenen Sounds, ohne alles, was nicht dazugehört: { id, name, peak, decay }.
 // Selbst angepasste haben dazu tune (Klang-Regler) und base (der eingebaute Sound, aus dem sie gemacht sind; fehlt bei Klang-Dateien).
-export function soundMeta({ id, name, peak, decay, base, tune }) {
-  return { id, name, peak, decay, ...(base && { base }), ...(tune && { tune }) };
+// Im Baukasten gebaute haben kit, params (siehe kits.js) und edited: wann sie zuletzt geändert wurden.
+export function soundMeta({ id, name, peak, decay, base, tune, kit, params, edited }) {
+  return { id, name, peak, decay, ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }) };
 }
 
-// Sound in die Bibliothek aufnehmen (wenn er noch fehlt).
+// Sound in die Bibliothek aufnehmen, wenn er noch fehlt oder dort ein älterer Stand liegt.
 export function addToLibrary(meta) {
   const list = listLibrary();
-  if (list.some((s) => s.id === meta.id)) return;
-  list.push({ ...soundMeta(meta), added: Date.now() });
+  const old = list.find((s) => s.id === meta.id);
+  if (old && !isNewer(meta, old)) return;
+  if (old) Object.assign(old, soundMeta(meta));
+  else list.push({ ...soundMeta(meta), added: Date.now() });
   writeLibrary(list);
 }
+
+// Gebaute Sounds lassen sich nachträglich ändern, und das gilt dann in allen Songs: der neueste Stand gewinnt.
+export const isNewer = (a, b) => !!a.kit && !!b.kit && (a.edited || 0) > (b.edited || 0);
 
 export function renameInLibrary(id, name) {
   const list = listLibrary();
