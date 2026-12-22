@@ -521,6 +521,7 @@ export class Sound {
     }
     const last = t + p.hits * p.gap;
     g.gain.setValueAtTime(1, last);
+    if (p.tail) g.gain.exponentialRampToValueAtTime(p.tail[0], last + p.tail[1]);
     g.gain.exponentialRampToValueAtTime(0.001, last + p.len);
     chain(this._noise(ctx, t, last - t + p.len), fixedFilter(ctx, 'bandpass', p.freq, p.q), g, this._output(ctx, p));
   }
