@@ -806,6 +806,16 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; touch-action: none;
   background: #ffffff; border: 3px solid #12151c; box-shadow: 0 0 0 1px #ffffff;
 }
+/* Griffe für Anfang und Ende: Linie über die ganze Höhe, oben ein Reiter nach außen. Die Punkte liegen darüber. */
+.kit-grip { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; touch-action: none; }
+.kit-grip::before { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: #7ee0a1; }
+.kit-grip::after {
+  content: '‹'; position: absolute; top: 0; right: 5px; width: 16px; height: 24px; line-height: 21px; font-size: 18px; font-weight: 700; text-align: center;
+  color: #10121a; background: #7ee0a1; border-radius: 5px 0 0 5px;
+}
+.kit-grip.end::after { content: '›'; right: auto; left: 5px; border-radius: 0 5px 5px 0; }
+.kit-grip:hover::before, .kit-grip:active::before { box-shadow: 0 0 6px #7ee0a1; }
+.kit-grip:focus-visible { outline: 2px solid #ffffff; outline-offset: -1px; }
 /* Größere Fläche zum Treffen, vor allem mit dem Finger. */
 .kit-handle::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; }
 .kit-handle:hover, .kit-handle:active { background: #ffd166; }
