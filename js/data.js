@@ -21,7 +21,8 @@
 // Durch das Tempo können Positionen zwischen zwei Steps liegen (z. B. s = 2.5).
 
 import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
-import { soundMeta } from './samples.js';
+import { isNewer, listLibrary, soundMeta } from './samples.js';
+import { KITS, cleanParams } from './kits.js';
 import { cleanProps, propsOf, placeBeats, speedOf, volumeOf } from './placement.js';
 import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, currentSongSounds, isSynth, setSongSounds } from './instruments.js';
 
@@ -304,9 +305,14 @@ const isBuiltIn = (id) => Object.hasOwn(DRUM_BY_ID, id) || (Object.hasOwn(SYNTH_
 function cleanSamples(list) {
   const seen = new Set();
   const out = [];
-  for (const s of Array.isArray(list) ? list : []) {
+  const library = listLibrary();
+  for (let s of Array.isArray(list) ? list : []) {
     if (!s || typeof s.id !== 'string' || !/^smp_[a-z0-9]+$/.test(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
+    // Im Baukasten geändert, während ein anderer Song offen war.
+    const latest = library.find((x) => x.id === s.id);
+    if (latest && isNewer(latest, s)) s = latest;
+    const kit = Object.hasOwn(KITS, s.kit) ? s.kit : undefined;
     out.push(soundMeta({
       id: s.id,
       name: String(s.name || 'Sample').slice(0, 24),
@@ -314,6 +320,7 @@ function cleanSamples(list) {
       decay: Number.isFinite(s.decay) ? s.decay : 8,
       base: isBuiltIn(s.base) ? s.base : undefined,
       tune: cleanTune(s.tune),
+      ...(kit && { kit, params: cleanParams(kit, s.params), edited: Number.isFinite(s.edited) ? s.edited : 0 }),
     }));
   }
   return out;
@@ -338,6 +345,15 @@ function soundAdded(song, id) {
   setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) normalize(b);
   if (!isSynth(id)) song.free[id] = new Uint8Array(song.songBars * STEPS_PER_BAR);
+  resolveAll(song);
+}
+
+// Im Baukasten geänderten Sound auch im Song auf den neuen Stand bringen.
+export function updateSampleSound(song, meta) {
+  const i = song.samples.findIndex((x) => x.id === meta.id);
+  if (i < 0) return;
+  song.samples[i] = meta;
+  setSongSounds(song.sounds, song.samples);
   resolveAll(song);
 }
 

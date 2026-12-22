@@ -25,8 +25,8 @@ const percent = (v) => Math.round(v * 100) + ' %';
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound });
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
@@ -705,7 +705,7 @@ export class Editor {
       }
       this._tuneChanged();
     };
-    const src = sourceOf(id).id;
+    const src = sourceOf(id);
     this.tuneSlot.replaceChildren(tunePanel({
       id, name: inst.name,
       color: this.tuneStrip.style.getPropertyValue('--tc'),
@@ -713,7 +713,7 @@ export class Editor {
         ? `nur der ${synth ? 'Ton' : 'Schlag'} auf ${posText(step / STEPS_PER_BEAT)}, zusätzlich zur ganzen Spur`
         : `ganze Spur in diesem Baustein. Nur ein ${synth ? 'Ton' : 'Schlag'}: oben in der Leiste anklicken`,
       before: single ? b.tunes[id] : undefined,
-      isFile: !!this.sound.sampleBuffers[src],
+      isFile: !!this.sound.sampleBuffers[src.id],
       buffers: this.sound.sampleBuffers,
       get, set,
       listen: (always) => this._listenTuned(always),
@@ -722,6 +722,7 @@ export class Editor {
         this._renderAdds(); // der neue Sound steht gleich bei „Meine Sounds…“
         return text;
       },
+      onBuild: src.kit && (() => this.onBuildSound(id)),
       onClose: () => this.closeTune(),
     }));
   }

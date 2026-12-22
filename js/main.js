@@ -1,4 +1,4 @@
-import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, registerCustom, sourceOf } from './instruments.js';
@@ -17,6 +17,8 @@ import { Sound, NOTE_SEC } from './sounds.js';
 import { lengthFactor, tuneText } from './tune.js';
 import { Player } from './player.js';
 import { Guide } from './guide.js';
+import { KitPanel } from './kit-panel.js';
+import { KITS } from './kits.js';
 import { Editor, SOUND_DRAG_TYPE } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
@@ -248,6 +250,7 @@ const editor = new Editor({
   onInstruments: () => soundsChanged(),
   onRenameSample: (id, name) => renameSound(id, name),
   onSaveSound: (id, tune, name) => saveTunedSound(id, tune, name),
+  onBuildSound: (id) => openKit(listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id)),
 });
 
 // ---------- Eigene Samples ----------
@@ -345,8 +348,9 @@ async function saveTunedSound(id, tune, name) {
   const meta = {
     id: newSampleId(), name: name.slice(0, 24), peak: from.peak, decay: from.decay * lengthFactor(DRUM_BY_ID[src.id] ? src.tune : tune),
     base: DRUM_BY_ID[src.id] || SYNTH_BY_ID[src.id] ? src.id : undefined, tune: src.tune,
+    ...(src.kit && { kit: src.kit, params: src.params, edited: Date.now() }),
   };
-  if (!meta.base) {
+  if (!meta.base && !meta.kit) {
     const bytes = await getSampleData(src.id);
     if (!bytes) throw new Error('Die Klang-Datei zu diesem Sound fehlt in diesem Browser.');
     try { await putSampleData(meta.id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für den Sound.'); }
@@ -357,10 +361,53 @@ async function saveTunedSound(id, tune, name) {
   return `✔ „${meta.name}" liegt jetzt in der Bibliothek unter „Eigene Sounds“ und geht in jedem Song.`;
 }
 
+// ---------- Baukasten: Sounds selbst bauen ----------
+
+const kitPanel = new KitPanel({
+  dialog: document.getElementById('kit'), sound, player,
+  getTempo: () => song.tempo,
+  getBaustein: () => editor.baustein,
+  onSave: saveKitSound,
+});
+
+// meta: ein gebauter Sound zum Umbauen, fehlt = neuer.
+function openKit(meta, kit = meta?.kit) {
+  kitPanel.open(kit, meta);
+  updateTransport();
+}
+
+// Gebauten Sound speichern. Mit id: den alten überschreiben, überall wo er benutzt wird. use: gleich in den offenen Baustein nehmen.
+function saveKitSound({ id, name, kit, params, tune, peak, decay, use }) {
+  const isNew = !id;
+  const meta = soundMeta({ id: id || newSampleId(), name, kit, params, tune, peak, decay, edited: Date.now() });
+  addToLibrary(meta);
+  waves.delete(meta.id);
+  registerCustom(meta);
+  updateSampleSound(song, meta);
+  setSoundTab(OWN_TAB);
+  soundsChanged();
+  if (use) useSound(meta.id);
+  else {
+    soundNote(isNew ? `✔ „${name}" liegt jetzt hier unter „Eigene Sounds“ und geht in jedem Song.` : `✔ „${name}" ist geändert, überall wo du den Sound benutzt.`);
+    soundSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+// Karte in der Bibliothek, die den Baukasten öffnet.
+function buildCard(kit) {
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'card add-card';
+  add.textContent = `🛠️ ${KITS[kit].name} selbst bauen`;
+  add.title = 'Aus Zutaten wie Schlag, Klick, Dreck und Nachgrollen einen eigenen Sound bauen';
+  add.addEventListener('click', () => openKit(undefined, kit));
+  return add;
+}
+
 // Klang-Dateien aller Sounds des offenen Songs laden.
 function loadSongSamples() {
   for (const s of song.samples) {
-    if (s.base || sound.sampleBuffers[s.id]) continue;
+    if (s.base || s.kit || sound.sampleBuffers[s.id]) continue;
     getSampleData(s.id)
       .then((bytes) => bytes && sound.loadSample(s.id, bytes))
       .catch(() => { /* fehlt oder kaputt: bleibt still */ });
@@ -411,6 +458,7 @@ playBtn.addEventListener('click', toggleSong);
 player.onStop = () => {
   timeline.playBeat = null;
   timeline.requestDraw();
+  kitPanel.playStopped();
   editor.setPlayStep(-1);
   updatePosition(timeline.cursorBeat);
   updateTransport();
@@ -447,7 +495,7 @@ function frame() {
     timeline.requestDraw();
     updatePosition(beat);
     editor.setPlayStep(editor.id ? localStepInSong(editor.id, step) : -1);
-  } else if (editor.id === player.bausteinId) {
+  } else if (player.mode === 'baustein' && editor.id === player.bausteinId) {
     const b = song.bausteine[editor.id];
     editor.setPlayStep(b ? Math.floor(step) % b.steps : -1);
   }
@@ -475,7 +523,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select, [contenteditable]')) return;
   if (e.key === ' ') {
     e.preventDefault();
-    if (player.mode === 'baustein') { player.stop(); updateTransport(); } else toggleSong();
+    if (player.mode === 'baustein' || player.mode === 'loop') { player.stop(); updateTransport(); } else toggleSong();
   } else if (e.key === '+' || e.key === '=') zoomCenter(1.6);
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '?') guide.toggle();
@@ -958,7 +1006,7 @@ songFile.addEventListener('change', async () => {
         try { await putSampleData(sid, fromBase64(b64)); } catch { /* überspringen */ }
       }
       // Die Sounds des Songs kommen auch in die Sound-Bibliothek.
-      for (const m of (parsed.song || parsed).samples || []) if (m.base || data[m.id]) addToLibrary(m);
+      for (const m of (parsed.song || parsed).samples || []) if (m.base || m.kit || data[m.id]) addToLibrary(m);
     }
     openSong(id);
     renderSounds();
@@ -1168,7 +1216,7 @@ function soundWave(id) {
 }
 
 const ownWave = async (meta) => {
-  if (meta.base) return soundWave(meta.id);
+  if (meta.base || meta.kit) return soundWave(meta.id);
   const buf = await soundBuffer(meta.id);
   if (!buf) return null;
   return meta.tune ? soundWave(meta.id) : { data: buf.getChannelData(0), seconds: buf.duration };
@@ -1215,6 +1263,7 @@ function renderSounds() {
     foot.before(tip);
     soundList.appendChild(card);
   }
+  for (const [id, kit] of Object.entries(KITS)) if (kit.cat === soundTab) soundList.prepend(buildCard(id));
 }
 
 // Karte für einen Sound: Name, Wellenform, Klick zum Anhören, Fußzeile mit den Knöpfen zum Benutzen.
@@ -1319,8 +1368,18 @@ function ownCard(meta) {
   if (meta.tune) {
     const tip = document.createElement('div');
     tip.className = 'sound-tip';
-    tip.textContent = `${source ? source.name : 'Klang-Datei'}: ${tuneText(meta.tune)}`;
+    tip.textContent = `${source ? source.name : meta.kit ? 'Baukasten' : 'Klang-Datei'}: ${tuneText(meta.tune)}`;
     foot.before(tip);
+  }
+  if (meta.kit) {
+    const build = document.createElement('button');
+    build.type = 'button';
+    build.className = 'mini-btn sound-use';
+    build.textContent = '🛠️';
+    build.title = 'Im Baukasten umbauen';
+    build.setAttribute('aria-label', `${meta.name} umbauen`);
+    build.addEventListener('click', (e) => { e.stopPropagation(); openKit(meta); });
+    foot.appendChild(build);
   }
   const del = document.createElement('button');
   del.type = 'button';

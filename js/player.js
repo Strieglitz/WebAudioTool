@@ -1,5 +1,5 @@
 // Abspielen: plant die Schläge ein kleines Stück im Voraus, damit das Timing exakt bleibt.
-// Zwei Arten: den ganzen Song ab einer Stelle, oder einen einzelnen Baustein in Schleife.
+// Drei Arten: den ganzen Song ab einer Stelle, einen einzelnen Baustein in Schleife, oder eine freie Schleife (Baukasten).
 
 import { INSTRUMENTS } from './instruments.js';
 import { STEPS_PER_BEAT } from './data.js';
@@ -13,7 +13,7 @@ export class Player {
   constructor(sound, song) {
     this.sound = sound;
     this.song = song;
-    this.mode = null;       // null | 'song' | 'baustein'
+    this.mode = null;       // null | 'song' | 'baustein' | 'loop'
     this.bausteinId = null;
     this.queue = [];        // geplante Schritte { step, time }
     this.onStop = () => {};
@@ -29,6 +29,12 @@ export class Player {
   playBaustein(id) {
     this.bausteinId = id;
     this._start('baustein', 0);
+  }
+
+  // play(step, time) wird für jeden Step aufgerufen und spielt selbst.
+  playLoop(play) {
+    this.loop = play;
+    this._start('loop', 0);
   }
 
   stop() {
@@ -67,6 +73,7 @@ export class Player {
   }
 
   _schedule(step, time) {
+    if (this.mode === 'loop') { this.loop(step, time); return; }
     const { bausteine, clips } = this.song;
     // Jeder Klang höchstens einmal pro Zeitpunkt (der lauteste zählt), auch wenn er mehrfach vorkommt.
     // at = Position innerhalb dieses Steps (0 bis 1); durch das Tempo einer Stelle auch zwischen den Steps.

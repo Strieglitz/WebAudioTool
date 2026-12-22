@@ -118,6 +118,14 @@ const SECTIONS = [
       ['„＋ in Song“', 'Wenn kein Baustein offen ist: als Zeile in die Sound-Ebene der Zeitleiste nehmen'],
       ['„📚 Mehr“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
+    { name: '🛠️ Kick selbst bauen', rows: [
+      ['Sounds → Kicks → „🛠️ Kick selbst bauen“', 'Öffnet den Baukasten'],
+      ['Punkte im Bild ziehen', 'Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
+      ['Schalter an der Zutat', 'Klick, Dreck oder Nachgrollen aus- und einschalten, um zu hören, was sie macht'],
+      ['`Leertaste`', 'Im Beat hören / Stopp. Dabei ruhig an den Reglern drehen'],
+      ['🎲 und ↶', 'Zufällige Kick, und wieder zurück'],
+      ['🛠️ am eigenen Sound', 'Gespeicherte Kick umbauen. Ändert sie überall, wo du sie benutzt'],
+    ] },
     { name: 'Eigene Sounds', rows: [
       ['🎛️ im Baustein, dann „💾 In Bibliothek“', 'Einen veränderten Sound unter eigenem Namen speichern'],
       ['Datei auf „Sounds“ ziehen', 'Hochladen (WAV, MP3, OGG …)'],

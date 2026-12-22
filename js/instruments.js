@@ -42,13 +42,14 @@ export const SYNTH_BY_ID = Object.fromEntries(SYNTHS.map((s) => [s.id, s]));
 const BUILT_IN_SYNTHS = [...SYNTHS];
 
 // Selbst angepasste Sounds: { id, base: eingebauter Sound, tune: Klang-Regler }. Bei Klang-Dateien fehlt base, sie haben eigene Daten.
+// Im Baukasten gebaute haben statt base ihren Baukasten (kit) und dessen Werte (params), siehe kits.js.
 const customs = new Map();
-export function registerCustom({ id, base, tune }) { if (base || tune) customs.set(id, { base, tune }); }
+export function registerCustom({ id, base, tune, kit, params }) { if (base || tune || kit) customs.set(id, { base, tune, kit, params }); }
 
-// Woraus wird ein Sound gemacht? Gibt den eingebauten Sound (oder die Klang-Datei) und die zusammengezählten Regler zurück.
+// Woraus wird ein Sound gemacht? Gibt den eingebauten Sound (oder die Klang-Datei, oder kit und params) und die zusammengezählten Regler zurück.
 export function sourceOf(id, tune) {
   const own = customs.get(id);
-  return own ? { id: own.base || id, tune: combineTunes(own.tune, tune) } : { id, tune };
+  return own ? { id: own.base || id, tune: combineTunes(own.tune, tune), kit: own.kit, params: own.params } : { id, tune };
 }
 
 // Wird der Sound als Ton gespielt (Bass, Synth) und nicht als Drum-Schlag?
