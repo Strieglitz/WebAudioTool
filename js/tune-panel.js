@@ -1,4 +1,4 @@
-// Klapp-Feld „Sound verändern“ im Baustein-Editor: drei Regler, Wellenform (grau dahinter: vorher) und Speichern als eigener Sound.
+// Feld „Sound verändern“ am unteren Rand des Baustein-Editors: drei Regler, Wellenform (grau dahinter: vorher) und Speichern als eigener Sound.
 // Es weiß nicht, ob es für die ganze Spur oder für einen einzelnen Schlag gilt, das regelt der Editor über get und set.
 
 import { Sound } from './sounds.js';
@@ -9,15 +9,16 @@ const WAVE_W = 260, WAVE_H = 56;
 const NAME_MAX = 24;
 
 // id, name, color: der Sound. scope: Text, wofür die Regler gelten. before: Regler, die schon darunter liegen (die der Spur bei einem Schlag).
+// hits: Leiste zum Auswählen eines einzelnen Schlags, steht unter der Überschrift.
 // onBuild: öffnet den Baukasten, nur bei dort gebauten Sounds.
 // get/set: die Regler selbst. listen: einmal anspielen. onSave(tune, name): speichern, gibt einen Hinweis-Text zurück.
-export function tunePanel({ id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, onBuild, onClose }) {
+export function tunePanel({ hits, id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, onBuild, onClose }) {
   const el = document.createElement('div');
   el.className = 'tune-panel';
   el.style.setProperty('--tc', color);
   el.innerHTML = `
     <div class="tune-head"><strong class="tune-name"></strong><span class="tune-scope"></span>
-      <button class="mini-btn tune-close" type="button" title="Zuklappen (Esc)" aria-label="Zuklappen">✕</button></div>
+      <button class="mini-btn tune-close" type="button" title="Schließen (Esc)" aria-label="Regler schließen">✕</button></div>
     <div class="tune-body">
       <div class="tune-wave"><canvas title="So sieht der Sound jetzt aus. Grau dahinter: vorher."></canvas></div>
       <div class="tune-knobs"></div>
@@ -32,6 +33,7 @@ export function tunePanel({ id, name, color, scope, before, isFile, buffers, get
     </div>
     <div class="tune-msg muted" role="status"></div>`;
   const $ = (sel) => el.querySelector(sel);
+  $('.tune-head').after(hits);
   $('.tune-name').textContent = '🎛️ ' + name;
   $('.tune-scope').textContent = scope;
   const canvas = $('canvas'), msg = $('.tune-msg'), saveName = $('.tune-save-name'), saveBtn = $('.tune-save button');

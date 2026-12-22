@@ -658,8 +658,18 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .level.on:hover::before { opacity: 1; }
 .level.tie:not(.bar-start)::before { left: -3px; }
 .level.now { box-shadow: inset 0 0 0 1px #ffffff; }
-.ed-adds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; margin-top: 0.6rem; padding: 0.5rem 0.7rem; font-size: 12px; background: #1c2029; border: 1px solid #2c3242; border-radius: 8px; }
-.ed-add-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.ed-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; margin-top: 0.6rem; font-size: 12px; }
+.ed-add-menu { position: relative; }
+.ed-add-btn { font-size: 13px; font-weight: 600; }
+.ed-add-btn[aria-expanded="true"] { background: #303747; border-color: #6f788d; }
+/* Liegt über dem Raster, damit beim Aufklappen nichts verrutscht. */
+.ed-adds {
+  position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 30; display: grid; gap: 0.7rem;
+  width: 41rem; max-width: calc(100vw - 4.2rem); padding: 0.8rem;
+  background: #181c25; border: 1px solid #3a4152; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+.ed-add-group { display: grid; grid-template-columns: 5.6rem 1fr; align-items: baseline; gap: 0.35rem; }
+.ed-add-items { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
 .ed-sound-tools { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0 0.4rem; font-size: 12px; background: #1c2029; border: 1px solid color-mix(in srgb, var(--sc) 55%, #2c3242); border-radius: 6px; }
 .ed-sound-vol { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 11px; color: #9aa3b8; font-variant-numeric: tabular-nums; }
 .ed-sound-vol input { width: 4.5rem; accent-color: var(--sc); cursor: pointer; }
@@ -749,7 +759,15 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-clear.danger { border-color: #ff4d6d; color: #ff8fa3; }
 .ed-clear:disabled, .ed-clear-all:disabled { opacity: 0.35; cursor: default; }
 
-/* ---------- Sound verändern (Klapp-Feld im Baustein-Editor) ---------- */
+/* ---------- Sound verändern (Regler am unteren Rand des Baustein-Editors) ---------- */
+/* Bleibt beim Scrollen unten im Bild, solange der Editor zu sehen ist. Der Rand gleicht das Innenmaß aus, damit die Schläge genau unter den Kästchen stehen. */
+.ed-dock { position: sticky; bottom: 0.4rem; z-index: 20; margin: 0.7rem calc(-0.7rem - 1px) 0; }
+/* Die Leiste für ausgewählte Stellen im Song liegt auch unten, dann rücken die Regler darüber. */
+body:has(#selbar:not([hidden])) .ed-dock { bottom: 4.4rem; }
+.ed-row.tuning .ed-label-wrap { background: color-mix(in srgb, var(--c) 22%, transparent); border-radius: 5px; box-shadow: inset 3px 0 0 var(--c); }
+.ed-row.tuning .ed-label { color: #ffffff; font-weight: 600; }
+.cell.picked { outline: 2px solid #ffffff; outline-offset: -1px; }
+.tune-scroll { overflow: hidden; margin-bottom: 0.6rem; padding: 2px 0; }
 .ed-tune { flex: none; width: 28px; height: 22px; font-size: 14px; color: #e6e9f0; border-color: #6f788d; }
 .ed-tune:hover, .ed-tune[aria-expanded="true"] { border-color: #e6e9f0; background: #2c3242; }
 .ed-tune.changed { border-color: var(--sc, var(--c)); background: color-mix(in srgb, var(--sc, var(--c)) 35%, transparent); }
@@ -765,12 +783,12 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .tune-hit.empty { visibility: hidden; }
 .tune-hit:hover { background: color-mix(in srgb, var(--tc) 45%, transparent); }
 .tune-hit.on { background: var(--tc); color: #10121a; box-shadow: 0 0 0 2px #ffffff; }
-.tune-whole { height: 22px; font-weight: 600; }
-/* Zählt nicht zur Breite des Rasters und bleibt beim seitlichen Scrollen links stehen. */
-.tune-slot { contain: inline-size; margin: 2px 0 8px; }
+/* Bleibt beim seitlichen Scrollen links stehen. */
+.tune-whole:not(.on) { background: color-mix(in srgb, var(--tc) 22%, #1c2029); }
+.tune-whole { position: sticky; left: 0; z-index: 1; height: 22px; font-weight: 600; }
 .tune-panel {
-  position: sticky; left: 0; max-width: min(100%, calc(100vw - 5rem)); padding: 0.55rem 0.8rem;
-  background: #1c2029; border: 1px solid var(--tc); border-radius: 8px; font-size: 13px; color: #c7cddb;
+  max-height: 60vh; overflow-y: auto; padding: 0.55rem 0.7rem;
+  background: #1c2029; border: 1px solid var(--tc); border-radius: 8px; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45); font-size: 13px; color: #c7cddb;
 }
 .tune-head { display: flex; align-items: baseline; gap: 0.6rem; margin-bottom: 0.5rem; }
 .tune-name { color: var(--tc); font-size: 14px; }
@@ -787,6 +805,14 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .tune-save-name { width: 12rem; font: inherit; color: inherit; background: #12151c; border: 1px solid #3a4152; border-radius: 6px; padding: 0.25rem 0.5rem; }
 .tune-panel button:disabled { opacity: 0.4; cursor: default; }
 .tune-msg:not(:empty) { margin-top: 0.5rem; font-size: 12px; }
+/* Handy: Regler zuerst und das Feld niedriger, damit darüber noch Raster zu sehen ist. */
+@media (max-width: 40rem) {
+  .tune-panel { max-height: 45vh; }
+  .tune-knobs { width: 100%; }
+  .tune-knob { grid-template-columns: 3.2rem 1fr 3.2rem 3.2rem; }
+  .tune-actions { display: flex; }
+  .tune-wave { order: 1; }
+}
 
 /* ---------- Baukasten: Sounds selbst bauen ---------- */
 .kit {

@@ -76,7 +76,7 @@ const SECTIONS = [
       ['Symbol neben dem Namen anklicken', 'Farbe und Emoji aussuchen. Klick daneben oder `Esc` klappt die Auswahl wieder zu'],
     ] },
     { name: 'Instrumente', rows: [
-      ['„＋ Hinzufügen“', 'Drums, Bass, Synths, eigene Sounds oder andere Bausteine dazunehmen'],
+      ['„＋ Hinzufügen“', 'Auswahl aufklappen: Drums, Bass, Synths, eigene Sounds oder andere Bausteine dazunehmen. Klick daneben oder `Esc` klappt sie zu'],
       ['✕ am Instrument', 'Aus diesem Baustein nehmen. Andere Bausteine bleiben, wie sie sind'],
     ] },
     { name: '🥁 Drums', rows: [
@@ -95,8 +95,8 @@ const SECTIONS = [
       ['Balken unter dem Raster ziehen', 'Einzelnen Ton lauter / leiser. Seitlich weiterziehen: mehrere. Doppelklick: 100 %'],
     ] },
     { name: '🎛️ Sound verändern', rows: [
-      ['🎛️ am Instrument', 'Regler aufklappen: tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein'],
-      ['Schlag in der Leiste anklicken', 'Regler gelten nur noch für diesen Schlag oder Ton. „Ganze Spur“ schaltet zurück'],
+      ['🎛️ am Instrument', 'Öffnet unten die Regler: tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein. `Esc` schließt sie'],
+      ['Schlag in der Leiste bei den Reglern anklicken', 'Regler gelten nur noch für diesen Schlag oder Ton. „Ganze Spur“ schaltet zurück'],
       ['Rechtsklick auf einen Schlag oder Ton', 'Dasselbe, direkt im Raster'],
       ['Punkt im Kästchen', 'Dieser Schlag klingt anders als der Rest der Spur'],
       ['Doppelklick auf einen Regler', 'Zurück in die Mitte'],
@@ -106,6 +106,7 @@ const SECTIONS = [
       ['Klick', 'Lautstärke und Tempo nur für diese Stelle (mit `Shift` mehrere auswählen)'],
       ['Ziehen', 'Verschieben. Rastet auf Beats ein, mit `Strg` oder `Alt` auf Steps'],
       ['Doppelklick', 'Diesen Baustein bearbeiten'],
+      ['Übers Ende hinaus', 'Ist erlaubt, der Rest wird abgeschnitten'],
       ['Rechtsklick', 'Herausnehmen. Oder Maus darauf und `Entf`'],
     ] },
   ], note: 'Eine Änderung am Baustein wirkt an jeder Stelle, an der er vorkommt. Soll nur eine Stelle anders sein: „Kopie anlegen“ und dort ersetzen.' },
@@ -116,7 +117,7 @@ const SECTIONS = [
       ['Klick auf eine Karte', 'Anhören'],
       ['„＋ in Baustein“', 'In den offenen Baustein nehmen. Du kannst die Karte auch hineinziehen'],
       ['„＋ in Song“', 'Wenn kein Baustein offen ist: als Zeile in die Sound-Ebene der Zeitleiste nehmen'],
-      ['„📚 Mehr“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
+      ['„＋ Hinzufügen“ → „📚 Mehr“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
     { name: '🛠️ Kick, Clap, Snare und Synth selbst bauen', rows: [
       ['Sounds → Kicks, Snares, Claps oder Synths → „🛠️ … selbst bauen“', 'Öffnet den Baukasten'],
