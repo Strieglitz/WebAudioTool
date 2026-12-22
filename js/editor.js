@@ -9,7 +9,7 @@ import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch } f
 import {
   COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
-  replaceBaustein, replaceCandidates, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel,
+  replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel,
 } from './data.js';
 import { drawPreview } from './preview.js';
 import { listLibrary } from './samples.js';
@@ -23,8 +23,8 @@ const percent = (v) => Math.round(v * 100) + ' %';
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onInstruments, onRenameSample }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onInstruments, onRenameSample });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample });
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
@@ -308,7 +308,7 @@ export class Editor {
   _drums() { return INSTRUMENTS.filter((i) => this.baustein.instruments.includes(i.id)); }
   _synths() { return SYNTHS.filter((i) => this.baustein.instruments.includes(i.id)); }
 
-  // Instrument in den offenen Baustein nehmen und gleich einmal anspielen.
+  // Instrument in den offenen Baustein nehmen. audible: gleich einmal anspielen und bei Bass und Synth hinscrollen.
   add(id, audible = true) {
     const b = this.baustein;
     if (!b) return;
@@ -320,7 +320,7 @@ export class Editor {
       if (synth) this._previewNote(0, 4);
       else this.sound.play(id);
     }
-    if (synth) this.secs.notes.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (synth && audible) this.secs.notes.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   // ✕ an einem Instrument. Hat es schon Schläge oder Töne, fragt der Knopf einmal nach.
@@ -346,7 +346,8 @@ export class Editor {
     return del;
   }
 
-  // Leiste „Hinzufügen“: alles, was es gibt und noch nicht im Baustein ist, nach Art sortiert.
+  // Leiste „Hinzufügen“: die festen Instrumente und alles aus diesem Song, was noch nicht im Baustein ist, nach Art sortiert.
+  // Alles andere liegt in der Sound-Bibliothek, dorthin führt „📚 Mehr“.
   _renderAdds() {
     const b = this.baustein;
     const box = this.addsBox;
@@ -374,17 +375,21 @@ export class Editor {
       btn.addEventListener('click', onClick);
       return btn;
     };
-    const synths = (type) => SYNTHS.filter((x) => x.type === type && !b.instruments.includes(x.id))
+    const synths = (type) => SYNTHS.filter((x) => x.type === type && !b.instruments.includes(x.id) && (x.core || inSong(this.song, x.id)))
       .map((x) => {
         const btn = chip(`${x.symbol} ${x.name}`, x.tip, () => this.add(x.id));
         btn.classList.add('ed-add-synth');
         btn.style.setProperty('--sc', x.color);
         return btn;
       });
-    group('Bass', synths('bass'));
-    group('Synth', synths('synth'));
-    group('Drums', INSTRUMENTS.filter((x) => !x.sample && !b.instruments.includes(x.id))
-      .map((x) => chip(x.name, 'Als Zeile ins Drum-Raster nehmen', () => this.add(x.id))));
+    const more = (cat, what) => chip('📚 Mehr', `${what} aus der Sound-Bibliothek anhören und aussuchen`, () => this.onBrowse(cat));
+    group('Bass', [...synths('bass'), more('bass', 'Weitere Bässe')]);
+    group('Synth', [...synths('synth'), more('synth', 'Weitere Synths')]);
+    group('Drums', [
+      ...INSTRUMENTS.filter((x) => !x.sample && !b.instruments.includes(x.id))
+        .map((x) => chip(x.name, x.tip + ' Klicken: als Zeile ins Drum-Raster nehmen', () => this.add(x.id))),
+      more('kick', 'Weitere Kicks, Snares, Claps und Hi-Hats'),
+    ]);
 
     // Eigene Sounds: aus der Bibliothek (oder schon im Song) oder eine neue Datei.
     const own = new Map([...listLibrary(), ...this.song.samples].map((x) => [x.id, x]));
@@ -394,7 +399,7 @@ export class Editor {
       const pick = document.createElement('select');
       pick.className = 'btn small ghost';
       pick.title = 'Einen deiner eigenen Sounds als Zeile in diesen Baustein nehmen';
-      pick.add(new Option('Aus der Bibliothek…', ''));
+      pick.add(new Option('Meine Sounds…', ''));
       for (const x of free) pick.add(new Option('◆ ' + x.name, x.id));
       pick.addEventListener('change', () => { if (pick.value) this.onUseSound(pick.value); });
       sounds.push(pick);
@@ -524,7 +529,7 @@ export class Editor {
       label.type = 'button';
       label.className = 'ed-label';
       label.textContent = inst.name;
-      label.title = 'Klicken zum Anhören';
+      label.title = `${inst.name} · Klicken zum Anhören`;
       label.addEventListener('click', () => this.sound.play(inst.id));
       const wrap = document.createElement('div');
       wrap.className = 'ed-label-wrap';
