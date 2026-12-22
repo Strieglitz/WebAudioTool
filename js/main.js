@@ -553,7 +553,7 @@ window.addEventListener('keydown', (e) => {
     openEditor(selectedType());
   } else if (e.key === 'Escape' && songPanel.hidden && mixerPanel.hidden) {
     if (guide.open) guide.toggle(false);
-    else if (editor.closeTune()) { /* erst das Klapp-Feld zu, dann der Rest */ }
+    else if (editor.closeTune()) { /* erst die Klang-Regler zu, dann der Rest */ }
     else if (timeline.selection.size) timeline.clearSelection();
     else if (editor.id) editor.close();
   }

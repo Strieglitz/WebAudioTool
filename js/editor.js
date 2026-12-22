@@ -2,7 +2,8 @@
 //   🥁 Drums: das Drum-Raster, eine Zeile pro Instrument,
 //   🎹 Bass & Synth: das Ton-Raster (höher/tiefer statt Noten) mit Klangfarben wie Rumble oder Acid,
 //   📦 Bausteine darin: eine kleine Zeitleiste mit anderen Bausteinen.
-// Darüber steht die Leiste „Hinzufügen“ mit allen Instrumenten, die noch nicht im Baustein sind.
+// Darüber steht der Knopf „Hinzufügen“. Er klappt eine Auswahl mit allen Instrumenten auf, die noch nicht im Baustein sind.
+// Die Regler zum Verändern eines Sounds (🎛️) liegen am unteren Bildschirmrand, damit die Raster zusammenhängend bleiben.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
@@ -24,6 +25,26 @@ const pitchText = (p) => (p === 0 ? 'Grundton' : p > 0 ? '+' + p : '−' + -p);
 const percent = (v) => Math.round(v * 100) + ' %';
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
 
+// Auswahl, die ein Knopf auf- und zuklappt. Klick daneben oder Esc klappt sie zu. Gibt die Funktion zum Zeigen und Verstecken zurück.
+function popup(btn, panel) {
+  const show = (on) => {
+    // Fokus freigeben, damit die Tastenkürzel nach dem Zuklappen gleich wieder gehen.
+    if (!on && panel.contains(document.activeElement)) document.activeElement.blur();
+    panel.hidden = !on;
+    btn.setAttribute('aria-expanded', String(on));
+  };
+  btn.addEventListener('click', () => show(panel.hidden));
+  document.addEventListener('pointerdown', (e) => {
+    if (!panel.hidden && !panel.contains(e.target) && !btn.contains(e.target)) show(false);
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || panel.hidden) return;
+    e.stopPropagation(); // sonst ginge gleich der ganze Editor zu
+    show(false);
+  }, true);
+  return show;
+}
+
 export class Editor {
   constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound }) {
     Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound });
@@ -31,7 +52,7 @@ export class Editor {
     this.drumCells = [];
     this.noteCells = [];
     this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
-    this.tuning = null;   // offenes Klapp-Feld „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur }
+    this.tuning = null;   // offene Regler „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur }
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
     this.back = [];       // Kombis, aus denen man per Doppelklick in ein Teil gesprungen ist
@@ -46,6 +67,8 @@ export class Editor {
     if (this.player.mode === 'baustein' && this.player.bausteinId !== id) this.player.stop();
     this.id = id;
     this._showLooks(false);
+    this._showAdds(false);
+    this.sampleNote('');
     this.root.hidden = false;
     this.render();
   }
@@ -61,6 +84,7 @@ export class Editor {
     this.id = null;
     this.back = [];
     this._showLooks(false);
+    this._showAdds(false);
     this.root.hidden = true;
     this.onClose();
   }
@@ -92,45 +116,43 @@ export class Editor {
         <button class="ed-del btn ghost" type="button">Löschen</button>
         <button class="ed-close btn ghost" type="button" title="Schließen (Esc)">✕</button>
       </div>
-      <div class="ed-adds"></div>
+      <div class="ed-add-row">
+        <div class="ed-add-menu">
+          <button class="ed-add-btn btn" type="button" title="Drums, Bass, Synths, eigene Sounds oder andere Bausteine dazunehmen" aria-expanded="false">＋ Hinzufügen</button>
+          <div class="ed-adds" hidden></div>
+        </div>
+        <span class="muted ed-sample-msg" role="status"></span>
+      </div>
       <div class="ed-sec ed-sec-drums">
-        <div class="ed-sec-head"><span class="ed-sec-title">🥁 Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Du kannst sie oben jederzeit wieder hinzufügen.">Leere Zeilen entfernen</button><span class="muted ed-sec-tip">Klick: Schlag an oder aus · 🎛️: Sound verändern (höher, kürzer, härter …) · Rechtsklick auf einen Schlag: nur diesen verändern</span></div>
+        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Schlag an oder aus&#10;🎛️: Sound verändern (höher, kürzer, härter …)&#10;Rechtsklick auf einen Schlag: nur diesen verändern">🥁 Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button></div>
         <div class="ed-grid-wrap"><div class="ed-grid ed-drums"></div></div>
       </div>
       <div class="ed-sec ed-sec-notes">
         <div class="ed-sec-head">
-          <span class="ed-sec-title">🎹 Bass & Synth</span>
+          <span class="ed-sec-title" title="Klick: Ton setzen oder wegnehmen&#10;Nach rechts ziehen: länger&#10;Weiter oben = höher&#10;🎛️ oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">🎹 Bass & Synth</span>
           <div class="ed-sounds"></div>
           <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
           </label>
           <button class="btn small ghost ed-clear-all" type="button" title="Alle Töne von Bass und Synth in diesem Baustein löschen. Klangfarben und Lautstärken bleiben, Drums auch.">Clear all</button>
-          <span class="muted ed-sec-tip">Klick: Ton setzen oder wegnehmen · nach rechts ziehen: länger · weiter oben = höher · 🎛️ oder Rechtsklick auf einen Ton: Sound verändern · Balken unten: Lautstärke pro Ton</span>
         </div>
         <div class="ed-grid-wrap"><div class="ed-grid synth ed-notes"></div></div>
       </div>
       <div class="ed-sec ed-sec-parts">
-        <div class="ed-sec-head"><span class="ed-sec-title">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen · Klick: Lautstärke und Tempo dieser Stelle (mit Shift mehrere) · Ziehen: verschieben (rastet auf Beats ein = 4 Steps, mit Strg/Alt auf einzelne Steps) · darf übers Ende ragen, der Rest wird abgeschnitten · Doppelklick: bearbeiten · Rechtsklick: entfernen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
+        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Lautstärke und Tempo dieser Stelle (mit Shift mehrere)&#10;Ziehen: verschieben (rastet auf Beats ein, mit Strg/Alt auf einzelne Steps)&#10;Darf übers Ende ragen, der Rest wird abgeschnitten&#10;Doppelklick: bearbeiten&#10;Rechtsklick: entfernen">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
         <div class="ed-kombi">
           <div class="kb-ruler"></div>
           <div class="kb-lanes"></div>
           <div class="kb-props" hidden><span class="kb-props-name"></span></div>
         </div>
       </div>
-      <p class="ed-info"></p>`;
+      <p class="ed-info"></p>
+      <div class="ed-dock" hidden></div>`;
 
     this.badge = r.querySelector('.ed-badge');
     // Farbe und Symbol: klappen erst beim Klick auf das Symbol auf. Klick daneben oder Esc klappt sie zu.
     this.looks = r.querySelector('.ed-looks');
-    this.badge.addEventListener('click', () => this._showLooks(this.looks.hidden));
-    document.addEventListener('pointerdown', (e) => {
-      if (!this.looks.hidden && !e.target.closest('.ed-look')) this._showLooks(false);
-    }, true);
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || this.looks.hidden) return;
-      e.stopPropagation(); // sonst ginge gleich der ganze Editor zu
-      this._showLooks(false);
-    }, true);
+    this._showLooks = popup(this.badge, this.looks);
     this.nameInput = r.querySelector('.ed-name');
     this.lenSelect = r.querySelector('.ed-len select');
     this.playBtn = r.querySelector('.ed-play');
@@ -151,6 +173,11 @@ export class Editor {
     this.info = r.querySelector('.ed-info');
     this.kombi = r.querySelector('.ed-kombi');
     this.addsBox = r.querySelector('.ed-adds');
+    this._showAdds = popup(r.querySelector('.ed-add-btn'), this.addsBox);
+    this.sampleMsg = r.querySelector('.ed-sample-msg');
+    this.dock = r.querySelector('.ed-dock');
+    // Sehr lange Bausteine scrollen seitlich: die Schläge zum Auswählen laufen mit dem Raster mit.
+    for (const g of [this.drumGrid, this.noteGrid]) g.parentElement.addEventListener('scroll', () => this._alignHits());
     this.secs = {
       drums: r.querySelector('.ed-sec-drums'),
       notes: r.querySelector('.ed-sec-notes'),
@@ -300,13 +327,6 @@ export class Editor {
     });
   }
 
-  _showLooks(show) {
-    // Fokus freigeben, damit die Tastenkürzel nach dem Zuklappen gleich wieder gehen.
-    if (!show && this.looks.contains(document.activeElement)) document.activeElement.blur();
-    this.looks.hidden = !show;
-    this.badge.setAttribute('aria-expanded', String(show));
-  }
-
   // Drum-Zeilen und Klangfarben, die in diesem Baustein sind.
   _drums() { return INSTRUMENTS.filter((i) => this.baustein.instruments.includes(i.id)); }
   _synths() { return SYNTHS.filter((i) => this.baustein.instruments.includes(i.id)); }
@@ -349,16 +369,12 @@ export class Editor {
     return del;
   }
 
-  // Leiste „Hinzufügen“: die festen Instrumente und alles aus diesem Song, was noch nicht im Baustein ist, nach Art sortiert.
+  // Auswahl hinter „＋ Hinzufügen“: die festen Instrumente und alles aus diesem Song, was noch nicht im Baustein ist, nach Art sortiert.
   // Alles andere liegt in der Sound-Bibliothek, dorthin führt „📚 Mehr“.
   _renderAdds() {
     const b = this.baustein;
     const box = this.addsBox;
     box.innerHTML = '';
-    const head = document.createElement('span');
-    head.className = 'ed-sec-title';
-    head.textContent = '＋ Hinzufügen';
-    box.appendChild(head);
     const group = (name, items) => {
       if (!items.length) return;
       const g = document.createElement('div');
@@ -366,7 +382,10 @@ export class Editor {
       const label = document.createElement('span');
       label.className = 'muted';
       label.textContent = name;
-      g.append(label, ...items);
+      const list = document.createElement('div');
+      list.className = 'ed-add-items';
+      list.append(...items);
+      g.append(label, list);
       box.appendChild(g);
     };
     const chip = (text, title, onClick) => {
@@ -375,7 +394,7 @@ export class Editor {
       btn.className = 'btn small ghost ed-add';
       btn.textContent = text;
       btn.title = title;
-      btn.addEventListener('click', onClick);
+      btn.addEventListener('click', () => { this._showAdds(false); onClick(); });
       return btn;
     };
     const synths = (type) => SYNTHS.filter((x) => x.type === type && !x.custom && !b.instruments.includes(x.id) && (x.core || inSong(this.song, x.id)))
@@ -404,14 +423,10 @@ export class Editor {
       pick.title = 'Einen deiner eigenen Sounds als Zeile in diesen Baustein nehmen';
       pick.add(new Option('Meine Sounds…', ''));
       for (const x of free) pick.add(new Option('◆ ' + x.name, x.id));
-      pick.addEventListener('change', () => { if (pick.value) this.onUseSound(pick.value); });
+      pick.addEventListener('change', () => { if (!pick.value) return; this._showAdds(false); this.onUseSound(pick.value); });
       sounds.push(pick);
     }
     sounds.push(chip('⬆ Datei hochladen', 'Eine Klang-Datei (WAV, MP3, OGG …) in die Sound-Bibliothek legen und gleich als Zeile in diesen Baustein nehmen. Du kannst sie auch hierher ziehen.', () => this.sampleInput.click()));
-    this.sampleMsg = document.createElement('span');
-    this.sampleMsg.className = 'muted ed-sample-msg';
-    this.sampleMsg.textContent = this.sampleText || '';
-    sounds.push(this.sampleMsg);
     group('Eigene Sounds', sounds);
     if (this.secs.parts.hidden) {
       group('Mehr', [chip('📦 Bausteine darin', 'Andere Bausteine in diesen hineinlegen', () => { this.showParts = true; this.render(); })]);
@@ -461,6 +476,7 @@ export class Editor {
     this.drumCells = [];
     this.noteCells = [];
     this.levelCells = [];
+    this._renderTune();
     if (!this.secs.drums.hidden) this._renderDrums(); else this.drumGrid.innerHTML = '';
     if (!this.secs.notes.hidden) this._renderNotes(); else this.noteGrid.innerHTML = '';
     if (!this.secs.parts.hidden) this._renderKombi();
@@ -530,6 +546,7 @@ export class Editor {
     for (const inst of this._drums()) {
       const row = document.createElement('div');
       row.className = 'ed-row';
+      row.classList.toggle('tuning', this.tuning?.id === inst.id);
       const label = document.createElement('button');
       label.type = 'button';
       label.className = 'ed-label';
@@ -569,7 +586,6 @@ export class Editor {
       }
       this.drumCells.push(rowCells);
       g.appendChild(row);
-      if (this.tuning?.id === inst.id) this._renderTune(g, inst, this.root.style.getPropertyValue('--c'));
     }
   }
 
@@ -579,12 +595,14 @@ export class Editor {
     const own = b.hitTunes[id]?.[s];
     cell.classList.toggle('on', !!b.pattern[id][s]);
     cell.classList.toggle('tuned', !!own);
+    cell.classList.toggle('picked', !!b.pattern[id][s] && this.tuning?.id === id && this.tuning.step === s);
     cell.title = own ? `🎛️ nur dieser Schlag: ${tuneText(own)}` : '';
   }
 
   // ---------- Sound verändern (höher/tiefer, kürzer/länger, weicher/härter) ----------
-  // 🎛️ am Instrument klappt unter seiner Zeile ein Feld mit Reglern auf. Sie gelten für die ganze Spur in diesem Baustein,
-  // oder für einen einzelnen Schlag, wenn man ihn in der Leiste darüber (oder per Rechtsklick im Raster) auswählt.
+  // 🎛️ am Instrument öffnet ein Feld mit Reglern am unteren Bildschirmrand. Die Raster bleiben dabei, wie sie sind,
+  // die Zeile des Sounds ist hervorgehoben. Die Regler gelten für die ganze Spur in diesem Baustein,
+  // oder für einen einzelnen Schlag, wenn man ihn in der Leiste im Feld (oder per Rechtsklick im Raster) auswählt.
 
   _tuneButton(inst) {
     const btn = document.createElement('button');
@@ -607,10 +625,23 @@ export class Editor {
   }
 
   _openTune(id, step) {
+    const wasOpen = !!this.tuning;
     this.tuning = { id, step };
     if (SYNTH_BY_ID[id]) this.curSound = id;
     this._renderTuned();
-    this.root.querySelector('.tune-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    this._keepGridVisible(wasOpen);
+  }
+
+  // Verdeckt das Feld unten die Zeile, um die es geht, rückt die Seite so weit hoch, dass man sie sieht.
+  // Beim ersten Öffnen kommt möglichst das ganze Raster mit ins Bild.
+  _keepGridVisible(rowOnly) {
+    const synth = !!SYNTH_BY_ID[this.tuning.id];
+    const sec = synth ? this.secs.notes : this.secs.drums;
+    const row = sec.querySelector('.cell.picked')?.parentElement || sec.querySelector(synth ? '.ed-sec-head' : '.ed-row.tuning');
+    const free = window.innerHeight - this.dock.offsetHeight - 12;
+    const { top, bottom } = sec.getBoundingClientRect();
+    const by = Math.max(row.getBoundingClientRect().bottom - free, rowOnly ? 0 : Math.min(bottom - free, top - 8));
+    if (by > 0) window.scrollBy({ top: by, behavior: 'smooth' });
   }
 
   // Gibt zurück, ob etwas offen war (für Esc).
@@ -621,8 +652,9 @@ export class Editor {
     return true;
   }
 
-  // Beide Raster neu zeichnen: es kann in einem auf- und im anderen zugehen.
+  // Feld und beide Raster neu zeichnen: die Hervorhebung kann von einem ins andere wandern.
   _renderTuned() {
+    this._renderTune();
     if (!this.secs.drums.hidden) this._renderDrums();
     if (!this.secs.notes.hidden) this._renderNotes();
   }
@@ -637,12 +669,21 @@ export class Editor {
     return b.notes.find((n) => n.sound === id && n.s === s) || null;
   }
 
-  // Leiste zum Auswählen (ganze Spur oder ein Schlag) und darunter das Feld mit den Reglern.
-  _renderTune(g, inst, color) {
+  // Feld mit den Reglern am unteren Rand, darin die Leiste zum Auswählen (ganze Spur oder ein Schlag).
+  // Die Leiste hat dieselben Spalten wie das Raster, jeder Schlag steht also genau unter seinem Kästchen.
+  _renderTune() {
+    this.dock.hidden = !this.tuning;
+    this.dock.replaceChildren();
+    this.tuneStrip = null;
+    if (!this.tuning) return;
     const b = this.baustein;
+    const { id } = this.tuning;
+    const inst = SYNTH_BY_ID[id] || INSTRUMENTS.find((i) => i.id === id);
+    const color = SYNTH_BY_ID[id]?.color || b.color;
     const strip = document.createElement('div');
     strip.className = 'ed-row tune-hits';
     strip.style.setProperty('--tc', color);
+    for (const v of ['--steps', '--cell']) strip.style.setProperty(v, this.drumGrid.style.getPropertyValue(v));
     const pick = (step) => { this.tuning = { id: inst.id, step }; this._renderTuned(); this._listenTuned(false); };
     const whole = document.createElement('button');
     whole.type = 'button';
@@ -662,16 +703,22 @@ export class Editor {
       strip.appendChild(btn);
     }
     this.tuneStrip = strip;
-    this.tuneSlot = document.createElement('div');
-    this.tuneSlot.className = 'tune-slot';
-    g.append(strip, this.tuneSlot);
+    this.tuneScroll = document.createElement('div');
+    this.tuneScroll.className = 'tune-scroll';
+    this.tuneScroll.appendChild(strip);
     this.tuneShown = undefined;
     this._paintTuneHits();
   }
 
+  _alignHits() {
+    if (!this.tuneStrip) return;
+    const grid = SYNTH_BY_ID[this.tuning.id] ? this.noteGrid : this.drumGrid;
+    this.tuneScroll.scrollLeft = grid.parentElement.scrollLeft;
+  }
+
   // Auswahl-Leiste an die gesetzten Schläge anpassen. Ist der gewählte Schlag weg, gelten die Regler wieder für die ganze Spur.
   _paintTuneHits() {
-    if (!this.tuning || !this.tuneStrip?.isConnected) return;
+    if (!this.tuneStrip) return;
     if (this.tuning.step !== null && !this._tuneHitAt(this.tuning.step)) this.tuning.step = null;
     const { step } = this.tuning;
     const [whole, ...hits] = this.tuneStrip.children;
@@ -706,12 +753,13 @@ export class Editor {
       this._tuneChanged();
     };
     const src = sourceOf(id);
-    this.tuneSlot.replaceChildren(tunePanel({
+    this.dock.replaceChildren(tunePanel({
+      hits: this.tuneScroll,
       id, name: inst.name,
       color: this.tuneStrip.style.getPropertyValue('--tc'),
       scope: single
         ? `nur der ${synth ? 'Ton' : 'Schlag'} auf ${posText(step / STEPS_PER_BEAT)}, zusätzlich zur ganzen Spur`
-        : `ganze Spur in diesem Baustein. Nur ein ${synth ? 'Ton' : 'Schlag'}: oben in der Leiste anklicken`,
+        : `ganze Spur in diesem Baustein. Nur ein ${synth ? 'Ton' : 'Schlag'}: in der Leiste anklicken`,
       before: single ? b.tunes[id] : undefined,
       isFile: !!this.sound.sampleBuffers[src.id],
       buffers: this.sound.sampleBuffers,
@@ -725,6 +773,7 @@ export class Editor {
       onBuild: src.kit && (() => this.onBuildSound(id)),
       onClose: () => this.closeTune(),
     }));
+    this._alignHits();
   }
 
   // Den Sound so anspielen, wie die Regler gerade stehen. Läuft schon etwas, hört man ihn dort (außer beim Knopf „Anhören“).
@@ -779,12 +828,11 @@ export class Editor {
     });
   }
 
-  // Rückmeldung nach dem Laden eines Samples (bleibt stehen, bis der Editor neu gezeichnet wird).
+  // Rückmeldung nach dem Hinzufügen eines Sounds, neben dem Knopf „Hinzufügen“.
   sampleNote(text) {
-    this.sampleText = text;
-    if (this.sampleMsg) this.sampleMsg.textContent = text;
+    this.sampleMsg.textContent = text;
     clearTimeout(this._sampleTimer);
-    this._sampleTimer = setTimeout(() => { this.sampleText = ''; }, 6000);
+    this._sampleTimer = setTimeout(() => { this.sampleMsg.textContent = ''; }, 8000);
   }
 
   // ---------- Bass/Synth: Ton-Raster ----------
@@ -799,7 +847,6 @@ export class Editor {
     this.noteCells = [];
     this._numbers(g);
     this._renderSoundTabs();
-    if (this.tuning?.id === this.curSound) this._renderTune(g, SYNTH_BY_ID[this.curSound], SYNTH_BY_ID[this.curSound].color);
     const used = new Set(b.notes.map((n) => n.p));
     this.pitches = [];
     for (let p = PITCH_MAX; p >= PITCH_MIN; p--) if (!this.onlyGood || isGoodPitch(p) || used.has(p)) this.pitches.push(p);
@@ -921,9 +968,10 @@ export class Editor {
       btn.classList.toggle('used', instrumentUses(this.baustein, syn.id) > 0);
       btn.addEventListener('click', () => {
         this.curSound = syn.id;
-        // Ein offenes Klapp-Feld wandert mit zur gewählten Klangfarbe.
+        // Offene Regler wandern mit zur gewählten Klangfarbe.
         if (this.tuning && SYNTH_BY_ID[this.tuning.id]) this.tuning = { id: syn.id, step: null };
         if (!this.player.playing) this._previewNote(0, 4);
+        this._renderTune();
         this._renderNotes();
       });
       this.soundTabs.appendChild(btn);
@@ -1018,7 +1066,7 @@ export class Editor {
     this.noteGrid.style.setProperty('--sc', cur.color);
     for (const c of this.noteCells.flat()) {
       if (!c.title) continue;
-      c.classList.remove('on', 'tie', 'end', 'ghost', 'tuned');
+      c.classList.remove('on', 'tie', 'end', 'ghost', 'tuned', 'picked');
       c.style.removeProperty('--level');
       c.style.removeProperty('--ghost');
       c.textContent = '';
@@ -1048,6 +1096,7 @@ export class Editor {
         c.classList.add('on');
         shape(c, mine, s);
         c.classList.toggle('tuned', !!mine.tune && s === mine.s);
+        c.classList.toggle('picked', this.tuning?.id === mine.sound && this.tuning.step === mine.s);
         c.style.setProperty('--level', String(Math.min(1, noteLevel(mine))));
       } else {
         // Mehrere andere Klangfarben im selben Kästchen teilen es sich in Streifen.

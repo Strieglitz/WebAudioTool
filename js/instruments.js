@@ -28,7 +28,7 @@ export const INSTRUMENTS = DRUMS.filter((d) => d.core);
 // root = Frequenz des Grundtons in Hz. Alle Klangfarben haben denselben Grundton (A),
 // nur in einer anderen Lage, damit Bass und Synth immer zusammenpassen.
 // color = Farbe der Klangfarbe im Ton-Raster, damit man mehrere in einem Baustein auseinanderhält.
-// core = steht immer in der Leiste „Hinzufügen“ und im Mixer. Varianten aus der Bibliothek nur, wenn der Song sie benutzt.
+// core = steht immer in der Auswahl „Hinzufügen“ und im Mixer. Varianten aus der Bibliothek nur, wenn der Song sie benutzt.
 // Hinter den eingebauten stehen die selbst gespeicherten (custom) des offenen Songs (siehe setSongSounds).
 export const SYNTHS = [
   { id: 'rumble', type: 'bass', core: true,  name: 'Rumble-Bass', symbol: '🌋', color: '#ff8c42', root: 55,  tip: 'Tiefes, verzerrtes Grollen zwischen den Kicks. Typisch für Hardtechno.' },
