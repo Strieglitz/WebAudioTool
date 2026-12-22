@@ -121,6 +121,7 @@ const SECTIONS = [
     { name: '🛠️ Kick selbst bauen', rows: [
       ['Sounds → Kicks → „🛠️ Kick selbst bauen“', 'Öffnet den Baukasten'],
       ['Punkte im Bild ziehen', 'Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
+      ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],
       ['Schalter an der Zutat', 'Klick, Dreck oder Nachgrollen aus- und einschalten, um zu hören, was sie macht'],
       ['🔁 loopen', 'Die Kick läuft durch, allein oder mit Beat. Dabei an den Reglern drehen: du hörst es beim nächsten Schlag'],
       ['`Leertaste`', 'Loop an / aus'],

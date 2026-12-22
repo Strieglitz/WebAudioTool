@@ -11,6 +11,11 @@
 
 import { renderKick } from './kick-synth.js';
 
+// Zuschnitt: nur der Bereich von from bis to (in ms) erklingt. Fehlt einer der Werte, gilt dort der ganze Sound.
+const MIN_CUT = 10;       // so viel bleibt mindestens übrig
+const FADE_IN = 0.001;    // Sekunden. Ganz kurz, damit es an der Schnittkante nicht knackst, der Anschlag aber hart bleibt
+const FADE_OUT = 0.005;
+
 // Regler: key, name, tip, min, max, step, unit. log: am unteren Ende feiner, wie man Tonhöhen und Zeiten hört.
 // Zutat mit off: lässt sich ausschalten. off sind die Werte, mit denen sie nichts mehr tut.
 export const KITS = {
@@ -62,12 +67,37 @@ export function cleanParams(kitId, params) {
   }
   const off = kit.groups.filter((g) => g.off && Array.isArray(params?.off) && params.off.includes(g.id)).map((g) => g.id);
   if (off.length) out.off = off;
+  const from = Number.isFinite(params?.from) ? Math.max(0, params.from) : 0;
+  if (from) out.from = from;
+  if (Number.isFinite(params?.to)) out.to = Math.max(from + MIN_CUT, params.to);
   return out;
 }
 
-// Klang ausrechnen: { data: der ganze Sound, parts: einzelne Zutaten daraus fürs Bild, seconds }.
-// pitch und len: Klang-Regler tiefer/höher und kürzer/länger (siehe tune.js), beide als Faktor.
+// Klang ausrechnen, fertig zugeschnitten: { data, seconds }.
 export function renderKit(kitId, params, rate, pitch = 1, len = 1) {
+  const { data, seconds } = renderWhole(kitId, params, rate, pitch, len);
+  const cut = cutOf(params, seconds, len);
+  if (!cut.from && cut.to === seconds) return { data, seconds };
+  const out = data.slice(Math.round(cut.from * rate), Math.round(cut.to * rate));
+  const ramp = (sec, at) => {
+    const n = Math.min(out.length, Math.round(sec * rate));
+    for (let i = 0; i < n; i++) out[at(i)] *= i / n;
+  };
+  if (cut.from) ramp(FADE_IN, (i) => i);
+  if (cut.to < seconds) ramp(FADE_OUT, (i) => out.length - 1 - i);
+  return { data: out, seconds: cut.to - cut.from };
+}
+
+// Zuschnitt in Sekunden für einen Sound, der ganz `seconds` lang ist. Wird er kürzer oder länger gestellt (len), wandert das Ende mit.
+export function cutOf({ from = 0, to = Infinity }, seconds, len = 1) {
+  const min = MIN_CUT / 1000;
+  const start = Math.min(from / 1000, seconds - min);
+  return { from: start, to: Math.min(seconds, Math.max(start + min, (to / 1000) * len)) };
+}
+
+// Ohne Zuschnitt: { data: der ganze Sound, parts: einzelne Zutaten daraus fürs Bild, seconds }.
+// pitch und len: Klang-Regler tiefer/höher und kürzer/länger (siehe tune.js), beide als Faktor.
+export function renderWhole(kitId, params, rate, pitch = 1, len = 1) {
   const kit = KITS[kitId];
   const p = { ...params };
   for (const g of kit.groups) if (params.off?.includes(g.id)) Object.assign(p, g.off);
