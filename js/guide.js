@@ -129,6 +129,16 @@ const SECTIONS = [
       ['🎲 und ↶', 'Zufällige Mischung, und wieder zurück'],
       ['🛠️ am eigenen Sound', 'Gespeicherten Sound umbauen. Ändert ihn überall, wo du ihn benutzt'],
     ] },
+    { name: '🎤 Selbst aufnehmen', rows: [
+      ['„🎤 Aufnehmen“ bei den Sounds', 'Einsprechen oder reinsingen. Steht auch im Baustein unter „＋ Hinzufügen“'],
+      ['`Leertaste`', 'Aufnahme starten und stoppen, danach Loop an / aus'],
+      ['Grüne Griffe', 'Anfang und Ende zuschneiden. Doppelklick: zurück. Genauer mit `←` `→`'],
+      ['Schalter am Effekt', 'Effekt an / aus. Seine Regler erscheinen, wenn er an ist'],
+      ['Beim Anhören an den Reglern drehen', 'Du hörst die Änderung sofort'],
+      ['„🗑 Verwerfen“', 'Weg damit. „↶ Letzte Aufnahme zurückholen“ holt sie wieder'],
+      ['„💾 In Bibliothek speichern“', 'Erst jetzt kommt die Aufnahme zu „Eigene Sounds“'],
+      ['🎤 am eigenen Sound', 'Effekte später ändern. Die Aufnahme selbst bleibt immer erhalten'],
+    ] },
     { name: 'Eigene Sounds', rows: [
       ['🎛️ im Baustein, dann „💾 In Bibliothek“', 'Einen veränderten Sound unter eigenem Namen speichern'],
       ['Datei auf „Sounds“ ziehen', 'Hochladen (WAV, MP3, OGG …)'],

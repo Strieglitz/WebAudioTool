@@ -23,6 +23,7 @@
 import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
 import { isNewer, listLibrary, soundMeta } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
+import { cleanFx } from './fx.js';
 import { cleanProps, propsOf, placeBeats, speedOf, volumeOf } from './placement.js';
 import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, currentSongSounds, isSynth, setSongSounds } from './instruments.js';
 
@@ -309,10 +310,11 @@ function cleanSamples(list) {
   for (let s of Array.isArray(list) ? list : []) {
     if (!s || typeof s.id !== 'string' || !/^smp_[a-z0-9]+$/.test(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
-    // Im Baukasten geändert, während ein anderer Song offen war.
+    // Im Baukasten oder als Aufnahme geändert, während ein anderer Song offen war.
     const latest = library.find((x) => x.id === s.id);
     if (latest && isNewer(latest, s)) s = latest;
     const kit = Object.hasOwn(KITS, s.kit) ? s.kit : undefined;
+    const edited = Number.isFinite(s.edited) ? s.edited : 0;
     out.push(soundMeta({
       id: s.id,
       name: String(s.name || 'Sample').slice(0, 24),
@@ -320,7 +322,8 @@ function cleanSamples(list) {
       decay: Number.isFinite(s.decay) ? s.decay : 8,
       base: isBuiltIn(s.base) ? s.base : undefined,
       tune: cleanTune(s.tune),
-      ...(kit && { kit, params: cleanParams(kit, s.params), edited: Number.isFinite(s.edited) ? s.edited : 0 }),
+      ...(kit && { kit, params: cleanParams(kit, s.params), edited }),
+      ...(!kit && s.fx && { fx: cleanFx(s.fx), edited }),
     }));
   }
   return out;

@@ -81,8 +81,9 @@ function writeLibrary(list) { localStorage.setItem(LIB_KEY, JSON.stringify(list)
 // Eintrag eines eigenen Sounds, ohne alles, was nicht dazugehört: { id, name, peak, decay }.
 // Selbst angepasste haben dazu tune (Klang-Regler) und base (der eingebaute Sound, aus dem sie gemacht sind; fehlt bei Klang-Dateien).
 // Im Baukasten gebaute haben kit, params (siehe kits.js) und edited: wann sie zuletzt geändert wurden.
-export function soundMeta({ id, name, peak, decay, base, tune, kit, params, edited }) {
-  return { id, name, peak, decay, ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }) };
+// Aufnahmen vom Mikrofon haben fx (Effekte und Zuschnitt, siehe fx.js) und edited. Ihre Klang-Datei ist die Aufnahme ohne Effekte.
+export function soundMeta({ id, name, peak, decay, base, tune, kit, params, fx, edited }) {
+  return { id, name, peak, decay, ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }), ...(fx && { fx, edited }) };
 }
 
 // Sound in die Bibliothek aufnehmen, wenn er noch fehlt oder dort ein älterer Stand liegt.
@@ -95,8 +96,8 @@ export function addToLibrary(meta) {
   writeLibrary(list);
 }
 
-// Gebaute Sounds lassen sich nachträglich ändern, und das gilt dann in allen Songs: der neueste Stand gewinnt.
-export const isNewer = (a, b) => !!a.kit && !!b.kit && (a.edited || 0) > (b.edited || 0);
+// Gebaute Sounds und Aufnahmen lassen sich nachträglich ändern, und das gilt dann in allen Songs: der neueste Stand gewinnt.
+export const isNewer = (a, b) => !!(a.kit || a.fx) && !!(b.kit || b.fx) && (a.edited || 0) > (b.edited || 0);
 
 export function renameInLibrary(id, name) {
   const list = listLibrary();
@@ -107,4 +108,16 @@ export function renameInLibrary(id, name) {
 // Nur aus der Liste nehmen. Die Datei bleibt, damit Songs, die den Sound benutzen, weiter klingen.
 export function removeFromLibrary(id) {
   writeLibrary(listLibrary().filter((s) => s.id !== id));
+}
+
+export const NAME_MAX = 24;
+
+// Name, den noch kein eigener Sound hat: „Meine Kick“, „Meine Kick 2“ …
+export function freeName(name) {
+  const taken = new Set(listLibrary().map((s) => s.name));
+  if (!taken.has(name)) return name;
+  for (let n = 2; ; n++) {
+    const next = `${name.slice(0, NAME_MAX - 3)} ${n}`;
+    if (!taken.has(next)) return next;
+  }
 }

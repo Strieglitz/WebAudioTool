@@ -5,12 +5,11 @@
 import { registerCustom } from './instruments.js';
 import { KITS, cleanParams, cutOf, fromPos, playsNotes, randomParams, renderKit, renderWhole, toPos } from './kits.js';
 import { kickPitch } from './kick-synth.js';
-import { listLibrary } from './samples.js';
+import { NAME_MAX, freeName } from './samples.js';
 import { NOTE_SEC } from './sounds.js';
 import { lengthFactor, pitchFactor, tuneText } from './tune.js';
 
 const DRAFT = 'kit_draft'; // Kennung, unter der der gerade gebaute Sound klingt, solange er nicht gespeichert ist
-const NAME_MAX = 24;
 const TOP = 24;            // Streifen über der Welle mit den Griffen für Anfang und Ende
 const WAVE_H = 220;
 const VIEW_H = TOP + WAVE_H;
@@ -535,15 +534,5 @@ export class KitPanel {
     this.dialog.close();
     // peak und decay: Form in der Mini-Vorschau der Bausteine.
     this.onSave({ id, name, kit: kitId, params, tune, peak: this.kit.peak, decay: seconds / 0.06, use });
-  }
-}
-
-// Name, den noch kein eigener Sound hat: „Meine Kick“, „Meine Kick 2“ …
-function freeName(name) {
-  const taken = new Set(listLibrary().map((s) => s.name));
-  if (!taken.has(name)) return name;
-  for (let n = 2; ; n++) {
-    const next = `${name.slice(0, NAME_MAX - 3)} ${n}`;
-    if (!taken.has(next)) return next;
   }
 }

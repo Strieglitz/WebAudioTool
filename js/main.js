@@ -18,7 +18,9 @@ import { lengthFactor, tuneText } from './tune.js';
 import { Player } from './player.js';
 import { Guide } from './guide.js';
 import { KitPanel } from './kit-panel.js';
+import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
+import { cleanFx } from './fx.js';
 import { Editor, SOUND_DRAG_TYPE } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
@@ -30,6 +32,7 @@ const ROW_H = 76;
 let song = loadSong();
 const sound = new Sound();
 sound.setVolumes(song.volumes, song.muted);
+sound.tempo = song.tempo;
 const player = new Player(sound, song);
 
 // ---------- Speichern (kurz verzögert, damit nicht bei jedem Klick geschrieben wird) ----------
@@ -250,7 +253,11 @@ const editor = new Editor({
   onInstruments: () => soundsChanged(),
   onRenameSample: (id, name) => renameSound(id, name),
   onSaveSound: (id, tune, name) => saveTunedSound(id, tune, name),
-  onBuildSound: (id) => openKit(listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id)),
+  onBuildSound: (id) => {
+    const meta = listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
+    if (meta.fx) openRecorder(meta); else openKit(meta);
+  },
+  onRecord: () => openRecorder(),
 });
 
 // ---------- Eigene Samples ----------
@@ -354,7 +361,10 @@ async function saveTunedSound(id, tune, name) {
     const bytes = await getSampleData(src.id);
     if (!bytes) throw new Error('Die Klang-Datei zu diesem Sound fehlt in diesem Browser.');
     try { await putSampleData(meta.id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für den Sound.'); }
-    await sound.loadSample(meta.id, bytes);
+    // Kopie einer Aufnahme: ihre Effekte bleiben änderbar.
+    const fx = sound.takes[src.id]?.fx;
+    if (fx) Object.assign(meta, { fx, edited: Date.now() });
+    await sound.loadSample(meta.id, bytes, fx);
   }
   addToLibrary(meta);
   setSoundTab(OWN_TAB);
@@ -381,6 +391,11 @@ function saveKitSound({ id, name, kit, params, tune, peak, decay, use }) {
   const isNew = !id;
   const meta = soundMeta({ id: id || newSampleId(), name, kit, params, tune, peak, decay, edited: Date.now() });
   addToLibrary(meta);
+  soundSaved(meta, { isNew, use });
+}
+
+// Nach dem Speichern aus einem der Fenster: überall den neuen Stand zeigen und den Sound auf Wunsch gleich in den offenen Baustein nehmen.
+function soundSaved(meta, { isNew, use }) {
   waves.delete(meta.id);
   registerCustom(meta);
   updateSampleSound(song, meta);
@@ -388,7 +403,7 @@ function saveKitSound({ id, name, kit, params, tune, peak, decay, use }) {
   soundsChanged();
   if (use) useSound(meta.id);
   else {
-    soundNote(isNew ? `✔ „${name}" liegt jetzt hier unter „Eigene Sounds“ und geht in jedem Song.` : `✔ „${name}" ist geändert, überall wo du den Sound benutzt.`);
+    soundNote(isNew ? `✔ „${meta.name}" liegt jetzt hier unter „Eigene Sounds“ und geht in jedem Song.` : `✔ „${meta.name}" ist geändert, überall wo du den Sound benutzt.`);
     soundSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 }
@@ -405,12 +420,43 @@ function buildCard(kit) {
   return add;
 }
 
+// ---------- Mikrofon-Aufnahmen ----------
+
+const recPanel = new RecPanel({
+  dialog: document.getElementById('rec'), sound, player,
+  getTempo: () => song.tempo,
+  getBaustein: () => editor.baustein,
+  onSave: saveRecording,
+  onLeave: () => soundNote('Deine Aufnahme ist noch nicht gespeichert. Sie wartet unter „🎤 Aufnehmen“, bis du die Seite schließt.'),
+});
+document.getElementById('sound-rec').addEventListener('click', () => openRecorder());
+
+// meta: gespeicherte Aufnahme zum Ändern, fehlt = neue.
+async function openRecorder(meta) {
+  if (meta && !(await soundBuffer(meta.id, cleanFx(meta.fx)))) { soundNote(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`); return; }
+  recPanel.open(meta);
+  updateTransport();
+}
+
+// Aufnahme speichern. Mit id: nur die Effekte ändern, überall wo sie benutzt wird. Sonst kommt bytes (die Aufnahme ohne Effekte) dazu.
+async function saveRecording({ id, bytes, raw, fx, name, tune, use }) {
+  const isNew = !id;
+  id ||= newSampleId();
+  if (isNew) {
+    try { await putSampleData(id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für die Aufnahme.'); }
+  }
+  const buffer = await sound.setTake(id, raw, fx);
+  const meta = soundMeta({ id, name, tune, fx, edited: Date.now(), ...shapeOf(buffer) });
+  addToLibrary(meta);
+  soundSaved(meta, { isNew, use });
+}
+
 // Klang-Dateien aller Sounds des offenen Songs laden.
 function loadSongSamples() {
   for (const s of song.samples) {
     if (s.base || s.kit || sound.sampleBuffers[s.id]) continue;
     getSampleData(s.id)
-      .then((bytes) => bytes && sound.loadSample(s.id, bytes))
+      .then((bytes) => bytes && sound.loadSample(s.id, bytes, s.fx))
       .catch(() => { /* fehlt oder kaputt: bleibt still */ });
   }
 }
@@ -446,8 +492,16 @@ tempoInput.addEventListener('change', () => {
   const v = Math.round(Number(tempoInput.value));
   song.tempo = Number.isFinite(v) ? Math.min(260, Math.max(60, v)) : song.tempo;
   tempoInput.value = song.tempo;
+  tempoChanged();
   changed();
 });
+
+// Echo und Stottern in Aufnahmen laufen im Tempo des Songs mit.
+async function tempoChanged() {
+  const ids = await sound.setTempo(song.tempo);
+  for (const id of ids) waves.delete(id);
+  if (ids.length) renderSounds();
+}
 
 function toggleSong() {
   if (player.mode === 'song') player.stop();
@@ -460,6 +514,7 @@ player.onStop = () => {
   timeline.playBeat = null;
   timeline.requestDraw();
   kitPanel.playStopped();
+  recPanel.playStopped();
   editor.setPlayStep(-1);
   updatePosition(timeline.cursorBeat);
   updateTransport();
@@ -848,6 +903,7 @@ function openSong(id) {
   Object.keys(song).forEach((k) => delete song[k]);
   Object.assign(song, fresh);
   tempoInput.value = song.tempo;
+  tempoChanged();
   timeline.setSong(song);
   timeline.resize();
   timeline.cursorBeat = 0;
@@ -1005,6 +1061,10 @@ songFile.addEventListener('change', async () => {
       for (const [sid, b64] of Object.entries(data)) {
         if (!/^smp_[a-z0-9]+$/.test(sid) || typeof b64 !== 'string') continue;
         try { await putSampleData(sid, fromBase64(b64)); } catch { /* überspringen */ }
+        // Neu laden: die Datei kann einen anderen Stand der Effekte mitbringen.
+        delete sound.sampleBuffers[sid];
+        delete sound.takes[sid];
+        waves.delete(sid);
       }
       // Die Sounds des Songs kommen auch in die Sound-Bibliothek.
       for (const m of (parsed.song || parsed).samples || []) if (m.base || m.kit || data[m.id]) addToLibrary(m);
@@ -1183,11 +1243,11 @@ function drawSoundShape(canvas, meta, color) {
 const fmtSec = (t) => (t < 1 ? t.toFixed(2).replace('.', ',') : t < 10 ? t.toFixed(1).replace('.', ',') : String(Math.round(t))) + ' s';
 
 // Klang-Datei eines Sounds laden (falls noch nicht geschehen). Gibt den AudioBuffer oder null zurück.
-async function soundBuffer(id) {
+async function soundBuffer(id, fx) {
   if (sound.sampleBuffers[id]) return sound.sampleBuffers[id];
   try {
     const bytes = await getSampleData(id);
-    return bytes ? await sound.loadSample(id, bytes) : null;
+    return bytes ? await sound.loadSample(id, bytes, fx) : null;
   } catch { return null; }
 }
 
@@ -1218,7 +1278,7 @@ function soundWave(id) {
 
 const ownWave = async (meta) => {
   if (meta.base || meta.kit) return soundWave(meta.id);
-  const buf = await soundBuffer(meta.id);
+  const buf = await soundBuffer(meta.id, meta.fx && cleanFx(meta.fx));
   if (!buf) return null;
   return meta.tune ? soundWave(meta.id) : { data: buf.getChannelData(0), seconds: buf.duration };
 };
@@ -1369,17 +1429,17 @@ function ownCard(meta) {
   if (meta.tune) {
     const tip = document.createElement('div');
     tip.className = 'sound-tip';
-    tip.textContent = `${source ? source.name : meta.kit ? 'Baukasten' : 'Klang-Datei'}: ${tuneText(meta.tune)}`;
+    tip.textContent = `${source ? source.name : meta.kit ? 'Baukasten' : meta.fx ? 'Aufnahme' : 'Klang-Datei'}: ${tuneText(meta.tune)}`;
     foot.before(tip);
   }
-  if (meta.kit) {
+  if (meta.kit || meta.fx) {
     const build = document.createElement('button');
     build.type = 'button';
     build.className = 'mini-btn sound-use';
-    build.textContent = '🛠️';
-    build.title = 'Im Baukasten umbauen';
-    build.setAttribute('aria-label', `${meta.name} umbauen`);
-    build.addEventListener('click', (e) => { e.stopPropagation(); openKit(meta); });
+    build.textContent = meta.kit ? '🛠️' : '🎤';
+    build.title = meta.kit ? 'Im Baukasten umbauen' : 'Effekte und Zuschnitt dieser Aufnahme ändern';
+    build.setAttribute('aria-label', meta.kit ? `${meta.name} umbauen` : `Effekte von ${meta.name} ändern`);
+    build.addEventListener('click', (e) => { e.stopPropagation(); if (meta.kit) openKit(meta); else openRecorder(meta); });
     foot.appendChild(build);
   }
   const del = document.createElement('button');
