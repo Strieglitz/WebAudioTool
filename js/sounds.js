@@ -2,9 +2,9 @@
 // Die festen Sounds haben je eine eigene Funktion. Die Varianten der Sound-Bibliothek (library.js)
 // sind Rezepte für wenige gemeinsame Baupläne: _engine_kick, _engine_snare, _engine_clap, _engine_hat, _engine_synth.
 
-import { DRUM_BY_ID, SYNTH_BY_ID, sourceOf } from './instruments.js';
+import { DRUM_BY_ID, SYNTH_BY_ID, isSynth, sourceOf } from './instruments.js';
 import { lengthFactor, pitchFactor } from './tune.js';
-import { KITS, renderKit } from './kits.js';
+import { KITS, playsNotes, renderKit } from './kits.js';
 
 export class Sound {
   constructor() {
@@ -92,7 +92,7 @@ export class Sound {
     const s = new Sound();
     s._setup(new OfflineAudioContext(1, Math.ceil(seconds * rate), rate));
     s.sampleBuffers = buffers;
-    if (SYNTH_BY_ID[src.id]) s.playNote(id, 0, NOTE_SEC, 0, 1, tune); else s.play(id, 0, 1, tune);
+    if (isSynth(id)) s.playNote(id, 0, NOTE_SEC, 0, 1, tune); else s.play(id, 0, 1, tune);
     const d = (await s.ctx.startRendering()).getChannelData(0);
     const peak = d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
     let end = d.length;
@@ -148,11 +148,12 @@ export class Sound {
   }
 
   // Sound aus dem Baukasten. Ein neuer Schlag schneidet den vorigen vom selben Sound ab, sonst werden lange Kicks matschig.
-  _kit(ctx, t, id, { kit, params }, pitch, len, to) {
+  // dur: Länge des Tons, nur bei Synths. Die klingen natürlich aus.
+  _kit(ctx, t, id, { kit, params }, pitch, len, to, dur) {
     const before = this.kitTails[id];
-    if (before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
+    if (!playsNotes(kit) && before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
     const src = ctx.createBufferSource();
-    src.buffer = this._kitBuffer(ctx, kit, params, pitch, len);
+    src.buffer = this._kitBuffer(ctx, kit, params, pitch, len, dur);
     const gain = ctx.createGain();
     src.connect(gain).connect(to);
     src.start(t);
@@ -160,17 +161,23 @@ export class Sound {
   }
 
   // Einmal ausrechnen und merken. Beim Drehen an den Reglern kommen ständig neue dazu, deshalb fliegen die ältesten wieder raus.
-  _kitBuffer(ctx, kit, params, pitch, len) {
-    const key = JSON.stringify([kit, params, pitch, len]);
+  _kitBuffer(ctx, kit, params, pitch, len, dur) {
+    const key = JSON.stringify([kit, params, pitch, len, dur]);
     let buffer = this.kitBuffers.get(key);
     if (buffer) this.kitBuffers.delete(key);
     else {
-      const { data } = renderKit(kit, params, ctx.sampleRate, pitch, len);
+      const { data } = renderKit(kit, params, ctx.sampleRate, pitch, len, dur);
       buffer = ctx.createBuffer(1, data.length, ctx.sampleRate);
       buffer.copyToChannel(data, 0);
     }
     this.kitBuffers.set(key, buffer);
-    if (this.kitBuffers.size > 60) this.kitBuffers.delete(this.kitBuffers.keys().next().value);
+    let seconds = 0;
+    for (const b of this.kitBuffers.values()) seconds += b.duration;
+    for (const [old, b] of this.kitBuffers) {
+      if (seconds <= KIT_SECONDS || old === key) break;
+      this.kitBuffers.delete(old);
+      seconds -= b.duration;
+    }
     return buffer;
   }
 
@@ -198,6 +205,14 @@ export class Sound {
   playNote(soundId, p, dur, time, gain = 1, tune = undefined) {
     const ctx = this.ensure();
     const from = sourceOf(soundId, tune);
+    if (from.kit) {
+      const pitch = Math.pow(2, p / 12) * pitchFactor(from.tune);
+      const start = Math.max(time ?? ctx.currentTime, ctx.currentTime);
+      // Auf Millisekunden gerundet, damit gleich lange Töne nur einmal ausgerechnet werden.
+      const sec = Math.max(0.05, Math.round(dur * 1000) / 1000);
+      this._kit(ctx, start, soundId, from, pitch, lengthFactor(from.tune), this._target(soundId, gain, from.tune?.hard, KITS[from.kit].cat), sec);
+      return;
+    }
     const syn = SYNTH_BY_ID[from.id];
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
@@ -729,6 +744,9 @@ export class Sound {
 
 // Tonhöhen der sechs Rechteck-Töne im Verhältnis zueinander, zusammen klingt das nach Metall.
 const METAL = [2, 3, 4.16, 5.43, 6.79, 8.21];
+
+// So viele Sekunden ausgerechnete Baukasten-Sounds bleiben höchstens im Speicher.
+const KIT_SECONDS = 120;
 
 // So lang ist ein Ton von Bass und Synth beim Anhören.
 export const NOTE_SEC = 0.5;

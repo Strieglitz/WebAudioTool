@@ -1,0 +1,126 @@
+// Klang des Synth-Baukastens: ein Ton von bestimmter Länge. Wellen, dann Filter, dann Verzerrung.
+// pitch ist hier Tonhöhe im Raster und Klang-Regler zusammen, als Faktor zum Grundton.
+
+import { biquad, loudest, peakOf } from './dsp.js';
+
+const ROOT = 220;           // Grundton in Hz, wie bei allen Synths (siehe instruments.js)
+const LOUD = 0.2;           // so laut ist die lauteste Stelle im Schnitt (passt zu den eingebauten Synths)
+const OVER = 2;             // doppelt so fein gerechnet, sonst entstehen beim Verzerren schrille Nebentöne
+const RELEASE = 0.025;      // Sekunden. So schnell verstummt der Ton, wenn er losgelassen wird
+const HOLD_MAX = 2000;      // ganz rechts am Regler „Länge“ wird der Ton gehalten
+const BLOCK = 16;           // Filter und Tonhöhe bewegen sich in so kleinen Schritten
+const TWO_PI = 2 * Math.PI;
+
+export function renderNote(p, rate, pitch = 1, stretch = 1, dur = 0.5) {
+  const { data, seconds } = tone(p, rate, pitch, stretch, dur);
+  const gain = levelOf(p, rate);
+  for (let i = 0; i < data.length; i++) data[i] *= gain;
+  return { data, parts: {}, seconds };
+}
+
+// Lautstärke wird immer am selben Ton gemessen (Grundton, eine Viertelsekunde): so sind alle Synths gleich laut,
+// und die Töne eines Synths passen untereinander zusammen.
+const levels = new Map();
+function levelOf(p, rate) {
+  const key = JSON.stringify([p.shape, p.fat, p.chord, p.len, p.bright, p.acid, p.slide, p.wobble, p.drive, rate]);
+  if (!levels.has(key)) {
+    const { data } = tone(p, rate, 1, 1, 0.25);
+    if (levels.size > 100) levels.clear();
+    levels.set(key, Math.min(LOUD / loudest(data, rate), 1 / peakOf(data)));
+  }
+  return levels.get(key);
+}
+
+// Alle Töne, die zusammen klingen: [Tonhöhe mal, Lautstärke].
+function voicesOf(p) {
+  const cents = (c) => Math.pow(2, c / 1200);
+  const fat = p.fat / 100, chord = p.chord / 100;
+  const out = [[1, 1]];
+  if (fat) for (const [c, level] of [[-23, 0.7], [-11, 0.8], [12, 0.8], [25, 0.7]]) out.push([cents(c * (0.4 + 0.6 * fat)), level * fat]);
+  if (fat) out.push([0.5 * cents(5), 0.6 * fat]);
+  // Dunkler Akkord, wie beim eingebauten Rave-Stab.
+  if (chord) for (const semi of [3, 7, 12]) for (const c of fat ? [-9, 9] : [0]) out.push([cents(semi * 100 + c), (fat ? 0.5 : 0.8) * chord]);
+  const power = Math.sqrt(out.reduce((sum, [, level]) => sum + level * level, 0));
+  return out.map(([mul, level]) => [mul, level / power]);
+}
+
+function tone(p, rate, pitch, stretch, dur) {
+  const hold = dur * stretch;
+  // Lautstärke: fällt in „Länge“ ab. Je weiter rechts der Regler, desto mehr bleibt stehen.
+  const stay = Math.pow(Math.log(p.len / 60) / Math.log(HOLD_MAX / 60), 5);
+  const tau = ((p.len / 1000) * stretch) / 3;
+  const end = stay < 0.002 ? Math.min(hold, tau * 7) : hold;
+  const seconds = end + RELEASE * 6;
+  const n = Math.ceil(seconds * rate), fine = rate * OVER, m = n * OVER;
+
+  // Bewegung: Tonhöhe und Filter pro kleinem Block.
+  const slide = p.slide / 100, wobble = p.wobble / 100, acid = p.acid / 100;
+  const bendAt = (t) => Math.pow(2, -slide * Math.exp(-t / 0.045) + wobble * 0.045 * Math.sin(TWO_PI * 6.5 * t));
+  const base = 160 * Math.pow(80, p.bright / 100) * Math.sqrt(pitch);
+  const cutAt = (t) => Math.min(fine * 0.2, base * Math.pow(2,
+    3.5 * acid * Math.exp(-t / (0.08 * stretch)) - 1.3 * wobble * (1 - Math.cos(TWO_PI * 6.5 * t))));
+
+  // Wellen: von rund (Sinus) über hohl (Rechteck) bis scharf (Sägezahn).
+  const mix = new Float32Array(m);
+  const s = p.shape / 100;
+  const sine = Math.max(0, 1 - 2 * s), saw = Math.max(0, 2 * s - 1), square = 1 - sine - saw;
+  const bends = new Float32Array(Math.ceil(m / BLOCK));
+  for (let b = 0; b < bends.length; b++) bends[b] = bendAt((b * BLOCK) / fine);
+  voicesOf(p).forEach(([mul, level], v) => {
+    let ph = v ? (v * 0.618) % 1 : 0;
+    const f = Math.min(rate * 0.4, ROOT * pitch * mul) / fine;
+    for (let i = 0; i < m; i++) {
+      const dt = f * bends[(i / BLOCK) | 0];
+      ph += dt;
+      if (ph >= 1) ph -= 1;
+      let x = 0;
+      if (sine) x += sine * 1.2 * Math.sin(TWO_PI * ph);
+      if (saw || square) {
+        const a = 2 * ph - 1 - corner(ph, dt);
+        x += saw * a;
+        if (square) {
+          const ph2 = ph < 0.5 ? ph + 0.5 : ph - 0.5;
+          x += square * 0.7 * (a - (2 * ph2 - 1 - corner(ph2, dt)));
+        }
+      }
+      mix[i] += level * x;
+    }
+  });
+
+  // Zwei Tiefpässe hintereinander. Der erste pfeift, wenn „Zwitschern“ aufgedreht ist.
+  const damp = [1 / (0.7 + 8 * acid * acid + 1.5 * acid), 1.4];
+  const state = [0, 0, 0, 0];
+  const drive = 0.6 * Math.pow(40, p.drive / 100);
+  const guard = [0.54, 1.31].map((q) => biquad('lowpass', Math.min(17000, rate * 0.42), q, fine));
+  const data = new Float32Array(n);
+  let g = 0;
+  for (let i = 0; i < m; i++) {
+    if (i % BLOCK === 0) g = Math.tan((Math.PI * cutAt(i / fine)) / fine);
+    let x = mix[i];
+    for (let k = 0; k < 2; k++) {
+      const a1 = 1 / (1 + g * (g + damp[k])), a2 = g * a1;
+      const v3 = x - state[2 * k + 1];
+      const v1 = a1 * state[2 * k] + a2 * v3;
+      const v2 = state[2 * k + 1] + a2 * state[2 * k] + g * a2 * v3;
+      state[2 * k] = 2 * v1 - state[2 * k];
+      state[2 * k + 1] = 2 * v2 - state[2 * k + 1];
+      x = v2;
+    }
+    x = guard[1](guard[0](Math.tanh(drive * x)));
+    if (i % OVER === 0) data[i / OVER] = x;
+  }
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    let amp = Math.min(1, t / 0.003) * (stay + (1 - stay) * Math.exp(-t / tau));
+    if (t > end) amp *= Math.exp(-(t - end) / RELEASE);
+    data[i] *= amp * Math.min(1, (n - 1 - i) / (0.004 * rate)); // sauberes Ende ohne Knacksen
+  }
+  return { data, seconds };
+}
+
+// Rundet die Ecke einer Welle ab, damit hohe Töne nicht schräg pfeifen (PolyBLEP).
+function corner(ph, dt) {
+  if (ph < dt) { const x = ph / dt; return x + x - x * x - 1; }
+  if (ph > 1 - dt) { const x = (ph - 1) / dt; return x * x + x + x + 1; }
+  return 0;
+}

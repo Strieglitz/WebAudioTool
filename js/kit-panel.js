@@ -3,20 +3,20 @@
 // Alles klingt sofort. Läuft eine Schleife (🔁), hört man jede Änderung ab dem nächsten Schlag.
 
 import { registerCustom } from './instruments.js';
-import { KITS, cleanParams, cutOf, fromPos, randomParams, renderKit, renderWhole, toPos } from './kits.js';
+import { KITS, cleanParams, cutOf, fromPos, playsNotes, randomParams, renderKit, renderWhole, toPos } from './kits.js';
 import { kickPitch } from './kick-synth.js';
 import { listLibrary } from './samples.js';
+import { NOTE_SEC } from './sounds.js';
 import { lengthFactor, pitchFactor, tuneText } from './tune.js';
 
-const DRAFT = 'kit_draft'; // Kennung, unter der die gerade gebaute Kick klingt, solange sie nicht gespeichert ist
+const DRAFT = 'kit_draft'; // Kennung, unter der der gerade gebaute Sound klingt, solange er nicht gespeichert ist
 const NAME_MAX = 24;
-const VIEW_MS = 650;       // so viel Zeit zeigt das Bild
 const TOP = 24;            // Streifen über der Welle mit den Griffen für Anfang und Ende
 const WAVE_H = 220;
 const VIEW_H = TOP + WAVE_H;
 const PAD = 16;            // Platz links und rechts für die Punkte
 const LOW_HZ = 28, HIGH_HZ = 2200; // unterer und oberer Rand der Tonhöhen-Linie
-const BODY_COLOR = '#ff6b85', CUT_COLOR = '#7ee0a1';
+const CUT_COLOR = '#7ee0a1';
 const TEXT_KEYS = 'input:not([type=range]), select, textarea'; // hier gehört die Leertaste dem Feld
 
 export class KitPanel {
@@ -87,7 +87,7 @@ export class KitPanel {
       <div class="kit-listen">
         <button class="btn kit-once" type="button">▶ Anhören</button>
         <button class="btn kit-loop" type="button" title="Läuft durch, bis du stoppst. Jede Änderung hörst du beim nächsten Schlag. (Leertaste)"></button>
-        <button class="btn kit-beat" type="button" title="Dasselbe mit Clap und Hi-Hat dazu"></button>
+        <button class="btn kit-beat" type="button" ></button>
         <span class="muted kit-bpm"></span>
         <span class="muted kit-tune"></span>
         <button class="btn small ghost kit-uncut" type="button" title="Anfang und Ende zurücksetzen, wieder den ganzen Sound nehmen" hidden></button>
@@ -126,6 +126,7 @@ export class KitPanel {
       { btn: $('.kit-beat'), text: '🔁 Mit Beat loopen', withBeat: true },
     ];
     for (const { btn, withBeat } of this.loopBtns) btn.addEventListener('click', () => this._toggleLoop(withBeat));
+    $('.kit-beat').title = `Dasselbe mit ${kit.loop.withText} dazu`;
     this._paintLoops();
     $('.kit-bpm').textContent = `${this.getTempo()} BPM`;
     // Eine veränderte Kopie eines gebauten Sounds bringt ihre einfachen Klang-Regler mit.
@@ -133,6 +134,7 @@ export class KitPanel {
 
     this.knobs = [];
     this.switches = [];
+    $('.kit-groups').style.setProperty('--cards', kit.groups.length);
     for (const g of kit.groups) $('.kit-groups').appendChild(this._groupCard(g));
     this.grips = this._grips($('.kit-view'));
     this.uncutBtn = $('.kit-uncut');
@@ -140,7 +142,7 @@ export class KitPanel {
     this.handles = kit.handles ? this._handles($('.kit-view')) : [];
 
     this.nameInput = $('.kit-name');
-    this.nameInput.value = this.meta ? this.meta.name : freeName(`Meine ${kit.name}`);
+    this.nameInput.value = this.meta ? this.meta.name : freeName(kit.myName);
     const b = this.getBaustein();
     const offer = b && !(this.meta && b.instruments.includes(this.meta.id));
     $('.kit-use').hidden = !offer;
@@ -242,7 +244,7 @@ export class KitPanel {
     for (const { k, input, val } of this.knobs) {
       const v = this.params[k.key];
       if (input !== source) input.value = String(k.log ? toPos(k, v) : v);
-      val.textContent = `${v} ${k.unit}`;
+      val.textContent = k.top && v >= k.max ? k.top : `${v} ${k.unit}`;
       input.setAttribute('aria-valuetext', val.textContent);
     }
     for (const { g, sw, card } of this.switches) {
@@ -262,23 +264,29 @@ export class KitPanel {
     this._hit(this.sound.now);
   }
 
-  _hit(time) {
-    this.sound.play(DRAFT, time);
+  // p, dur: höher/tiefer und Länge des Tons, nur bei Synths.
+  _hit(time, p = 0, dur = NOTE_SEC) {
+    if (playsNotes(this.kitId)) this.sound.playNote(DRAFT, p, dur, time);
+    else this.sound.play(DRAFT, time);
     (this.hits ||= []).push(time);
     if (!this.raf) this.raf = requestAnimationFrame(() => this._frame());
   }
 
-  // Schleife im Tempo des Songs. withBeat: mit Clap und Hi-Hat, sonst nur der Sound allein.
+  // Schleife im Tempo des Songs. withBeat: mit Begleitung, sonst nur der Sound allein (was genau, steht in kits.js).
   // Läuft schon die andere, wird ohne Pause umgeschaltet.
   _toggleLoop(withBeat = this.withBeat) {
     if (this.player.mode === 'loop' && this.withBeat === withBeat) { this.player.stop(); return; }
     this.withBeat = withBeat;
     if (this.player.mode !== 'loop') {
       this.player.playLoop((step, time) => {
-        if (step % 4 === 0) this._hit(time);
+        const { loop } = this.kit;
+        const at = step % 16;
+        for (const hit of this.withBeat ? loop.beat : loop.alone) {
+          const [s, p, len] = [hit].flat();
+          if (s === at) this._hit(time, p, len && len * this.player.secPerStep);
+        }
         if (!this.withBeat) return;
-        if (step % 4 === 2) this.sound.play('openhat', time, 0.6);
-        if (step % 8 === 4) this.sound.play('clap', time, 0.7);
+        for (const [id, steps, gain] of loop.with) if (steps.includes(at)) this.sound.play(id, time, gain);
       });
     }
     this._paintLoops();
@@ -295,7 +303,7 @@ export class KitPanel {
   // Wird auch gerufen, wenn das Abspielen woanders angehalten wurde.
   playStopped() { if (this.loopBtns) this._paintLoops(); }
 
-  // Abspielkopf läuft bei jeder Kick über die Welle.
+  // Abspielkopf läuft bei jedem Schlag über die Welle.
   _frame() {
     const now = this.sound.ctx.currentTime;
     while (this.hits.length > 1 && this.hits[1] <= now) this.hits.shift();
@@ -306,16 +314,16 @@ export class KitPanel {
       this.head.hidden = true;
       return;
     }
-    this.head.hidden = ms < 0 || ms > this.lengthMs || this.fromMs + ms > VIEW_MS;
+    this.head.hidden = ms < 0 || ms > this.lengthMs || this.fromMs + ms > this.kit.view;
     this.head.style.left = this._x(this.fromMs + ms) + 'px';
     this.raf = requestAnimationFrame(() => this._frame());
   }
 
   // ---------- Bild ----------
 
-  _x(ms) { return PAD + (ms / VIEW_MS) * (this.width - 2 * PAD); }
+  _x(ms) { return PAD + (ms / this.kit.view) * (this.width - 2 * PAD); }
   _y(hz) { return VIEW_H - (Math.log(hz / LOW_HZ) / Math.log(HIGH_HZ / LOW_HZ)) * WAVE_H; }
-  _ms(x) { return ((x - PAD) / (this.width - 2 * PAD)) * VIEW_MS; }
+  _ms(x) { return ((x - PAD) / (this.width - 2 * PAD)) * this.kit.view; }
   _hz(y) { return LOW_HZ * Math.pow(HIGH_HZ / LOW_HZ, (VIEW_H - y) / WAVE_H); }
 
   _draw() {
@@ -331,13 +339,15 @@ export class KitPanel {
 
     const rate = 44100;
     const pitch = pitchFactor(this.tune), stretch = lengthFactor(this.tune);
-    const { data, parts, seconds } = renderWhole(this.kitId, params, rate, pitch, stretch);
+    const { data, parts, seconds } = renderWhole(this.kitId, params, rate, pitch, stretch, NOTE_SEC);
+    // Leise Sorten groß zeichnen, sonst sieht man ihre Form nicht.
+    this.zoom = this.kit.fit ? 0.95 / data.reduce((m, v) => Math.max(m, Math.abs(v)), 0.05) : 1;
     const cut = cutOf(params, seconds, stretch);
     this.wholeMs = seconds * 1000;
     this.fromMs = cut.from * 1000;
     this.lengthMs = (cut.to - cut.from) * 1000;
 
-    this._wave(ctx, data, rate, BODY_COLOR);
+    this._wave(ctx, data, rate, this.kit.groups[0].color);
     for (const g of this.kit.groups) if (parts[g.id]) this._wave(ctx, parts[g.id], rate, g.color);
 
     if (this.kit.handles) this._pitchLine(ctx, pitch, stretch);
@@ -346,12 +356,12 @@ export class KitPanel {
     for (const h of this.handles) h.place(pitch, stretch);
   }
 
-  // Schwache Linie, wo im Tempo des Songs die nächste Kick kommt. Gezählt ab dem zugeschnittenen Anfang, der liegt auf dem Beat.
+  // Schwache Linie, wo im Tempo des Songs der nächste Beat kommt. Gezählt ab dem zugeschnittenen Anfang, der liegt auf dem Beat.
   _beatLine(ctx) {
     const w = this.width;
     const beat = this.fromMs + 60000 / this.getTempo();
     ctx.font = '11px system-ui, sans-serif';
-    if (beat < VIEW_MS) {
+    if (beat < this.kit.view) {
       const x = this._x(beat);
       ctx.fillStyle = '#3a4152';
       ctx.fillRect(x, TOP, 1, WAVE_H);
@@ -365,7 +375,7 @@ export class KitPanel {
   // Bereich zwischen den Griffen: oben ein Band, daneben ist alles abgedunkelt.
   _drawCut(ctx, cut, seconds, stretch) {
     ctx.font = '11px system-ui, sans-serif';
-    const a = this._x(cut.from * 1000), b = this._x(Math.min(VIEW_MS, cut.to * 1000));
+    const a = this._x(cut.from * 1000), b = this._x(Math.min(this.kit.view, cut.to * 1000));
     ctx.fillStyle = 'rgba(14, 16, 21, 0.78)';
     if (cut.from) ctx.fillRect(0, TOP, a, WAVE_H);
     if (cut.to < seconds) ctx.fillRect(b, TOP, this.width - b, WAVE_H);
@@ -390,7 +400,7 @@ export class KitPanel {
     const { params } = this;
     // Helle Linie: so fällt die Tonhöhe.
     ctx.beginPath();
-    const end = Math.min(params.len * stretch, VIEW_MS);
+    const end = Math.min(params.len * stretch, this.kit.view);
     for (let ms = 0; ms <= end; ms += 2) ctx.lineTo(this._x(ms), this._y(kickPitch(params, ms / 1000) * pitch));
     ctx.lineWidth = 5;
     ctx.strokeStyle = 'rgba(18, 21, 28, 0.7)';
@@ -401,7 +411,7 @@ export class KitPanel {
   }
 
   _wave(ctx, d, rate, color) {
-    const mid = TOP + WAVE_H / 2, scale = WAVE_H * 0.46;
+    const mid = TOP + WAVE_H / 2, scale = WAVE_H * 0.46 * this.zoom;
     const at = (x) => Math.max(0, Math.floor((this._ms(x) / 1000) * rate));
     ctx.fillStyle = color;
     for (let x = PAD; x < this.width - PAD; x += 0.5) {
@@ -436,7 +446,7 @@ export class KitPanel {
       el.addEventListener('pointermove', (e) => {
         if (!grab || e.clientX === grab.last) return;
         grab.last = e.clientX;
-        const px = (this.width - 2 * PAD) / VIEW_MS;
+        const px = (this.width - 2 * PAD) / this.kit.view;
         move(grab.ms + (e.clientX - grab.x) / px / (side === 'end' ? lengthFactor(this.tune) : 1));
       });
       const drop = () => { if (grab) { const moved = grab.last !== undefined; grab = null; if (moved) this._commit(); } };
@@ -510,21 +520,21 @@ export class KitPanel {
     return [
       make('Starthöhe', 'ns-resize', (p) => [this._x(0), this._y(this.params.start * p)], (ms, hz) => ({ start: round(hz) })),
       make('Fallzeit & Tiefe', 'move', (p) => [this._x(this.params.fall), this._y(this.params.tone * p)], (ms, hz) => ({ fall: round(ms), tone: round(hz) })),
-      make('Länge', 'ew-resize', (p, s) => [this._x(Math.min(VIEW_MS, this.params.len * s)), TOP + WAVE_H / 2], (ms, hz, s) => ({ len: round(ms / s / 5) * 5 })),
+      make('Länge', 'ew-resize', (p, s) => [this._x(Math.min(this.kit.view, this.params.len * s)), TOP + WAVE_H / 2], (ms, hz, s) => ({ len: round(ms / s / 5) * 5 })),
     ];
   }
 
   // ---------- Speichern ----------
 
   _save(id, use) {
-    let name = this.nameInput.value.trim() || (this.meta ? this.meta.name : `Meine ${this.kit.name}`);
+    let name = this.nameInput.value.trim() || (this.meta ? this.meta.name : this.kit.myName);
     if (!id) name = freeName(name);
     const { params, tune, kitId } = this;
-    const { seconds } = renderKit(kitId, params, 8000, 1, lengthFactor(tune));
+    const { seconds } = renderKit(kitId, params, 8000, 1, lengthFactor(tune), NOTE_SEC);
     if (!this.meta) this.params = undefined; // gespeichert: das nächste Mal frisch anfangen
     this.dialog.close();
     // peak und decay: Form in der Mini-Vorschau der Bausteine.
-    this.onSave({ id, name, kit: kitId, params, tune, peak: 1, decay: seconds / 0.06, use });
+    this.onSave({ id, name, kit: kitId, params, tune, peak: this.kit.peak, decay: seconds / 0.06, use });
   }
 }
 

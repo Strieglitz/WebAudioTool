@@ -1,7 +1,7 @@
 import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, speedOf } from './placement.js';
-import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, registerCustom, sourceOf } from './instruments.js';
+import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES } from './library.js';
 
 // Kurzer Hinweis, was im Baustein steckt: 🥁 Drums, 🎹 Töne, 📦 andere Bausteine.
@@ -399,7 +399,8 @@ function buildCard(kit) {
   add.type = 'button';
   add.className = 'card add-card';
   add.textContent = `🛠️ ${KITS[kit].name} selbst bauen`;
-  add.title = 'Aus Zutaten wie Schlag, Klick, Dreck und Nachgrollen einen eigenen Sound bauen';
+  const parts = KITS[kit].groups.map((g) => g.name);
+  add.title = `Aus ${parts.slice(0, -1).join(', ')} und ${parts.at(-1)} einen eigenen Sound bauen`;
   add.addEventListener('click', () => openKit(undefined, kit));
   return add;
 }
@@ -1357,7 +1358,7 @@ function ownCard(meta) {
   const { card, title, foot } = soundCard({
     id: meta.id,
     name: '◆ ' + meta.name,
-    color: SYNTH_BY_ID[meta.base]?.color || '#ffd166',
+    color: SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id).color) || '#ffd166',
     shape: meta,
     wave: () => ownWave(meta),
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
