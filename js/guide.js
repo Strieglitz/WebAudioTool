@@ -118,15 +118,15 @@ const SECTIONS = [
       ['„＋ in Song“', 'Wenn kein Baustein offen ist: als Zeile in die Sound-Ebene der Zeitleiste nehmen'],
       ['„📚 Mehr“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
-    { name: '🛠️ Kick selbst bauen', rows: [
-      ['Sounds → Kicks → „🛠️ Kick selbst bauen“', 'Öffnet den Baukasten'],
-      ['Punkte im Bild ziehen', 'Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
+    { name: '🛠️ Kick, Clap, Snare und Synth selbst bauen', rows: [
+      ['Sounds → Kicks, Snares, Claps oder Synths → „🛠️ … selbst bauen“', 'Öffnet den Baukasten'],
+      ['Punkte im Bild ziehen', 'Nur bei Kicks: Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
       ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],
-      ['Schalter an der Zutat', 'Klick, Dreck oder Nachgrollen aus- und einschalten, um zu hören, was sie macht'],
-      ['🔁 loopen', 'Die Kick läuft durch, allein oder mit Beat. Dabei an den Reglern drehen: du hörst es beim nächsten Schlag'],
+      ['Schalter an der Zutat', 'Zutat aus- und einschalten, um zu hören, was sie macht'],
+      ['🔁 loopen', 'Der Sound läuft durch, allein oder mit Beat. Dabei an den Reglern drehen: du hörst es beim nächsten Schlag'],
       ['`Leertaste`', 'Loop an / aus'],
-      ['🎲 und ↶', 'Zufällige Kick, und wieder zurück'],
-      ['🛠️ am eigenen Sound', 'Gespeicherte Kick umbauen. Ändert sie überall, wo du sie benutzt'],
+      ['🎲 und ↶', 'Zufällige Mischung, und wieder zurück'],
+      ['🛠️ am eigenen Sound', 'Gespeicherten Sound umbauen. Ändert ihn überall, wo du ihn benutzt'],
     ] },
     { name: 'Eigene Sounds', rows: [
       ['🎛️ im Baustein, dann „💾 In Bibliothek“', 'Einen veränderten Sound unter eigenem Namen speichern'],

@@ -1,6 +1,8 @@
 // Klang des Kick-Baukastens. Wird als Zahlenreihe ausgerechnet statt live aus Web-Audio-Teilen zusammengesteckt:
 // so ist jede Kick gleich laut, egal wie die Regler stehen, und das Bild zeigt genau das, was man hört.
 
+import { biquad, loudest, peakOf, seededNoise } from './dsp.js';
+
 const OVER = 4;             // Verzerrung wird viermal so fein gerechnet, sonst entstehen schrille Nebentöne
 const LOUD = 0.5;           // so laut soll die lauteste Stelle im Schnitt sein (passt zu den eingebauten Kicks)
 const RUMBLE_FROM = 0.09;   // Nachgrollen: kommt ab hier hoch und ist bei RUMBLE_TO zu Ende (Sekunden)
@@ -79,46 +81,4 @@ export function renderKick(p, rate, pitch = 1, stretch = 1) {
   const gain = Math.min(LOUD / loudest(body, rate), 1 / peakOf(data));
   for (const part of [data, body, click, rumble]) for (let i = 0; i < n; i++) part[i] *= gain;
   return { data, parts: { click, rumble }, seconds };
-}
-
-function peakOf(d) {
-  let peak = 1e-6;
-  for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
-  return peak;
-}
-
-// Durchschnittliche Lautstärke der lautesten 60 Millisekunden.
-function loudest(d, rate) {
-  const w = Math.min(d.length, Math.round(0.06 * rate));
-  let sum = 0, best = 1e-9;
-  for (let i = 0; i < d.length; i++) {
-    sum += d[i] * d[i];
-    if (i >= w) sum -= d[i - w] * d[i - w];
-    best = Math.max(best, sum);
-  }
-  return Math.sqrt(best / w);
-}
-
-// Rauschen, das jedes Mal gleich ist: dieselben Regler ergeben immer dieselbe Kick.
-function seededNoise() {
-  let s = 1234567;
-  return () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 2147483648 - 1;
-  };
-}
-
-// Filter wie die der Web Audio API (gleiche Formeln), aber für einzelne Zahlen.
-function biquad(type, freq, q, rate, gainDb = 0) {
-  const w = (2 * Math.PI * freq) / rate, cos = Math.cos(w), alpha = Math.sin(w) / (2 * q), A = Math.pow(10, gainDb / 40);
-  let b0, b1, b2, a0 = 1 + alpha, a1 = -2 * cos, a2 = 1 - alpha;
-  if (type === 'lowpass') { b1 = 1 - cos; b0 = b2 = b1 / 2; }
-  else if (type === 'highpass') { b1 = -(1 + cos); b0 = b2 = -b1 / 2; }
-  else { b0 = 1 + alpha * A; b1 = a1; b2 = 1 - alpha * A; a0 = 1 + alpha / A; a2 = 1 - alpha / A; }
-  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-  return (x) => {
-    const y = (b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
-    x2 = x1; x1 = x; y2 = y1; y1 = y;
-    return y;
-  };
 }

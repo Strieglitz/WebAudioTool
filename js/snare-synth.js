@@ -1,0 +1,45 @@
+// Klang des Snare-Baukastens: Rauschen (Teppich), ein kurzer fallender Ton (Fell) und ein Knack vom Stock, zusammen verzerrt.
+
+import { biquad, loudest, peakOf, seededNoise } from './dsp.js';
+
+const LOUD = 0.13; // so laut ist die lauteste Stelle im Schnitt (passt zu den eingebauten Snares)
+
+export function renderSnare(p, rate, pitch = 1, stretch = 1) {
+  const len = (p.len / 1000) * stretch;
+  const drumLen = 0.05 * stretch + len * 0.6; // das Fell klingt mit dem Rauschen mit, aber nie ewig
+  const seconds = Math.max(len, p.tone ? drumLen : 0, 0.02);
+  const n = Math.ceil(seconds * rate);
+  const data = new Float32Array(n), tone = new Float32Array(n);
+  const noise = seededNoise();
+
+  // Rauschen wird beim Höherstellen nur halb so weit verschoben, wie bei den eingebauten Snares.
+  const top = rate * 0.45, up = Math.sqrt(pitch), bright = p.bright / 100;
+  const hp = biquad('highpass', Math.min(top, 350 * Math.pow(12, bright) * up), 0.7, rate);
+  const lp = biquad('lowpass', Math.min(top, 2800 * Math.pow(6, bright) * up), 0.7, rate);
+  const tick = biquad('highpass', 3000, 0.7, rate);
+  const drive = 0.8 * Math.pow(18, p.drive / 100);
+  const shape = (x) => Math.tanh(drive * x);
+  const drum = p.tone / 100, hiss = 1.7 * (1 - 0.6 * drum);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const attack = Math.min(1, t / 0.0007);
+    const white = noise();
+    const rest = t < len ? attack * Math.pow(0.001, t / len) * hiss * lp(hp(white)) : 0;
+    phase += (p.pitch * pitch * (1 + (0.35 + 7 * p.zap / 100) * Math.exp(-t / 0.014))) / rate;
+    const fell = t < drumLen ? attack * Math.pow(0.001, t / drumLen) * drum
+      * (Math.sin(2 * Math.PI * phase) + 0.35 * Math.sin(2 * Math.PI * phase * 1.59)) : 0;
+    const snap = (p.snap / 100) * 1.1 * tick(white) * Math.exp(-t / 0.0025);
+    data[i] = shape(rest + fell + snap);
+    tone[i] = shape(fell);
+  }
+
+  const fade = Math.min(n, Math.round(0.003 * rate));
+  const gain = Math.min(LOUD / loudest(data, rate), 1 / peakOf(data));
+  for (let i = 0; i < n; i++) {
+    const f = gain * Math.min(1, (n - 1 - i) / fade); // sauberes Ende ohne Knacksen
+    data[i] *= f;
+    tone[i] *= f;
+  }
+  return { data, parts: { tone }, seconds };
+}

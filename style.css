@@ -842,4 +842,4 @@ label.kit-group-head { cursor: pointer; }
 .kit-use { display: flex; align-items: center; gap: 0.35rem; cursor: pointer; }
 .kit-store { background: #1f6f4a; border-color: #2e9a68; font-weight: 600; }
 .kit-store:hover { background: #24805a; }
-@media (min-width: 52rem) { .kit-groups { grid-template-columns: 1fr 1fr 1fr 1fr; } }
+@media (min-width: 52rem) { .kit-groups { grid-template-columns: repeat(var(--cards), 1fr); } }
