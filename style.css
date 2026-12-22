@@ -813,7 +813,9 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   position: absolute; left: 20px; top: -4px; padding: 0 0.35rem; font-size: 12px; line-height: 20px; white-space: nowrap; pointer-events: none;
   color: #ffffff; background: rgba(18, 21, 28, 0.85); border-radius: 4px;
 }
-.kit-beat { min-width: 14rem; }
+.kit-loop, .kit-beat { min-width: 11rem; }
+.kit-loop:not(.active) { background: #1f6f4a; border-color: #2e9a68; font-weight: 600; }
+.kit-loop:not(.active):hover { background: #24805a; }
 .kit-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.7rem; }
 .kit-group { padding: 0.6rem 0.8rem 0.8rem; background: #1c2029; border-radius: 8px; border-top: 3px solid var(--kc); }
 .kit-group.off .kit-knob { opacity: 0.4; }

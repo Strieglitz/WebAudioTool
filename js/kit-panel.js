@@ -1,6 +1,6 @@
 // Fenster „Baukasten“: einen Sound aus Zutaten selbst bauen (welche, steht in kits.js).
 // Oben Startpunkte und Zufall, in der Mitte die Welle mit Punkten zum Anfassen, darunter eine Karte pro Zutat.
-// Alles klingt sofort. Läuft „Im Beat hören“, hört man jede Änderung ab der nächsten Kick.
+// Alles klingt sofort. Läuft eine Schleife (🔁), hört man jede Änderung ab dem nächsten Schlag.
 
 import { registerCustom } from './instruments.js';
 import { KITS, cleanParams, fromPos, randomParams, renderKit, toPos } from './kits.js';
@@ -20,6 +20,7 @@ const TEXT_KEYS = 'input:not([type=range]), select, textarea'; // hier gehört d
 export class KitPanel {
   constructor({ dialog, sound, player, getTempo, getBaustein, onSave }) {
     Object.assign(this, { dialog, sound, player, getTempo, getBaustein, onSave });
+    this.withBeat = false; // welche Schleife die Leertaste startet: die zuletzt benutzte
     this.drafts = {};   // angefangene, noch nicht gespeicherte Sounds pro Baukasten
     this.onKey = (e) => this._key(e);
     dialog.addEventListener('close', () => this._closed());
@@ -58,7 +59,7 @@ export class KitPanel {
     e.stopPropagation();
     if (e.key !== ' ' || e.target.closest?.(TEXT_KEYS)) return;
     e.preventDefault();
-    if (!e.repeat) this._toggleBeat();
+    if (!e.repeat) this._toggleLoop();
   }
 
   _build() {
@@ -75,7 +76,9 @@ export class KitPanel {
       </div>
       <div class="kit-listen">
         <button class="btn kit-once" type="button">▶ Anhören</button>
-        <button class="btn kit-beat" type="button"></button>
+        <button class="btn kit-loop" type="button" title="Läuft durch, bis du stoppst. Jede Änderung hörst du beim nächsten Schlag. (Leertaste)"></button>
+        <button class="btn kit-beat" type="button" title="Dasselbe mit Clap und Hi-Hat dazu"></button>
+        <span class="muted kit-bpm"></span>
         <span class="muted kit-tune"></span>
       </div>
       <div class="kit-groups"></div>
@@ -107,9 +110,13 @@ export class KitPanel {
     this.head = $('.sound-playhead');
     this.canvas.addEventListener('click', () => this._listen(true));
     $('.kit-once').addEventListener('click', () => this._listen(true));
-    this.beatBtn = $('.kit-beat');
-    this.beatBtn.addEventListener('click', () => this._toggleBeat());
-    this.playStopped();
+    this.loopBtns = [
+      { btn: $('.kit-loop'), text: `🔁 ${kit.name} loopen`, withBeat: false },
+      { btn: $('.kit-beat'), text: '🔁 Mit Beat loopen', withBeat: true },
+    ];
+    for (const { btn, withBeat } of this.loopBtns) btn.addEventListener('click', () => this._toggleLoop(withBeat));
+    this._paintLoops();
+    $('.kit-bpm').textContent = `${this.getTempo()} BPM`;
     // Eine veränderte Kopie eines gebauten Sounds bringt ihre einfachen Klang-Regler mit.
     if (this.tune) $('.kit-tune').textContent = `dazu 🎛️ ${tuneText(this.tune)}`;
 
@@ -247,24 +254,32 @@ export class KitPanel {
     if (!this.raf) this.raf = requestAnimationFrame(() => this._frame());
   }
 
-  _toggleBeat() {
-    if (this.player.mode === 'loop') { this.player.stop(); return; }
-    this.player.playLoop((step, time) => {
-      if (step % 4 === 0) this._hit(time);
-      if (step % 4 === 2) this.sound.play('openhat', time, 0.6);
-      if (step % 8 === 4) this.sound.play('clap', time, 0.7);
-    });
-    this.beatBtn.textContent = '■ Stopp';
-    this.beatBtn.classList.add('active');
+  // Schleife im Tempo des Songs. withBeat: mit Clap und Hi-Hat, sonst nur der Sound allein.
+  // Läuft schon die andere, wird ohne Pause umgeschaltet.
+  _toggleLoop(withBeat = this.withBeat) {
+    if (this.player.mode === 'loop' && this.withBeat === withBeat) { this.player.stop(); return; }
+    this.withBeat = withBeat;
+    if (this.player.mode !== 'loop') {
+      this.player.playLoop((step, time) => {
+        if (step % 4 === 0) this._hit(time);
+        if (!this.withBeat) return;
+        if (step % 4 === 2) this.sound.play('openhat', time, 0.6);
+        if (step % 8 === 4) this.sound.play('clap', time, 0.7);
+      });
+    }
+    this._paintLoops();
+  }
+
+  _paintLoops() {
+    for (const { btn, text, withBeat } of this.loopBtns) {
+      const on = this.player.mode === 'loop' && this.withBeat === withBeat;
+      btn.textContent = on ? '■ Stopp' : text;
+      btn.classList.toggle('active', on);
+    }
   }
 
   // Wird auch gerufen, wenn das Abspielen woanders angehalten wurde.
-  playStopped() {
-    if (!this.beatBtn) return;
-    this.beatBtn.textContent = `▶ Im Beat hören (${this.getTempo()} BPM)`;
-    this.beatBtn.title = 'Mit Clap und Hi-Hat im Tempo deines Songs (Leertaste)';
-    this.beatBtn.classList.remove('active');
-  }
+  playStopped() { if (this.loopBtns) this._paintLoops(); }
 
   // Abspielkopf läuft bei jeder Kick über die Welle.
   _frame() {
