@@ -1,0 +1,111 @@
+// Mikrofon aufnehmen: unverändert und ohne Verlust, damit alle Browser die Aufnahme später lesen können (WAV).
+
+import { MAX_SECONDS } from './samples.js';
+import { peakOf } from './dsp.js';
+
+const QUIET = 0.008; // leiser als das: vermutlich falsches oder stummes Mikrofon
+
+// Startet die Aufnahme, sobald der Browser das Mikrofon freigibt. Wirft einen Fehler mit verständlicher Meldung.
+// onLevel(Lautstärke, Sekunden) kommt laufend, onFull() wenn die Höchstlänge erreicht ist.
+// Gibt { stop() } zurück, stop() liefert { data, rate }.
+export async function startRecording(ctx, deviceId, { onLevel, onFull }) {
+  if (!navigator.mediaDevices?.getUserMedia || !ctx.audioWorklet) throw new Error('Dieser Browser kann hier nicht aufnehmen. Mit einem aktuellen Chrome, Edge, Firefox oder Safari klappt es.');
+  let stream;
+  try {
+    // Die Sprach-Verbesserer der Browser machen Geschrei und Gesang kaputt, deshalb aus.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+      ...(deviceId && { deviceId: { ideal: deviceId } }),
+    } });
+  } catch (err) { throw new Error(micProblem(err)); }
+  const release = () => stream.getTracks().forEach((t) => t.stop());
+  let source, node;
+  const chunks = [];
+  let length = 0;
+  try {
+    await ctx.audioWorklet.addModule(new URL('./mic-worklet.js', import.meta.url));
+    source = ctx.createMediaStreamSource(stream);
+    node = new AudioWorkletNode(ctx, 'mic');
+  } catch {
+    release();
+    throw new Error('Das Mikrofon lässt sich gerade nicht aufnehmen. Lade die Seite neu und versuch es noch einmal.');
+  }
+  node.port.onmessage = ({ data }) => {
+    if (length >= MAX_SECONDS * ctx.sampleRate) return;
+    chunks.push(data);
+    length += data.length;
+    onLevel(peakOf(data), length / ctx.sampleRate);
+    if (length >= MAX_SECONDS * ctx.sampleRate) onFull();
+  };
+  // Der Ausgang ist stumm, aber ohne Verbindung würde der Browser den Knoten nicht laufen lassen.
+  source.connect(node).connect(ctx.destination);
+  return {
+    stop() {
+      node.port.onmessage = null;
+      source.disconnect();
+      node.disconnect();
+      release(); // damit das Aufnahme-Zeichen im Browser wieder ausgeht
+      const data = new Float32Array(Math.min(length, MAX_SECONDS * ctx.sampleRate));
+      let at = 0;
+      for (const c of chunks) {
+        data.set(c.subarray(0, data.length - at), at);
+        at += c.length;
+        if (at >= data.length) break;
+      }
+      return { data, rate: ctx.sampleRate };
+    },
+  };
+}
+
+function micProblem(err) {
+  if (err.name === 'NotAllowedError' || err.name === 'SecurityError') return 'Der Browser darf das Mikrofon noch nicht benutzen. Klick oben in der Adresszeile auf das Symbol neben der Adresse, erlaube das Mikrofon und versuch es noch einmal.';
+  if (err.name === 'NotFoundError' || err.name === 'OverconstrainedError') return 'Kein Mikrofon gefunden. Steck eins ein und versuch es noch einmal.';
+  if (err.name === 'NotReadableError') return 'Das Mikrofon ist gerade belegt oder ausgeschaltet. Schließ andere Programme, die es benutzen, und versuch es noch einmal.';
+  return 'Das Mikrofon lässt sich gerade nicht öffnen. Versuch es noch einmal.';
+}
+
+// Alle Mikrofone. Ihre Namen verrät der Browser erst, wenn man das Mikrofon einmal erlaubt hat.
+export async function listMics() {
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    return all.filter((d) => d.kind === 'audioinput' && d.deviceId && d.label);
+  } catch { return []; }
+}
+
+export const isSilent = ({ data }) => !data.length || peakOf(data) < QUIET;
+
+// Leise Aufnahmen lauter machen, ohne dass etwas übersteuert.
+export function normalizeTake({ data }) {
+  const level = 0.9 / peakOf(data);
+  for (let i = 0; i < data.length; i++) data[i] *= level;
+}
+
+// Wo fängt die Stimme an, wo hört sie auf? In ms, { from, to }. Damit sitzt die Aufnahme gleich auf dem Beat.
+export function findVoice({ data, rate }) {
+  const w = Math.round(0.01 * rate);
+  // Das letzte bisschen zählt nicht mit: dort ist oft der Klick auf „Stopp“ zu hören.
+  const n = Math.floor((data.length - 0.1 * rate) / w);
+  if (n < 5) return {};
+  const level = Array.from({ length: n }, (_, k) => {
+    let sum = 0;
+    for (let i = k * w; i < (k + 1) * w; i++) sum += data[i] * data[i];
+    return Math.sqrt(sum / w);
+  });
+  const sorted = [...level].sort((a, b) => a - b);
+  const top = sorted[n - 1], room = sorted[Math.floor(n * 0.1)];
+  const limit = Math.min(top * 0.25, Math.max(top * 0.05, room * 3));
+  const first = level.findIndex((v) => v > limit), last = level.findLastIndex((v) => v > limit);
+  return { from: Math.max(0, first * 10 - 10), to: Math.min(Math.round((data.length / rate) * 1000), (last + 1) * 10 + 120) };
+}
+
+// Als WAV-Datei (16 Bit, eine Spur).
+export function encodeWav(data, rate) {
+  const view = new DataView(new ArrayBuffer(44 + data.length * 2));
+  const text = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); view.setUint32(4, 36 + data.length * 2, true); text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, 'data'); view.setUint32(40, data.length * 2, true);
+  for (let i = 0; i < data.length; i++) view.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, data[i])) * 32767), true);
+  return view.buffer;
+}

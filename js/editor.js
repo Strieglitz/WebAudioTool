@@ -46,8 +46,8 @@ function popup(btn, panel) {
 }
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord });
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
@@ -427,6 +427,7 @@ export class Editor {
       sounds.push(pick);
     }
     sounds.push(chip('⬆ Datei hochladen', 'Eine Klang-Datei (WAV, MP3, OGG …) in die Sound-Bibliothek legen und gleich als Zeile in diesen Baustein nehmen. Du kannst sie auch hierher ziehen.', () => this.sampleInput.click()));
+    sounds.push(chip('🎤 Aufnehmen', 'Mit dem Mikrofon etwas einsprechen oder reinsingen', () => this.onRecord()));
     group('Eigene Sounds', sounds);
     if (this.secs.parts.hidden) {
       group('Mehr', [chip('📦 Bausteine darin', 'Andere Bausteine in diesen hineinlegen', () => { this.showParts = true; this.render(); })]);
@@ -770,7 +771,11 @@ export class Editor {
         this._renderAdds(); // der neue Sound steht gleich bei „Meine Sounds…“
         return text;
       },
-      onBuild: src.kit && (() => this.onBuildSound(id)),
+      build: (src.kit || this.sound.takes[src.id]) && {
+        text: src.kit ? '🛠️ Umbauen' : '🎤 Effekte',
+        title: src.kit ? 'Diesen Sound im Baukasten öffnen' : 'Effekte und Zuschnitt dieser Aufnahme ändern',
+        open: () => this.onBuildSound(id),
+      },
       onClose: () => this.closeTune(),
     }));
     this._alignHits();

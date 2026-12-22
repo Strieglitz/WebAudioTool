@@ -10,9 +10,9 @@ const NAME_MAX = 24;
 
 // id, name, color: der Sound. scope: Text, wofür die Regler gelten. before: Regler, die schon darunter liegen (die der Spur bei einem Schlag).
 // hits: Leiste zum Auswählen eines einzelnen Schlags, steht unter der Überschrift.
-// onBuild: öffnet den Baukasten, nur bei dort gebauten Sounds.
+// build: { text, title, open } für den Knopf zum Umbauen, nur bei Sounds aus dem Baukasten und bei Aufnahmen.
 // get/set: die Regler selbst. listen: einmal anspielen. onSave(tune, name): speichern, gibt einen Hinweis-Text zurück.
-export function tunePanel({ hits, id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, onBuild, onClose }) {
+export function tunePanel({ hits, id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, build, onClose }) {
   const el = document.createElement('div');
   el.className = 'tune-panel';
   el.style.setProperty('--tc', color);
@@ -102,14 +102,14 @@ export function tunePanel({ hits, id, name, color, scope, before, isFile, buffer
     drawWaves();
   }
 
-  if (onBuild) {
-    const build = document.createElement('button');
-    build.type = 'button';
-    build.className = 'btn small ghost';
-    build.textContent = '🛠️ Umbauen';
-    build.title = 'Diesen Sound im Baukasten öffnen';
-    build.addEventListener('click', onBuild);
-    $('.tune-actions').appendChild(build);
+  if (build) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn small ghost';
+    btn.textContent = build.text;
+    btn.title = build.title;
+    btn.addEventListener('click', build.open);
+    $('.tune-actions').appendChild(btn);
   }
   $('.tune-close').addEventListener('click', onClose);
   $('.tune-listen').addEventListener('click', () => listen(true));

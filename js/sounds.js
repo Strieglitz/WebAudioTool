@@ -5,6 +5,7 @@
 import { DRUM_BY_ID, SYNTH_BY_ID, isSynth, sourceOf } from './instruments.js';
 import { lengthFactor, pitchFactor } from './tune.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
+import { renderFx, usesTempo } from './fx.js';
 
 export class Sound {
   constructor() {
@@ -13,6 +14,8 @@ export class Sound {
     this.muted = {};    // stummgeschaltete Sounds
     this.buses = {};
     this.sampleBuffers = {};
+    this.takes = {};    // Aufnahmen: { raw: ohne Effekte, fx }. Der fertige Klang liegt bei sampleBuffers.
+    this.tempo = 150;   // für Effekte, die im Takt laufen
     this.kitBuffers = new Map(); // ausgerechnete Sounds aus dem Baukasten
     this.kitTails = {};          // was von ihnen gerade noch klingt
   }
@@ -101,11 +104,58 @@ export class Sound {
   }
 
   // Eigenes Sample aus den Bytes einer Klang-Datei vorbereiten. Gibt den AudioBuffer zurück (wirft bei kaputter Datei).
-  async loadSample(id, bytes) {
+  // fx: Effekte, nur bei Aufnahmen (siehe fx.js).
+  async loadSample(id, bytes, fx) {
     const ctx = this.create();
     const buf = await ctx.decodeAudioData(bytes.slice(0));
+    if (fx) return this.setTake(id, buf, fx);
     this.sampleBuffers[id] = buf;
     return buf;
+  }
+
+  // Aufnahme mit ihren Effekten ausrechnen und bereitlegen. Kommt inzwischen ein neuerer Stand, zählt nur der.
+  async setTake(id, raw, fx) {
+    const take = this.takes[id] = { raw, fx };
+    let buffer, tempo;
+    do {
+      tempo = this.tempo;
+      ({ buffer } = await renderFx(raw, fx, tempo));
+    } while (usesTempo(fx) && tempo !== this.tempo);
+    if (this.takes[id] === take) this.sampleBuffers[id] = buffer;
+    return buffer;
+  }
+
+  // Neues Tempo: Aufnahmen mit Echo oder Stottern neu ausrechnen. Gibt die Kennungen der geänderten zurück.
+  async setTempo(tempo) {
+    if (tempo === this.tempo) return [];
+    this.tempo = tempo;
+    const ids = Object.keys(this.takes).filter((id) => usesTempo(this.takes[id].fx));
+    await Promise.all(ids.map((id) => this.setTake(id, this.takes[id].raw, this.takes[id].fx)));
+    return ids;
+  }
+
+  // Einen fertigen Klang abspielen, auch ab der Mitte (offset in Sekunden). Gibt { start, end, rate, stop(Zeit) } zurück.
+  // So kann das Aufnahme-Fenster mitten im Klang auf neue Effekte umschalten.
+  playBuffer(id, buffer, time, offset = 0, tune = undefined) {
+    const ctx = this.ensure();
+    const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
+    const pitch = pitchFactor(tune), len = lengthFactor(tune);
+    const fade = ctx.createGain();
+    fade.connect(this._target(id, 1, tune?.hard));
+    if (offset) {
+      fade.gain.setValueAtTime(0, t);
+      fade.gain.linearRampToValueAtTime(1, t + 0.02);
+    }
+    const src = this._sample(ctx, t, buffer, pitch, len, fade, offset);
+    return {
+      start: t - offset / pitch, end: t + (buffer.duration * Math.min(1, len) - offset) / pitch, rate: pitch,
+      stop: (at) => {
+        const when = Math.max(at, ctx.currentTime);
+        fade.gain.cancelScheduledValues(when);
+        fade.gain.setTargetAtTime(0, when, 0.006);
+        src.stop(when + 0.05);
+      },
+    };
   }
 
   get now() { return this.ensure().currentTime; }
@@ -183,13 +233,13 @@ export class Sound {
 
   // Klang-Datei: höher heißt schneller abgespielt (und dadurch kürzer), wie bei einer Schallplatte.
   // Kürzer blendet früher aus. Länger als die Datei geht nicht.
-  _sample(ctx, t, buffer, pitch, len, to) {
+  _sample(ctx, t, buffer, pitch, len, to, offset = 0) {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.playbackRate.value = pitch;
-    src.start(t);
+    src.start(t, offset);
     if (len < 1) {
-      const end = t + (buffer.duration / pitch) * len;
+      const end = Math.max(t + 0.01, t + (buffer.duration * len - offset) / pitch);
       const g = ctx.createGain();
       g.gain.setValueAtTime(1, t);
       g.gain.setValueAtTime(1, t + (end - t) * 0.6);
@@ -199,6 +249,7 @@ export class Sound {
       src.stop(end);
     }
     src.connect(to);
+    return src;
   }
 
   // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden.
