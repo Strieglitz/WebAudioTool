@@ -150,7 +150,7 @@ const SECTIONS = [
       ['„Edit“ am selbst gebauten Sound', 'Gespeicherten Sound umbauen. Ändert ihn überall, wo du ihn benutzt'],
     ] },
     { name: 'Selbst aufnehmen', rows: [
-      ['„● Aufnehmen“ bei den Sounds', 'Einsprechen oder reinsingen. Steht auch im Baustein unter „＋ Hinzufügen“'],
+      ['„● Sounds aufnehmen“ unter „Eigene Sounds“', 'Einsprechen oder reinsingen. Steht auch im Baustein unter „＋ Hinzufügen“'],
       ['`Leertaste`', 'Aufnahme starten und stoppen, danach Loop an / aus'],
       ['Grüne Griffe', 'Anfang und Ende zuschneiden. Doppelklick: zurück. Genauer mit `←` `→`'],
       ['„Happy Hardcore“', 'Macht aus deiner Stimme die hohen, schnellen Rave-Stimmen. Am besten langsam und lang gezogen singen'],
@@ -162,7 +162,7 @@ const SECTIONS = [
     ] },
     { name: 'Eigene Sounds', rows: [
       ['„Edit“ im Baustein, dann „In Bibliothek“', 'Einen veränderten Sound unter eigenem Namen speichern'],
-      ['Datei auf „Sounds“ ziehen', 'Hochladen (WAV, MP3, OGG …)'],
+      ['„↑ Sounds hochladen“', 'Klang-Dateien (WAV, MP3, OGG …) dazuholen. Du kannst sie auch auf „Sounds“ ziehen'],
       ['Klick', 'Anhören'],
       ['Doppelklick auf den Namen', 'Umbenennen'],
       ['„− aus Song“', 'Wenn kein Baustein offen ist: mit allen Schlägen aus diesem Song nehmen. Bleibt in der Bibliothek'],

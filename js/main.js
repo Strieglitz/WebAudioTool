@@ -490,9 +490,8 @@ const recPanel = new RecPanel({
   getTempo: () => song.tempo,
   getBaustein: () => editor.baustein,
   onSave: saveRecording,
-  onLeave: () => soundNote('Deine Aufnahme ist noch nicht gespeichert. Sie wartet unter „● Aufnehmen“, bis du die Seite schließt.'),
+  onLeave: () => soundNote('Deine Aufnahme ist noch nicht gespeichert. Sie wartet unter „Eigene Sounds“ bei „Sounds aufnehmen“, bis du die Seite schließt.'),
 });
-document.getElementById('sound-rec').addEventListener('click', () => openRecorder());
 
 // meta: gespeicherte Aufnahme zum Ändern, fehlt = neue.
 async function openRecorder(meta) {
@@ -1444,8 +1443,8 @@ function renderSounds() {
   }
   soundList.innerHTML = '';
   if (soundTab === OWN_TAB) {
+    soundList.appendChild(addSoundCards());
     for (const meta of own) soundList.appendChild(ownCard(meta));
-    soundList.appendChild(uploadCard());
     return;
   }
   const { color } = CATEGORIES.find((c) => c.id === soundTab);
@@ -1639,14 +1638,23 @@ function ownCard(meta) {
   return card;
 }
 
-function uploadCard() {
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.className = 'card add-card';
-  add.textContent = '↑ Sounds hochladen';
-  add.title = 'Klang-Dateien (WAV, MP3, OGG …) in die Bibliothek legen. Du kannst sie auch auf diesen Bereich ziehen.';
-  add.addEventListener('click', () => soundFile.click());
-  return add;
+// Eigene Sounds dazuholen: aufnehmen oder hochladen. Steht vorn, damit es auch bei vielen Sounds gleich zu sehen ist.
+function addSoundCards() {
+  const box = document.createElement('div');
+  box.className = 'add-cards';
+  const add = (id, label, title, onClick) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = id;
+    button.className = 'card add-card';
+    button.textContent = label;
+    button.title = title;
+    button.addEventListener('click', onClick);
+    box.appendChild(button);
+  };
+  add('sound-rec', '● Sounds aufnehmen', 'Mit dem Mikrofon etwas einsprechen oder reinsingen', () => openRecorder());
+  add('sound-upload', '↑ Sounds hochladen', 'Klang-Dateien (WAV, MP3, OGG …) in die Bibliothek legen. Du kannst sie auch auf diesen Bereich ziehen.', () => soundFile.click());
+  return box;
 }
 
 soundFile.addEventListener('change', () => {
