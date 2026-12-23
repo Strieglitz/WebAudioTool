@@ -1,7 +1,7 @@
 // Klang des Kick-Baukastens. Wird als Zahlenreihe ausgerechnet statt live aus Web-Audio-Teilen zusammengesteckt:
 // so ist jede Kick gleich laut, egal wie die Regler stehen, und das Bild zeigt genau das, was man hört.
 
-import { biquad, loudest, peakOf, seededNoise } from './dsp.js';
+import { biquad, foldWave, loudest, peakOf, seededNoise } from './dsp.js';
 
 const OVER = 4;             // Verzerrung wird viermal so fein gerechnet, sonst entstehen schrille Nebentöne
 const LOUD = 0.5;           // so laut soll die lauteste Stelle im Schnitt sein (passt zu den eingebauten Kicks)
@@ -26,7 +26,9 @@ export function renderKick(p, rate, pitch = 1, stretch = 1) {
   const drive = 0.7 * Math.pow(60, p.drive / 100);
   const driveTop = Math.tanh(drive);
   const bite = p.bite / 100;
-  const mids = biquad('peaking', 1000, 0.9, fine, 20 * bite);
+  const fold = p.fold / 100, grit = p.grit / 100;
+  const hiss = seededNoise(), crackle = biquad('lowpass', 3500, 0.7, rate);
+  const mids = biquad('peaking', p.biteHz, 0.9, fine, 20 * bite);
   const drive2 = 1 + 3 * bite;
   const drive2Top = Math.tanh(drive2);
   const dull = biquad('lowpass', 250 * Math.pow(64, p.bright / 100), 0.7, fine);
@@ -37,12 +39,15 @@ export function renderKick(p, rate, pitch = 1, stretch = 1) {
   for (let i = 0; i < n; i++) {
     phases[i] = phase % 1;
     if (i >= bodyEnd) { phase += (kickPitch(p, i / rate) * pitch) / rate; continue; }
+    const rough = grit ? grit * 1.6 * crackle(hiss()) : 0; // Krach kommt vor die Verzerrung, so klebt er am Ton
     for (let k = 0; k < OVER; k++) {
       const t = i / rate + k / fine;
       phase += (kickPitch(p, t) * pitch) / fine;
       const x = t / len;
       const amp = x < 1 ? Math.min(1, t / 0.001) * Math.pow(1 - x, 1.3) : 0;
-      let v = Math.tanh(drive * amp * Math.sin(2 * Math.PI * phase)) / driveTop;
+      let x0 = amp * Math.sin(2 * Math.PI * phase);
+      if (fold) x0 = foldWave(x0, fold);
+      let v = Math.tanh(drive * (x0 + amp * rough)) / driveTop;
       if (bite) v += bite * (Math.tanh(drive2 * mids(v)) / drive2Top - v);
       v = guard[1](guard[0](dull(v)));
       if (k === 0) body[i] = v;

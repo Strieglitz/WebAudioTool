@@ -157,7 +157,7 @@ export const CHECKS = {
   },
 
   'Baukästen klingen und speichern': async (page) => {
-    for (const tab of ['Kicks', 'Snares', 'Claps', 'Synths']) {
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Bässe', 'Synths']) {
       await press(page, tab, '#sound-tabs');
       await press(page, 'selbst bauen', '#sound-list');
       await hears(page, `Baukasten ${tab}`, () => page.click('.kit-once'));
@@ -165,6 +165,66 @@ export const CHECKS = {
       await page.waitForFunction(() => !document.querySelector('#kit').open);
       await hears(page, `Gespeicherter Sound aus ${tab}`, () => page.click('#sound-list .sound-card .card-title'));
     }
+  },
+
+  'Jeder Startpunkt im Baukasten ist zu hören': async (page) => {
+    const silent = [];
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Bässe', 'Synths']) {
+      await press(page, tab, '#sound-tabs');
+      await press(page, 'selbst bauen', '#sound-list');
+      const names = await page.$$eval('.kit-presets button', (all) => all.map((b) => b.textContent));
+      assert.ok(names.length >= 10, `${tab}: es fehlen Startpunkte`);
+      for (const i of names.keys()) {
+        await page.evaluate((n) => { window.heard = 0; document.querySelectorAll('.kit-presets button')[n].click(); }, i);
+        await page.waitForFunction((min) => window.heard > min, { timeout: 3000 }, LOUD).catch(() => silent.push(`${tab} ${names[i]}`));
+        await quiet(page, names[i]);
+      }
+      await page.click('.kit-close');
+    }
+    assert.deepEqual(silent, [], 'diese Startpunkte bleiben stumm');
+  },
+
+  'Varianten anhören, nehmen und weiter abwandeln': async (page) => {
+    const knobs = () => page.$$eval('.kit-knob output', (all) => all.map((o) => o.textContent).join());
+    const round = (n) => page.waitForFunction((t) => document.querySelector('.kit-round').textContent === t
+      && !document.querySelector('.kit-vary').classList.contains('busy'), {}, `Runde ${n}`);
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Bässe', 'Synths']) {
+      await press(page, tab, '#sound-tabs');
+      await press(page, 'selbst bauen', '#sound-list');
+      if (tab === 'Kicks') await page.click('.kit-vary-btn'); // bleibt danach für alle Baukästen offen
+      await round(1);
+      assert.equal((await page.$$('.kit-tile')).length, 9, `${tab}: es fehlen Varianten`);
+      const start = await knobs();
+      for (let i = 2; i <= 9; i++) {
+        await hears(page, `${tab}, Variante ${i - 1}`, () => page.click(`.kit-tile:nth-child(${i})`));
+        assert.ok(await page.$eval(`.kit-tile:nth-child(${i})`, (t) => t.classList.contains('active')), 'die gewählte Kachel ist nicht markiert');
+        assert.notEqual(await knobs(), start, `${tab}: Variante ${i - 1} ist dieselbe wie vorher`);
+      }
+      const picked = await knobs();
+      await page.click('.kit-more');
+      await round(2);
+      assert.equal(await knobs(), picked, 'neue Varianten dürfen den gewählten Sound nicht ändern');
+      assert.ok(await page.$eval('.kit-tile', (t) => t.classList.contains('active')), 'der gewählte Sound ist nicht der neue Ausgangspunkt');
+      await page.click('.kit-older');
+      await round(1);
+      await page.click('.kit-tile'); // ganz zurück zum Anfang
+      assert.equal(await knobs(), start);
+      await page.click('.kit-close');
+    }
+  },
+
+  'Selbst gebauter Bass im Baustein': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await press(page, 'Bässe', '#sound-tabs');
+    await press(page, 'selbst bauen', '#sound-list');
+    await press(page, 'Reverse', '.kit-presets');
+    await page.click('#kit .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#kit').open);
+    await page.waitForSelector('.ed-notes .cell');
+    await scrolled(page);
+    await page.click('.ed-notes .cell');
+    await hears(page, 'Baustein mit eigenem Bass', () => page.click('.ed-play'));
+    await page.click('.ed-play');
   },
 
   'Aufnehmen und anhören': async (page) => {

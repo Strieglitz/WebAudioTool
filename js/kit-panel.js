@@ -1,5 +1,5 @@
 // Fenster „Baukasten“: einen Sound aus Zutaten selbst bauen (welche, steht in kits.js).
-// Oben Startpunkte und Zufall, in der Mitte die Welle mit Punkten zum Anfassen, darunter eine Karte pro Zutat.
+// Oben Startpunkte, dann die Varianten (ausklappbar): Abwandlungen zum Durchklicken. In der Mitte die Welle mit Punkten zum Anfassen, darunter eine Karte pro Zutat.
 // Alles klingt sofort. Läuft eine Schleife (🔁), hört man jede Änderung ab dem nächsten Schlag.
 
 import { registerCustom } from './instruments.js';
@@ -8,6 +8,7 @@ import { kickPitch } from './kick-synth.js';
 import { NAME_MAX, freeName } from './samples.js';
 import { NOTE_SEC } from './sounds.js';
 import { lengthFactor, pitchFactor, tuneText } from './tune.js';
+import { COUNT, SPREADS, makeVariants } from './variants.js';
 
 const DRAFT = 'kit_draft'; // Kennung, unter der der gerade gebaute Sound klingt, solange er nicht gespeichert ist
 const TOP = 24;            // Streifen über der Welle mit den Griffen für Anfang und Ende
@@ -21,6 +22,8 @@ const TEXT_KEYS = 'input:not([type=range]), select, textarea'; // hier gehört d
 export class KitPanel {
   constructor({ dialog, sound, player, getTempo, getBaustein, onSave }) {
     Object.assign(this, { dialog, sound, player, getTempo, getBaustein, onSave });
+    this.showVariants = false;
+    this.spread = 'mid';   // wie verschieden die Varianten sein sollen
     this.withBeat = false; // welche Schleife die Leertaste startet: die zuletzt benutzte
     this.drafts = {};   // angefangene, noch nicht gespeicherte Sounds pro Baukasten
     this.onKey = (e) => this._key(e);
@@ -40,10 +43,13 @@ export class KitPanel {
     this.params = cleanParams(kitId, meta ? meta.params : this.drafts[kitId]);
     this.saved = this.params;
     this.history = [];
+    this.rounds = [];   // Varianten: jede Runde ist eine Liste, zurückblättern geht
+    this.round = -1;
     this._build();
     this._apply();
     this.dialog.showModal();
     this._draw(); // erst jetzt steht die Breite fest
+    if (this.showVariants) this._newRound();
     window.addEventListener('keydown', this.onKey, true);
   }
 
@@ -51,6 +57,7 @@ export class KitPanel {
     window.removeEventListener('keydown', this.onKey, true);
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    this.making = null; // angefangene Varianten abbrechen
     if (this.player.mode === 'loop') this.player.stop();
     if (!this.meta) this.drafts[this.kitId] = this.params;
   }
@@ -78,7 +85,24 @@ export class KitPanel {
         <h2></h2>
         <button class="btn ghost small kit-close" type="button" title="Schließen (Esc)" aria-label="Schließen">✕</button>
       </div>
-      <div class="kit-starts"><span class="muted">Anfangen mit</span></div>
+      <div class="kit-presets">
+        <span class="muted">Klassisch</span><div class="kit-starts kit-soft"></div>
+        <span class="muted">Hart</span><div class="kit-starts kit-hard"></div>
+      </div>
+      <div class="kit-starts kit-find"></div>
+      <div class="kit-vary" hidden>
+        <div class="kit-starts">
+          <span class="kit-vary-tip">Klick dich durch und nimm, was dir am besten gefällt. Dann davon neue Varianten holen.</span>
+          <span class="kit-spread" role="group" aria-label="Wie anders sollen die Varianten sein?"></span>
+        </div>
+        <div class="kit-tiles"></div>
+        <div class="kit-starts">
+          <button class="btn small kit-more" type="button">🧬 Neue Varianten vom gewählten Sound</button>
+          <button class="btn small ghost kit-older" type="button" title="Vorige Runde" aria-label="Vorige Runde">‹</button>
+          <span class="muted kit-round" role="status"></span>
+          <button class="btn small ghost kit-newer" type="button" title="Nächste Runde" aria-label="Nächste Runde">›</button>
+        </div>
+      </div>
       <div class="kit-view">
         <canvas title="Klicken: anhören"></canvas>
         <div class="sound-playhead" hidden></div>
@@ -102,21 +126,24 @@ export class KitPanel {
     $('h2').textContent = this.meta ? `🛠️ „${this.meta.name}“ umbauen` : `🛠️ ${kit.name} selbst bauen`;
     $('.kit-close').addEventListener('click', () => dialog.close());
 
-    const button = (text, title, onClick) => {
+    const button = (to, text, title, onClick) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn small';
       b.textContent = text;
       b.title = title;
       b.addEventListener('click', onClick);
-      $('.kit-starts').appendChild(b);
+      $(to).appendChild(b);
       return b;
     };
-    for (const p of kit.presets) button(p.name, `Alle Regler auf „${p.name}“ stellen`, () => this._jump(p.params));
-    button('🎲 Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', () => this._jump(randomParams(this.kitId)));
-    this.undoBtn = button('↶ Zurück', 'Letzte Änderung zurücknehmen', () => this._undo());
+    for (const p of kit.presets) button(p.hard ? '.kit-hard' : '.kit-soft', p.name, `Alle Regler auf „${p.name}“ stellen`, () => this._jump(p.params));
+    this.varyBtn = button('.kit-find', '🧬 Varianten', `${COUNT} Abwandlungen von diesem Sound zum Durchklicken, statt an den Reglern zu drehen`, () => this._toggleVariants());
+    this.varyBtn.classList.add('kit-vary-btn');
+    button('.kit-find', '🎲 Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', () => this._jump(randomParams(this.kitId)));
+    this.undoBtn = button('.kit-find', '↶ Zurück', 'Letzte Änderung zurücknehmen', () => this._undo());
 
-    this.canvas = $('canvas');
+    this._buildVariants($);
+    this.canvas = $('.kit-view canvas');
     this.head = $('.sound-playhead');
     this.canvas.addEventListener('click', () => this._listen(true));
     $('.kit-once').addEventListener('click', () => this._listen(true));
@@ -133,6 +160,7 @@ export class KitPanel {
 
     this.knobs = [];
     this.switches = [];
+    this.rares = [];
     $('.kit-groups').style.setProperty('--cards', kit.groups.length);
     for (const g of kit.groups) $('.kit-groups').appendChild(this._groupCard(g));
     this.grips = this._grips($('.kit-view'));
@@ -182,7 +210,17 @@ export class KitPanel {
     tip.className = 'kit-tip';
     tip.textContent = g.tip;
     card.append(head, tip);
-    for (const k of g.knobs) card.appendChild(this._knob(g, k));
+    for (const k of g.knobs) if (!k.more) card.appendChild(this._knob(g, k));
+    const rare = g.knobs.filter((k) => k.more);
+    if (rare.length) {
+      const more = document.createElement('details');
+      more.className = 'kit-rare';
+      more.open = rare.some((k) => this.params[k.key] !== k.def);
+      const title = document.createElement('summary');
+      more.append(title, ...rare.map((k) => this._knob(g, k)));
+      card.appendChild(more);
+      this.rares.push({ rare, title });
+    }
     return card;
   }
 
@@ -250,9 +288,110 @@ export class KitPanel {
       sw.checked = !this.params.off?.includes(g.id);
       card.classList.toggle('off', !sw.checked);
     }
+    // Zugeklappt sieht man sonst nicht, dass dort etwas aufgedreht ist.
+    for (const { rare, title } of this.rares) {
+      const on = rare.filter((k) => this.params[k.key] !== k.def).map((k) => k.name);
+      title.textContent = on.length ? `Mehr Regler · an: ${on.join(', ')}` : 'Mehr Regler';
+    }
+    this._markTile();
     this.undoBtn.disabled = !this.history.length;
     if (this.drawing) return;
     this.drawing = requestAnimationFrame(() => { this.drawing = 0; if (this.dialog.open) this._draw(); });
+  }
+
+  // ---------- Varianten ----------
+
+  _buildVariants($) {
+    this.varyBox = $('.kit-vary');
+    this.tiles = $('.kit-tiles');
+    this.moreBtn = $('.kit-more');
+    this.moreBtn.addEventListener('click', () => this._newRound());
+    const turn = (by) => { this.making = null; this.round += by; this._paintRound(); };
+    $('.kit-older').addEventListener('click', () => turn(-1));
+    $('.kit-newer').addEventListener('click', () => turn(1));
+    const paint = () => {
+      for (const b of $('.kit-spread').children) {
+        const on = b.dataset.spread === this.spread;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+    };
+    for (const { id, name } of SPREADS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn small ghost';
+      b.dataset.spread = id;
+      b.textContent = name;
+      b.title = 'So verschieden sollen die Varianten sein. Holt gleich neue.';
+      b.addEventListener('click', () => { this.spread = id; paint(); this._newRound(); });
+      $('.kit-spread').appendChild(b);
+    }
+    paint();
+    this._paintVariants();
+  }
+
+  _toggleVariants() {
+    this.showVariants = !this.showVariants;
+    this._paintVariants();
+    if (this.showVariants && !this.rounds.length) this._newRound();
+  }
+
+  _paintVariants() {
+    this.varyBox.hidden = !this.showVariants;
+    this.varyBtn.classList.toggle('active', this.showVariants);
+    this.varyBtn.setAttribute('aria-expanded', String(this.showVariants));
+  }
+
+  // Neue Varianten von dem Sound, der gerade eingestellt ist.
+  async _newRound() {
+    const job = this.making = {};
+    this.varyBox.classList.add('busy');
+    const found = await makeVariants(this.kitId, this.params, this.spread, () => this.making !== job);
+    if (!found) return;
+    this.making = null;
+    this.rounds.splice(this.round + 1, Infinity, found);
+    this.round = this.rounds.length - 1;
+    this._paintRound();
+  }
+
+  _paintRound() {
+    const round = this.rounds[this.round];
+    const { varyBox, tiles } = this;
+    varyBox.classList.remove('busy');
+    varyBox.querySelector('.kit-older').disabled = this.round < 1;
+    varyBox.querySelector('.kit-newer').disabled = this.round >= this.rounds.length - 1;
+    varyBox.querySelector('.kit-round').textContent = `Runde ${this.round + 1}`;
+    tiles.innerHTML = '';
+    if (!round) return;
+    const seconds = Math.max(...round.map((v) => v.data.length)); // alle im selben Maßstab, dann sieht man kurz und lang
+    for (const [i, v] of round.entries()) {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'kit-tile';
+      const name = document.createElement('strong');
+      name.textContent = i ? String(i) : 'Vorher';
+      const canvas = document.createElement('canvas');
+      const what = document.createElement('span');
+      what.textContent = i ? v.changes.join('\n') || 'fast gleich' : 'unverändert';
+      tile.append(name, canvas, what);
+      tile.title = 'Klicken: anhören und nehmen. Die Regler unten gehen mit.';
+      tile.addEventListener('click', () => this._jump(v.params));
+      tiles.appendChild(tile);
+      drawTile(canvas, v.data, seconds, this.kit.groups[0].color);
+    }
+    this._markTile();
+  }
+
+  // Die Kachel hervorheben, deren Sound gerade eingestellt ist.
+  _markTile() {
+    const round = this.rounds[this.round];
+    if (!round || this.tiles.children.length !== round.length) return;
+    const now = JSON.stringify(this.params);
+    for (const [i, v] of round.entries()) {
+      const on = JSON.stringify(v.params) === now;
+      this.tiles.children[i].classList.toggle('active', on);
+      this.tiles.children[i].setAttribute('aria-pressed', String(on));
+    }
   }
 
   // ---------- Anhören ----------
@@ -534,5 +673,18 @@ export class KitPanel {
     this.dialog.close();
     // peak und decay: Form in der Mini-Vorschau der Bausteine.
     this.onSave({ id, name, kit: kitId, params, tune, peak: this.kit.peak, decay: seconds / 0.06, use });
+  }
+}
+
+// Kleine Welle auf einer Kachel. length: so viele Werte passen auf die ganze Breite.
+function drawTile(canvas, data, length, color) {
+  const w = canvas.width = 200, h = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const scale = 0.48 / data.reduce((m, v) => Math.max(m, Math.abs(v)), 0.05);
+  ctx.fillStyle = color;
+  for (let x = 0; x < w; x++) {
+    let top = 0;
+    for (let i = Math.floor((x / w) * length), end = Math.min(data.length, ((x + 1) / w) * length); i < end; i++) top = Math.max(top, Math.abs(data[i]));
+    ctx.fillRect(x, h / 2 - top * scale * h - 0.5, 1, 2 * top * scale * h + 1);
   }
 }

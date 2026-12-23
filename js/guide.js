@@ -120,8 +120,11 @@ const SECTIONS = [
       ['„＋ in Song“', 'Wenn kein Baustein offen ist: als Zeile in die Sound-Ebene der Zeitleiste nehmen'],
       ['„＋ Hinzufügen“ → „📚 Mehr“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
-    { name: '🛠️ Kick, Clap, Snare und Synth selbst bauen', rows: [
-      ['Sounds → Kicks, Snares, Claps oder Synths → „🛠️ … selbst bauen“', 'Öffnet den Baukasten'],
+    { name: '🛠️ Kick, Clap, Snare, Bass und Synth selbst bauen', rows: [
+      ['Sounds → Kicks, Snares, Claps, Bässe oder Synths → „🛠️ … selbst bauen“', 'Öffnet den Baukasten'],
+      ['„Klassisch“ und „Hart“', 'Fertige Startpunkte. Such dir den, der am nächsten dran ist'],
+      ['🧬 Varianten', 'Abwandlungen vom Sound zum Durchklicken. Die beste anklicken, davon neue holen, bis es passt. Mit ‹ › blätterst du durch die Runden'],
+      ['„Mehr Regler“', 'Seltenere Regler, z. B. Zerhacken und Krach für Industrial'],
       ['Punkte im Bild ziehen', 'Nur bei Kicks: Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
       ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],
       ['Schalter an der Zutat', 'Zutat aus- und einschalten, um zu hören, was sie macht'],

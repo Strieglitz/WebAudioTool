@@ -1,5 +1,5 @@
 import { DRUM_VARIANTS, SYNTH_VARIANTS } from './library.js';
-import { playsNotes } from './kits.js';
+import { KITS, playsNotes } from './kits.js';
 import { combineTunes } from './tune.js';
 
 // Alle Klänge, die das Drum-Raster kennt: die festen (core) und die Varianten aus der Sound-Bibliothek.
@@ -59,13 +59,14 @@ export const isSynth = (id) => {
   return src.kit ? playsNotes(src.kit) : !!SYNTH_BY_ID[src.id];
 };
 
-// Ein Synth aus dem Baukasten hat keinen eingebauten als Vorlage. Die Farbe kommt aus der Kennung,
+// Ein Bass oder Synth aus dem Baukasten hat keinen eingebauten als Vorlage. Die Farbe kommt aus der Kennung,
 // damit man mehrere im Ton-Raster auseinanderhält und jeder seine behält.
 const KIT_COLORS = ['#5ad1ff', '#ff9ecb', '#9dff8a', '#ffc46b', '#c3a6ff', '#ff8a80', '#5fe3b8', '#e8e27a'];
-export function kitSynth(id) {
+export function kitSynth(id, kit) {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return { type: 'synth', symbol: '🎹', color: KIT_COLORS[h % KIT_COLORS.length], root: 220, tip: 'Selbst gebaut.' };
+  const bass = KITS[kit]?.cat === 'bass';
+  return { type: bass ? 'bass' : 'synth', symbol: bass ? '🔊' : '🎹', color: KIT_COLORS[h % KIT_COLORS.length], root: bass ? 55 : 220, tip: 'Selbst gebaut.' };
 }
 
 export const PITCH_MIN = -12;
@@ -90,7 +91,7 @@ export function setSongSounds(ids, samples) {
   for (const s of samples) {
     registerCustom(s);
     if (isSynth(s.id)) {
-      const syn = { ...(s.kit ? kitSynth(s.id) : SYNTH_BY_ID[s.base]), id: s.id, name: s.name, core: false, custom: true };
+      const syn = { ...(s.kit ? kitSynth(s.id, s.kit) : SYNTH_BY_ID[s.base]), id: s.id, name: s.name, core: false, custom: true };
       SYNTHS.push(syn);
       SYNTH_BY_ID[s.id] = syn;
     } else INSTRUMENTS.push({ id: s.id, name: s.name, peak: s.peak, decay: s.decay, sample: true });
