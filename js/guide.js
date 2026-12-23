@@ -85,7 +85,7 @@ const SECTIONS = [
       ['Farbfeld neben dem Namen anklicken', 'Farbe aussuchen, daran erkennst du den Baustein überall wieder. Klick daneben oder `Esc` klappt die Auswahl wieder zu'],
     ] },
     { name: 'Instrumente', rows: [
-      ['„＋ Hinzufügen“', 'Auswahl aufklappen: Drums, Bass, Synths, eigene Sounds oder andere Bausteine dazunehmen. Klick daneben oder `Esc` klappt sie zu'],
+      ['„＋ Hinzufügen“', 'Ein neuer Baustein ist leer, hier fängst du an. Auswahl aufklappen: Drums, Bass, Synths, eigene Sounds oder andere Bausteine dazunehmen. Klick daneben oder `Esc` klappt sie zu'],
       ['✕ am Instrument', 'Aus diesem Baustein nehmen. Andere Bausteine bleiben, wie sie sind'],
     ] },
     { name: 'Drums', rows: [

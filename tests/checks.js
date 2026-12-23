@@ -199,8 +199,25 @@ export const CHECKS = {
 
   'Neuer Baustein mit Schlag und Ton': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
+    const shown = (sel) => page.$$eval(sel, (all) => all.filter((el) => el.offsetParent).length);
+    assert.equal(await shown('#editor .cell'), 0, 'ein neuer Baustein ist nicht leer');
+    assert.equal(await shown('.ed-empty'), 1, 'der Hinweis zum Anfangen fehlt');
+    // Auch nach dem Neuladen bleibt er leer.
+    await wait(500); // gespeichert wird kurz danach
+    await page.reload();
+    await page.waitForSelector('#library .card');
+    await (await page.$$('#library .card:not(.add-card)')).at(-1).click();
+    await page.waitForSelector('.ed-add-btn', { visible: true });
+    assert.equal(await shown('#editor .cell'), 0, 'nach dem Neuladen ist er nicht mehr leer');
+    await scrolled(page);
+    await page.click('.ed-add-btn');
+    assert.ok(await page.$eval('.ed-adds', (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), 'die Auswahl ragt aus dem Bild');
+    await press(page, 'Kick', '.ed-adds');
+    assert.equal(await shown('.ed-empty'), 0, 'der Hinweis bleibt stehen');
+    assert.equal(await shown('.ed-drums .ed-label'), 1, 'es kommt mehr dazu als die Kick');
     await page.click('.ed-add-btn');
     await press(page, 'Acid', '.ed-adds');
+    await scrolled(page);
     await page.click('.ed-drums .cell');
     await hears(page, 'Baustein mit Kick', () => page.click('.ed-play'));
     await page.click('.ed-play');

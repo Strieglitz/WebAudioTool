@@ -680,10 +680,14 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; margin-top: 0.6rem; font-size: 12px; }
 .ed-add-menu { position: relative; }
 .ed-add-btn { font-size: 13px; font-weight: 600; }
+/* Leerer Baustein: der Knopf zum Anfangen fällt auf. */
+#editor.empty .ed-add-btn { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
+.ed-empty { margin: 0.6rem 0 0; padding: 1.4rem 1rem; text-align: center; color: #b6bdcc; border: 1px dashed #3a4152; border-radius: 8px; }
+.ed-empty[hidden] { display: none; }
 .ed-add-btn[aria-expanded="true"] { background: #303747; border-color: #6f788d; }
 /* Liegt über dem Raster, damit beim Aufklappen nichts verrutscht. */
 .ed-adds {
-  position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 30; display: grid; gap: 0.7rem;
+  position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 30; display: grid; gap: 0.7rem; scroll-margin: 0.8rem;
   width: 41rem; max-width: calc(100vw - 4.2rem); padding: 0.8rem;
   background: #181c25; border: 1px solid #3a4152; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
 }
