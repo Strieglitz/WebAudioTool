@@ -21,9 +21,9 @@ const signed = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
 
 // Regler wie in kits.js. start: Wert, wenn man den Effekt zum ersten Mal einschaltet. text: Anzeige statt „Zahl Einheit“.
 export const EFFECTS = [
-  { id: 'pitch', name: 'Höher / tiefer', color: '#5ad1ff', tip: 'Von Monster bis Helium.', knobs: [
-    { key: 'pitch', name: 'Stimme', tip: 'Links Monster, rechts Helium.', min: -12, max: 12, step: 1, start: -5, text: (v) => (v ? signed(v) : 'normal') },
-    { key: 'speed', name: 'Tempo', tip: 'Links bleibt es gleich. Rechts wird höher auch schneller und tiefer auch langsamer, wie bei einer Schallplatte.', min: 0, max: 1, step: 1, start: 0, text: (v) => (v ? 'läuft mit' : 'bleibt gleich') },
+  { id: 'pitch', name: 'Höhe und Tempo', color: '#5ad1ff', tip: 'Von Monster bis Micky Maus.', knobs: [
+    { key: 'pitch', name: 'Stimme', tip: 'Links Monster, rechts ganz piepsig.', min: -12, max: 24, step: 1, start: -5, text: (v) => (v ? signed(v) : 'normal') },
+    { key: 'fast', name: 'Tempo', tip: 'Links langsamer, rechts schneller. Die Höhe bleibt dabei gleich.', min: 50, max: 300, step: 5, start: 100, text: (v) => '×' + (v / 100).toFixed(2).replace(/0$/, '').replace('.', ',') },
   ] },
   { id: 'drive', name: 'Verzerrung', color: '#ff6b85', tip: 'Hart und dreckig, der Gabber-Klassiker.', knobs: [
     { key: 'drive', name: 'Stärke', tip: 'Links angeraut, rechts zerlegt.', min: 0, max: 100, step: 1, start: 50, unit: '%' },
@@ -38,6 +38,11 @@ export const EFFECTS = [
   ] },
   { id: 'filter', name: 'Filter', color: '#a4e22e', tip: 'Dumpf wie durch die Wand oder dünn wie am Telefon.', knobs: [
     { key: 'filter', name: 'Dumpf / dünn', tip: 'Links dumpf, Mitte normal, rechts Telefon.', min: -100, max: 100, step: 1, start: 60, text: (v) => (v ? signed(v) : 'normal') },
+    { key: 'shine', name: 'Glanz', tip: 'Rechts hell und glitzernd, sticht durch den Beat.', min: 0, max: 100, step: 1, start: 0, unit: '%' },
+  ] },
+  { id: 'choir', name: 'Chor', color: '#ffd166', tip: 'Aus einer Stimme werden viele.', knobs: [
+    { key: 'choir', name: 'Stärke', tip: 'Rechts klingt es breit, wie mehrere Leute.', min: 0, max: 100, step: 1, start: 60, unit: '%' },
+    { key: 'octave', name: 'Piepsen', tip: 'Mischt eine zweite, noch viel höhere Stimme dazu.', min: 0, max: 100, step: 1, start: 30, unit: '%' },
   ] },
   { id: 'robot', name: 'Roboter', color: '#b48cff', tip: 'Blechern und schnarrend.', knobs: [
     { key: 'robot', name: 'Stärke', tip: 'Links ein Hauch, rechts nur noch Maschine.', min: 0, max: 100, step: 1, start: 80, unit: '%' },
@@ -55,13 +60,13 @@ const START = Object.fromEntries(KNOBS.map((k) => [k.key, k.start]));
 
 export const FX_PRESETS = [
   { name: 'Ohne', fx: { on: [] } },
-  { name: 'Gabber-Shout', fx: { on: ['drive', 'pitch', 'room'], drive: 80, pitch: -2, speed: 0, room: 25, size: 45 } },
+  { name: 'Gabber-Shout', fx: { on: ['drive', 'pitch', 'room'], drive: 80, pitch: -2, fast: 100, room: 25, size: 45 } },
   { name: 'Halle', fx: { on: ['room', 'echo'], room: 60, size: 75, echo: 35, gap: 3 } },
-  { name: 'Megafon', fx: { on: ['filter', 'drive'], filter: 65, drive: 60 } },
-  { name: 'Monster', fx: { on: ['pitch', 'drive', 'room'], pitch: -9, speed: 0, drive: 35, room: 30, size: 60 } },
-  { name: 'Helium', fx: { on: ['pitch'], pitch: 8, speed: 0 } },
+  { name: 'Megafon', fx: { on: ['filter', 'drive'], filter: 65, shine: 0, drive: 60 } },
+  { name: 'Monster', fx: { on: ['pitch', 'drive', 'room'], pitch: -9, fast: 100, drive: 35, room: 30, size: 60 } },
+  { name: 'Helium', fx: { on: ['pitch'], pitch: 8, fast: 100 } },
   // Schneller abgespielter Gesang, ohne Tiefen und mit viel Raum, damit er hinter Kick und Bass Platz hat.
-  { name: 'Happy Hardcore', fx: { on: ['pitch', 'filter', 'echo', 'room'], pitch: 10, speed: 1, filter: 30, echo: 30, gap: 3, room: 40, size: 55 } },
+  { name: 'Happy Hardcore', fx: { on: ['pitch', 'filter', 'choir', 'echo', 'room'], pitch: 15, fast: 240, filter: 30, shine: 50, choir: 50, octave: 25, echo: 30, gap: 3, room: 35, size: 50 } },
   { name: 'Roboter', fx: { on: ['robot', 'drive'], robot: 90, buzz: 35, drive: 25 } },
   { name: 'Stotter-Rave', fx: { on: ['stutter', 'echo', 'drive'], times: 3, chop: 2, echo: 40, gap: 2, drive: 40 } },
 ];
@@ -73,11 +78,15 @@ export function cleanFx(fx) {
     const v = fx?.[key];
     out[key] = Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v / step) * step)) : START[key];
   }
+  // Früher gab es statt „fast“ nur den Schalter „speed“: das Tempo läuft mit der Höhe mit.
+  if (fx?.speed === 1 && !Number.isFinite(fx.fast)) out.fast = pitchFactor(out) * 100;
   const from = Number.isFinite(fx?.from) ? Math.max(0, Math.round(fx.from)) : 0;
   if (from) out.from = from;
   if (Number.isFinite(fx?.to)) out.to = Math.max(from + MIN_CUT, Math.round(fx.to));
   return out;
 }
+
+const pitchFactor = (fx) => Math.pow(2, fx.pitch / 12);
 
 // Zwei bis drei zufällige Effekte mit zufälligen Werten. Der Zuschnitt bleibt.
 export function randomFx({ from, to }) {
@@ -105,8 +114,8 @@ export async function renderFx(raw, fx, tempo) {
   const secPerStep = 60 / tempo / 4;
   const data = prepare(raw, fx, secPerStep);
   const body = data.length / rate;
-  // Hall klingt erst mit zwei verschiedenen Seiten nach Raum.
-  const channels = fx.on.includes('room') ? 2 : 1;
+  // Hall und Chor klingen erst mit zwei verschiedenen Seiten breit.
+  const channels = fx.on.includes('room') || fx.on.includes('choir') ? 2 : 1;
   const seconds = Math.min(Math.max(MAX_SECONDS, body), body + fxTail(fx, secPerStep));
   const ctx = new OfflineAudioContext(channels, Math.max(1, Math.ceil(seconds * rate)), rate);
   // Erst füllen, dann zuweisen: Firefox übernimmt den Inhalt beim Zuweisen, was danach kommt, bleibt stumm.
@@ -128,9 +137,10 @@ function prepare(raw, fx, secPerStep) {
   if (fx.on.includes('drive') || fx.on.includes('robot')) quietGaps(d, rate);
   fade(d, rate, 0.002, 0.008);
   if (fx.on.includes('reverse')) d.reverse();
-  if (fx.on.includes('pitch') && fx.pitch) {
-    const factor = Math.pow(2, fx.pitch / 12);
-    d = playFaster(fx.speed ? d : stretch(d, factor, rate), factor, rate);
+  if (fx.on.includes('pitch')) d = shift(d, pitchFactor(fx), fx.fast / 100, rate);
+  if (fx.on.includes('choir') && fx.octave) {
+    const high = shift(d, 2, 1, rate), amount = (fx.octave / 100) * 0.9;
+    d = d.map((v, i) => v + (high[i] || 0) * amount);
   }
   if (fx.on.includes('stutter')) d = stutter(d, fx.times, Math.round(fx.chop * secPerStep * rate), rate);
   return d;
@@ -154,12 +164,22 @@ function quietGaps(d, rate) {
   }
 }
 
+// Höhe und Tempo unabhängig voneinander: erst in die Länge ziehen (oder stauchen), dann schneller (oder langsamer) abspielen.
+// Passen beide zusammen, reicht das Abspielen. Das klingt am saubersten.
+function shift(d, pitch, fast, rate) {
+  const long = pitch / fast;
+  if (Math.abs(long - 1) > 0.02) d = stretch(d, long, rate);
+  return pitch === 1 ? d : playFaster(d, pitch, rate);
+}
+
 // Schneller abspielen macht höher und kürzer, langsamer (factor < 1) tiefer und länger, wie bei einer Schallplatte.
-// Soll die Länge gleich bleiben, wird die Aufnahme vorher passend in die Länge gezogen (stretch).
 function playFaster(d, factor, rate) {
   if (factor > 1) {
-    const lp = biquad('lowpass', (rate / 2 / factor) * 0.9, 0.7, rate);
-    d = d.map((v) => lp(v));
+    // Was danach zu hoch wäre, muss vorher weg, sonst zischt es. Bei großen Sprüngen gründlicher.
+    for (let n = factor > 2 ? 2 : 1; n > 0; n--) {
+      const lp = biquad('lowpass', (rate / 2 / factor) * 0.9, 0.7, rate);
+      d = d.map((v) => lp(v));
+    }
   }
   const out = new Float32Array(Math.max(1, Math.round(d.length / factor)));
   for (let i = 0; i < out.length; i++) {
@@ -236,6 +256,8 @@ export function connectFx(ctx, node, fx, secPerStep) {
   if (on('robot') && fx.robot) node = robot(ctx, node, fx.robot / 100, 25 * Math.pow(10, fx.buzz / 100));
   if (on('drive') && fx.drive) node = drive(ctx, node, fx.drive / 100);
   if (on('filter') && fx.filter) node = filter(ctx, node, fx.filter / 100);
+  if (on('filter') && fx.shine) node = shine(ctx, node, fx.shine / 100);
+  if (on('choir') && fx.choir) node = choir(ctx, node, fx.choir / 100);
   if (on('echo') && fx.echo) node = echo(ctx, node, fx.gap * secPerStep, fx.echo / 100, echoBack(fx));
   if (on('room') && fx.room) node = room(ctx, node, fx.room / 100, roomSeconds(fx));
   return node;
@@ -296,6 +318,32 @@ function filter(ctx, from, v) {
   // Rechts fehlen erst die Tiefen, dann auch die ganz hellen Höhen: so klingt ein Telefon.
   const hz = 80 * Math.pow(12, v);
   return from.connect(eq(ctx, 'highpass', hz, 0.9)).connect(eq(ctx, 'highpass', hz, 0.7)).connect(eq(ctx, 'lowpass', 16000 * Math.pow(0.22, v), 0.8));
+}
+
+function shine(ctx, from, amount) {
+  const high = eq(ctx, 'highshelf', 4000, 0);
+  high.gain.value = 14 * amount;
+  return from.connect(high);
+}
+
+// Vier Kopien, jede ein bisschen später, leicht verstimmt und an einer anderen Stelle zwischen links und rechts.
+function choir(ctx, from, amount) {
+  const out = gain(ctx, 1);
+  from.connect(gain(ctx, 1 - 0.4 * amount)).connect(out);
+  const wet = gain(ctx, 0.6 * amount);
+  wet.connect(out);
+  [[0.011, 0.7, -1], [0.017, 0.9, 1], [0.023, 1.1, -0.5], [0.029, 1.3, 0.5]].forEach(([sec, hz, side]) => {
+    const late = ctx.createDelay(0.1);
+    late.delayTime.value = sec;
+    const wobble = ctx.createOscillator();
+    wobble.frequency.value = hz;
+    wobble.connect(gain(ctx, 0.0018)).connect(late.delayTime);
+    wobble.start();
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = side;
+    from.connect(late).connect(pan).connect(wet);
+  });
+  return out;
 }
 
 function echo(ctx, from, sec, amount, again) {
