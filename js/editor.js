@@ -133,6 +133,7 @@ export class Editor {
         </div>
         <span class="muted ed-sample-msg" role="status"></span>
       </div>
+      <p class="ed-empty" hidden>Noch leer. Über „＋ Hinzufügen“ holst du Drums, Bass, Synths oder eigene Sounds herein.</p>
       <div class="ed-sec ed-sec-drums">
         <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Schlag an oder aus&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Rechtsklick auf einen Schlag: nur diesen verändern">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button></div>
         <div class="ed-grid-wrap"><div class="ed-grid ed-drums"></div></div>
@@ -185,7 +186,12 @@ export class Editor {
     this.info = r.querySelector('.ed-info');
     this.kombi = r.querySelector('.ed-kombi');
     this.addsBox = r.querySelector('.ed-adds');
+    this.emptyHint = r.querySelector('.ed-empty');
     this._showAdds = popup(r.querySelector('.ed-add-btn'), this.addsBox);
+    // Ein leerer Baustein ist niedrig, die Auswahl läge sonst unter dem Bildschirmrand.
+    r.querySelector('.ed-add-btn').addEventListener('click', () => {
+      if (!this.addsBox.hidden) this.addsBox.scrollIntoView({ block: 'nearest' });
+    });
     this.sampleMsg = r.querySelector('.ed-sample-msg');
     this.dock = r.querySelector('.ed-dock');
     // Sehr lange Bausteine scrollen seitlich: die Schläge zum Auswählen laufen mit dem Raster mit.
@@ -441,6 +447,9 @@ export class Editor {
     this.secs.notes.hidden = !synths.length;
     this.secs.parts.hidden = !(this.showParts || b.children.length);
     this.partsHide.hidden = b.children.length > 0;
+    const empty = Object.values(this.secs).every((sec) => sec.hidden);
+    this.emptyHint.hidden = !empty;
+    this.root.classList.toggle('empty', empty);
     this._renderAdds();
     this.root.style.setProperty('--c', b.color);
     this.nameInput.value = b.name;

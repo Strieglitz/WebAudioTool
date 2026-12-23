@@ -569,7 +569,7 @@ export const hitFx = (b, id, s) => combineFx(b.fx, b.hitFx[id]?.[s]);
 export const noteFx = (b, n) => combineFx(b.fx, n.fx);
 
 // Welche Instrumente zeigt der Editor? Alles, was benutzt wird, ist immer dabei, dazu das selbst Hinzugefügte.
-// Neue Bausteine und alte Songs (ohne Liste) starten mit den festen Drums, außer sie bestehen nur aus Tönen oder Bausteinen.
+// Neue Bausteine haben eine leere Liste. Alte Songs (ohne Liste) bekommen die festen Drums, außer ein Baustein besteht nur aus Tönen oder Bausteinen.
 function cleanInstruments(b) {
   const used = usedInstruments(b);
   let listed = b.instruments;
@@ -699,7 +699,7 @@ export function newBaustein(song, from) {
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
       notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), hitFx: structuredClone(from.hitFx), volume: from.volume };
   } else {
-    b = { name: 'Baustein ' + count, color: freshColor(song), steps: 16, pattern: {} };
+    b = { name: 'Baustein ' + count, color: freshColor(song), steps: 16, instruments: [] };
   }
   song.bausteine[id] = normalize(b);
   resolveAll(song);
