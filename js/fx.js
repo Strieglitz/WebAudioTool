@@ -106,9 +106,11 @@ export async function renderFx(raw, fx, tempo) {
   const channels = fx.on.includes('room') ? 2 : 1;
   const seconds = Math.min(Math.max(MAX_SECONDS, body), body + fxTail(fx, secPerStep));
   const ctx = new OfflineAudioContext(channels, Math.max(1, Math.ceil(seconds * rate)), rate);
+  // Erst füllen, dann zuweisen: Firefox übernimmt den Inhalt beim Zuweisen, was danach kommt, bleibt stumm.
+  const dry = ctx.createBuffer(1, data.length, rate);
+  dry.copyToChannel(data, 0);
   const src = ctx.createBufferSource();
-  src.buffer = ctx.createBuffer(1, data.length, rate);
-  src.buffer.copyToChannel(data, 0);
+  src.buffer = dry;
   connectFx(ctx, src, fx, secPerStep).connect(ctx.destination);
   src.start(0);
   return { buffer: finish(await ctx.startRendering()), body };

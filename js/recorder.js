@@ -93,8 +93,12 @@ export function findVoice({ data, rate }) {
   });
   const sorted = [...level].sort((a, b) => a - b);
   const top = sorted[n - 1], room = sorted[Math.floor(n * 0.1)];
-  const limit = Math.min(top * 0.25, Math.max(top * 0.05, room * 3));
-  const first = level.findIndex((v) => v > limit), last = level.findLastIndex((v) => v > limit);
+  const limit = Math.min(top * 0.25, Math.max(top * 0.08, room * 3));
+  // Ein einzelnes Knacken (Mausklick, Atmer) ist noch keine Stimme: rundherum muss es ein paar Hundertstel laut bleiben.
+  const loud = level.map((v) => v > limit);
+  const voice = loud.map((on, k) => on && loud.slice(Math.max(0, k - 5), k + 6).filter(Boolean).length >= 5);
+  if (!voice.includes(true)) return {};
+  const first = voice.indexOf(true), last = voice.lastIndexOf(true);
   return { from: Math.max(0, first * 10 - 10), to: Math.min(Math.round((data.length / rate) * 1000), (last + 1) * 10 + 120) };
 }
 
