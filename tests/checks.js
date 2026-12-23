@@ -1,0 +1,189 @@
+// Die Tests. Jeder bedient das Tool mit echten Klicks und prüft, was zu sehen und zu hören ist.
+// Name -> async (page) => { … }, ein geworfener Fehler heißt: durchgefallen.
+
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const LOUD = 0.02; // ab hier zählt es als hörbar
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const text = (page, sel) => page.$eval(sel, (el) => el.textContent);
+
+// Klickt den Knopf mit diesem Text (und nur, wenn er sichtbar ist).
+async function press(page, label, within = 'body') {
+  const handle = await page.waitForFunction((t, w) => [...document.querySelectorAll(`${w} button`)]
+    .find((b) => b.textContent.includes(t) && b.offsetParent), {}, label, within);
+  await handle.click();
+}
+
+async function hears(page, what, action) {
+  await quiet(page, `vor ${what}`);
+  await action();
+  await page.waitForFunction((min) => window.heard > min, { timeout: 5000 }, LOUD)
+    .catch(() => assert.fail(`${what}: es kommt kein Ton`));
+}
+
+// Wartet, bis alles ausgeklungen ist.
+async function quiet(page, what) {
+  for (let i = 0; i < 40; i++) {
+    await page.evaluate(() => { window.heard = 0; });
+    await wait(150);
+    if (await page.evaluate(() => window.heard) < 0.001) return;
+  }
+  assert.fail(`${what}: es wird nicht still`);
+}
+
+// Höhe der gezeichneten Welle in Prozent des Bildes. Stille ist nur ein Strich.
+const waveHeight = (page, sel) => page.$eval(sel, (canvas) => {
+  const { width, height } = canvas;
+  const d = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  let top = 0;
+  for (let x = 0; x < width; x++) {
+    let n = 0;
+    for (let y = 0; y < height; y++) if (d[(y * width + x) * 4 + 3] > 200) n++;
+    top = Math.max(top, n);
+  }
+  return (top / height) * 100;
+});
+
+const seconds = async (page) => Number((await text(page, '.rec-out .rec-label')).match(/([\d,]+) s/)[1].replace(',', '.'));
+
+async function record(page, ms = 1500) {
+  await page.click('#sound-rec');
+  await page.click('.rec-btn');
+  await page.waitForSelector('#rec.recording');
+  await wait(ms);
+  await page.click('.rec-btn');
+  await page.waitForFunction(() => /\d s/.test(document.querySelector('.rec-out .rec-label')?.textContent));
+}
+
+// Fertig berechneter Klang im Aufnahme-Fenster: hat Länge und ist zu sehen.
+async function resultOk(page, what) {
+  assert.ok(await seconds(page) > 0.5, `${what}: „So klingt es“ ist nur ${await seconds(page)} s lang`);
+  const h = await waveHeight(page, '.rec-out canvas');
+  assert.ok(h > 10, `${what}: die Welle ist leer`);
+}
+
+export const CHECKS = {
+  'Song abspielen und stoppen': async (page) => {
+    await hears(page, 'Song', () => page.click('#play'));
+    const before = await text(page, '#position');
+    await page.waitForFunction((t) => document.querySelector('#position').textContent !== t, {}, before);
+    await page.click('#play');
+    await quiet(page, 'nach dem Stoppen');
+  },
+
+  ...Object.fromEntries(['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths'].map((tab) => [`Alle Sounds unter „${tab}“ sind zu hören`, async (page) => {
+    await press(page, tab, '#sound-tabs');
+    const ids = await page.$$eval('#sound-list .sound-card', (all) => all.map((c) => c.dataset.id));
+    assert.ok(ids.length > 3, 'es fehlen Sounds');
+    const silent = [];
+    for (const id of ids) {
+      await page.evaluate(() => { window.heard = 0; });
+      await page.click(`#sound-list [data-id="${id}"] .card-title`);
+      await page.waitForFunction((min) => window.heard > min, { timeout: 3000 }, LOUD).catch(() => silent.push(id));
+      await quiet(page, id);
+    }
+    assert.deepEqual(silent, [], 'diese Sounds bleiben stumm');
+  }])),
+
+  'Neuer Baustein mit Schlag und Ton': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Acid', '.ed-adds');
+    await page.click('.ed-drums .cell');
+    await hears(page, 'Baustein mit Kick', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+    await page.click('.ed-drums .cell'); // Schlag wieder weg, jetzt nur der Ton
+    await page.click('.ed-notes .cell');
+    await hears(page, 'Baustein mit Ton', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+  },
+
+  'Baukästen klingen und speichern': async (page) => {
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Synths']) {
+      await press(page, tab, '#sound-tabs');
+      await press(page, 'selbst bauen', '#sound-list');
+      await hears(page, `Baukasten ${tab}`, () => page.click('.kit-once'));
+      await page.click('#kit .kit-store');
+      await page.waitForFunction(() => !document.querySelector('#kit').open);
+      await hears(page, `Gespeicherter Sound aus ${tab}`, () => page.click('#sound-list .sound-card .card-title'));
+    }
+  },
+
+  'Aufnehmen und anhören': async (page) => {
+    await record(page);
+    await resultOk(page, 'Aufnahme');
+    await hears(page, 'Aufnahme anhören', () => page.click('.rec-once'));
+    await hears(page, 'Aufnahme loopen', () => page.click('.kit-loop'));
+    await page.click('.kit-loop');
+  },
+
+  'Jeder Effekt auf der Aufnahme': async (page) => {
+    await record(page);
+    const names = await page.$$eval('.rec-fx .kit-group-head strong', (all) => all.map((n) => n.textContent));
+    assert.ok(names.length >= 8, 'es fehlen Effekte');
+    for (const [i, name] of names.entries()) {
+      const toggle = `.rec-fx .kit-group:nth-child(${i + 1}) .kit-group-head input`;
+      await page.click(toggle);
+      await page.waitForFunction(() => document.querySelector('.rec-out .rec-label').textContent.startsWith('Mit Effekten'));
+      await resultOk(page, name);
+      await hears(page, name, () => page.click('.rec-once'));
+      await page.click(toggle);
+      await page.waitForFunction(() => document.querySelector('.rec-out .rec-label').textContent.startsWith('So klingt es'));
+    }
+  },
+
+  'Aufnahme speichern, neu laden, wieder anhören': async (page) => {
+    await record(page);
+    await press(page, 'Monster', '#rec');
+    await page.click('#rec .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#rec').open);
+    await page.reload();
+    await page.waitForSelector('#sound-list .sound-card');
+    await hears(page, 'Gespeicherte Aufnahme', () => page.click('#sound-list .sound-card .card-title'));
+  },
+
+  'Klang-Datei hochladen': async (page) => {
+    const dir = await mkdtemp(join(tmpdir(), 'wat-'));
+    try {
+      const file = join(dir, 'Testton.wav');
+      await writeFile(file, sineWav());
+      await (await page.$('#sound-file')).uploadFile(file);
+      await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.startsWith('✔'));
+      await hears(page, 'Hochgeladener Sound', () => page.click('#sound-list .sound-card .card-title'));
+    } finally { await rm(dir, { recursive: true }); }
+  },
+
+  'Song exportieren und importieren': async (page) => {
+    // Den Download abfangen: createObjectURL bekommt die fertige Datei.
+    await page.evaluate(() => {
+      const make = URL.createObjectURL;
+      URL.createObjectURL = (blob) => { window.exported = blob.text(); return make.call(URL, blob); };
+    });
+    await page.click('#song-btn');
+    const songs = await page.$$eval('#song-list > *', (all) => all.length);
+    await page.click('#song-export');
+    await page.waitForFunction(() => window.exported);
+    const dir = await mkdtemp(join(tmpdir(), 'wat-'));
+    try {
+      const file = join(dir, 'Mein Song.webaudiotool.json');
+      await writeFile(file, await page.evaluate(() => window.exported));
+      await (await page.$('#song-file')).uploadFile(file);
+      await page.waitForFunction(() => document.querySelector('#song-msg').textContent.includes('importiert'));
+    } finally { await rm(dir, { recursive: true }); }
+    assert.equal(await page.$$eval('#song-list > *', (all) => all.length), songs + 1, 'der importierte Song fehlt in der Liste');
+  },
+};
+
+// Eine halbe Sekunde Ton als WAV-Datei.
+function sineWav(rate = 44100) {
+  const n = rate / 2, b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
+  b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 16000), 44 + i * 2);
+  return b;
+}
