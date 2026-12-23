@@ -804,8 +804,6 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 
 /* Clear-Knöpfe im Bass- und Synth-Bereich */
 .ed-clear { width: auto; padding: 0 0.35rem; }
-.ed-ring { width: auto; padding: 0 0.35rem; }
-.ed-ring[aria-pressed='true'] { background: var(--sc); border-color: var(--sc); color: #10121a; font-weight: 600; }
 .ed-clear.danger { border-color: #ff4d6d; color: #ff8fa3; }
 .ed-clear:disabled, .ed-clear-all:disabled { opacity: 0.35; cursor: default; }
 
