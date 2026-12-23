@@ -198,19 +198,46 @@ export const CHECKS = {
       await page.waitForFunction((n) => document.querySelectorAll('.rec-fx .kit-group.on').length === n, {}, on);
       await hears(page, name, () => page.click('.rec-once'));
     };
-    await mix('Happy Hardcore', 4);
+    await mix('Happy Hardcore', 5);
     await resultOk(page, 'Happy Hardcore');
     // Echo und Hall klingen nach. Für den Vergleich der Länge müssen sie aus sein.
-    for (const effect of ['Echo', 'Hall']) {
+    for (const effect of ['Echo', 'Hall', 'Chor']) {
       await page.evaluate((name) => [...document.querySelectorAll('.rec-fx .kit-group-head')]
         .find((h) => h.querySelector('strong').textContent === name).querySelector('input').click(), effect);
     }
-    const short = before / 2 ** (10 / 12);
+    const short = before / 2.4;
     await page.waitForFunction((want) => Math.abs(parseFloat(document.querySelector('.rec-out .rec-label').textContent
       .match(/([\d,]+) s/)[1].replace(',', '.')) - want) < 0.25, { timeout: 5000 }, short)
       .catch(async () => assert.fail(`${await seconds(page)} s statt ${short.toFixed(1)} s`));
     await mix('Helium', 1);
     assert.ok(Math.abs(await seconds(page) - before) < 0.25, 'Helium darf die Länge nicht ändern');
+  },
+
+  'Höhe und Tempo sind unabhängig': async (page) => {
+    const results = await page.evaluate(async () => {
+      const { cleanFx, renderFx } = await import('./js/fx.js');
+      const rate = 48000, raw = new AudioBuffer({ length: rate * 2, sampleRate: rate });
+      raw.copyToChannel(Float32Array.from({ length: rate * 2 }, (_, i) => Math.sin((2 * Math.PI * 200 * i) / rate) / 2), 0);
+      const measure = async (fx) => {
+        const { buffer, body } = await renderFx(raw, cleanFx({ on: ['pitch'], ...fx }), 170);
+        const d = buffer.getChannelData(0), from = Math.round(rate * 0.1), n = Math.round(rate * 0.4);
+        let waves = 0;
+        for (let i = from; i < from + n; i++) if (d[i] < 0 && d[i + 1] >= 0) waves++;
+        return { hz: waves / 0.4, body };
+      };
+      return {
+        high: await measure({ pitch: 24, fast: 100 }),
+        fast: await measure({ pitch: 0, fast: 200 }),
+        both: await measure({ pitch: 15, fast: 240 }),
+        old: await measure({ pitch: 10, speed: 1 }), // so gespeichert, bevor es den Tempo-Regler gab
+        older: await measure({ pitch: 8 }),
+      };
+    });
+    const expected = { high: [800, 2], fast: [200, 1], both: [476, 2 / 2.4], old: [356, 1.12], older: [317, 2] };
+    for (const [name, [hz, body]] of Object.entries(expected)) {
+      const is = results[name];
+      assert.ok(Math.abs(is.hz / hz - 1) < 0.06 && Math.abs(is.body - body) < 0.05, `${name}: ${JSON.stringify(is)} statt ${hz} Hz, ${body} s`);
+    }
   },
 
   'Aufnahme speichern, neu laden, wieder anhören': async (page) => {
