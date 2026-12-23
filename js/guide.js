@@ -7,7 +7,8 @@
 const SECTIONS = [
   { id: 'keys', title: 'Tasten', groups: [
     { name: 'Abspielen & Ansicht', rows: [
-      ['`Leertaste`', 'Play / Stopp'],
+      ['`Leertaste`', 'Play / Stopp. Es geht immer an der grünen Start-Linie los'],
+      ['`Pos1`', 'Startpunkt zurück an den Anfang vom Song'],
       ['`+` `−`', 'Rein- und rauszoomen'],
       ['`0`', 'Ganzen Song zeigen'],
       ['`←` `→`', 'Ansicht nach links / rechts schieben'],
@@ -39,9 +40,9 @@ const SECTIONS = [
       ['`Strg` + Mausrad', 'Zoomen, dort wo die Maus steht'],
       ['`Shift` + Mausrad', 'Seitlich verschieben (oder mit dem Touchpad seitlich wischen)'],
       ['Mittlere Maustaste ziehen', 'Seitlich verschieben'],
-      ['Klick ins Lineal', 'Startpunkt setzen (grünes Dreieck). Läuft der Song, springt er dorthin'],
+      ['Klick ins Lineal', 'Startpunkt setzen (grüne Linie). Er bleibt nach dem Stoppen dort. Läuft der Song, springt er hin'],
       ['Im Lineal ziehen', 'Mit gedrückter Maus durch den Song wandern. Am Rand läuft die Ansicht mit'],
-      ['Klick in die Übersicht', 'An diese Stelle im Song springen'],
+      ['Klick in die Übersicht', 'Stelle zeigen und dort den Startpunkt setzen. Ziehen verschiebt nur die Ansicht'],
       ['Doppelklick auf freie Fläche', 'Hineinzoomen'],
     ] },
     { name: 'Abschnitte (Intro, Aufbau, Drop …)', rows: [

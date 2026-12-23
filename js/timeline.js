@@ -12,6 +12,8 @@ import { addSectionAt, gapAt, insertSection, moveEdge, moveSection, sectionAt, s
 import { badgesOf, placeBeats, propsOf, sameProps, speedOf, volumeOf } from './placement.js';
 
 const RULER_H = 50;       // Höhe von Abschnitten + Takt-Lineal
+const START_COLOR = '#7ee0a1'; // Startpunkt fürs Abspielen
+const FLAG_H = 16;       // Fähnchen „Start“ im Lineal
 const SECTION_H = 24;    // Streifen ganz oben mit Intro, Aufbau, Drop …
 const EDGE_PX = 7;       // so breit ist der Rand eines Abschnitts zum Anfassen
 const SCROLL_PX = 16;    // so nah am Rand läuft die Ansicht beim Ziehen mit
@@ -459,13 +461,26 @@ export class Timeline {
       this.removeClip(clip);
     });
 
-    // Übersicht unten: klicken oder ziehen springt an die Stelle.
+    // Übersicht unten: klicken oder ziehen zeigt die Stelle. Ein Klick setzt dort auch den Startpunkt, Ziehen nicht.
     const m = this.minimap;
-    let mDrag = false;
+    let mDrag = null; // { x0, moved }
     const jump = (e) => this.centerOn((e.offsetX / m.clientWidth) * this.songBeats);
-    m.addEventListener('pointerdown', (e) => { mDrag = true; m.setPointerCapture(e.pointerId); jump(e); });
-    m.addEventListener('pointermove', (e) => { if (mDrag) jump(e); });
-    m.addEventListener('pointerup', () => { mDrag = false; });
+    m.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      mDrag = { x0: e.offsetX, moved: false };
+      m.setPointerCapture(e.pointerId);
+      jump(e);
+    });
+    m.addEventListener('pointermove', (e) => {
+      if (!mDrag || (!mDrag.moved && Math.abs(e.offsetX - mDrag.x0) <= 3)) return;
+      mDrag.moved = true;
+      jump(e);
+    });
+    m.addEventListener('pointerup', (e) => {
+      if (mDrag && !mDrag.moved) this.setStart(this._snapStart((e.offsetX / m.clientWidth) * this.songBeats, BEATS_PER_BAR));
+      mDrag = null;
+    });
+    m.addEventListener('pointercancel', () => { mDrag = null; });
     m.addEventListener('wheel', (e) => onWheel(e, this.width / 2), { passive: false });
 
     window.addEventListener('resize', () => this.resize());
@@ -567,11 +582,17 @@ export class Timeline {
   // Startpunkt unter die Maus setzen. Er rastet auf Takte ein, weit hineingezoomt auf Beats.
   _seekTo(e, dragging) {
     const snap = Math.min(snapOf(e), this.pxPerBeat >= 40 ? 1 : BEATS_PER_BAR);
-    const beat = Math.floor((this.startBeat + e.offsetX / this.pxPerBeat) / snap) * snap;
-    const next = clamp(beat, 0, this.songBeats - snap);
+    const next = this._snapStart(this.startBeat + e.offsetX / this.pxPerBeat, snap);
     if (dragging && next === this.cursorBeat) return;
-    this.cursorBeat = next;
-    this.onSeek(next, dragging);
+    this.setStart(next, dragging);
+  }
+
+  _snapStart(beat, snap) { return clamp(Math.floor(beat / snap) * snap, 0, this.songBeats - snap); }
+
+  // Ab hier spielt der Song, auch nach dem Stoppen wieder.
+  setStart(beat, dragging = false) {
+    this.cursorBeat = beat;
+    this.onSeek(beat, dragging);
     this.requestDraw();
   }
 
@@ -715,23 +736,22 @@ export class Timeline {
 
   _drawPlayhead(h) {
     const { ctx } = this;
-    // Startpunkt: kleines Dreieck im Lineal
-    const cx = Math.round(this._x(this.cursorBeat)) + 0.5;
+    // Startpunkt: Fähnchen im Lineal und eine Linie durch alle Ebenen, auch während der Song läuft.
+    const cx = Math.round(this._x(this.cursorBeat));
     ctx.save();
-    ctx.fillStyle = '#7ee0a1';
-    ctx.beginPath();
-    ctx.moveTo(cx - 6, SECTION_H);
-    ctx.lineTo(cx + 6, SECTION_H);
-    ctx.lineTo(cx, SECTION_H + 9);
-    ctx.closePath();
-    ctx.fill();
+    ctx.fillStyle = START_COLOR;
+    ctx.fillRect(cx - 1, SECTION_H, 2, h - SECTION_H);
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const fw = Math.ceil(ctx.measureText('Start').width) + 10;
+    const fx = cx + fw > this.width ? cx - fw : cx; // am rechten Rand nach links
+    ctx.fillRect(fx, SECTION_H, fw, FLAG_H);
+    ctx.fillStyle = '#10121a';
+    ctx.fillText('Start', fx + 5, SECTION_H + FLAG_H / 2 + 0.5);
     if (this.playBeat != null) {
       const x = Math.round(this._x(this.playBeat)) + 0.5;
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(x - 1, SECTION_H, 2, h - SECTION_H);
-    } else {
-      ctx.fillStyle = 'rgba(126,224,161,0.5)';
-      ctx.fillRect(cx - 0.5, RULER_H, 1, h - RULER_H);
     }
     ctx.restore();
   }
@@ -1076,6 +1096,8 @@ export class Timeline {
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(vx + 0.75, 0.75, vw - 1.5, h - 1.5);
+    ctx.fillStyle = START_COLOR;
+    ctx.fillRect(this.cursorBeat * scale - 1, 0, 2, h);
     if (this.playBeat != null) {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(this.playBeat * scale - 1, 0, 2, h);

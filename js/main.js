@@ -236,6 +236,7 @@ const timeline = new Timeline({
   // Läuft der Song, springt er mit. Beim Ziehen erst, wenn die Maus kurz ruht, sonst stottert es.
   onSeek: (beat, dragging) => {
     updatePosition(beat);
+    updateStart();
     clearTimeout(seekTimer);
     seekTimer = 0;
     if (dragging) seekTimer = setTimeout(jumpSong, 120);
@@ -547,6 +548,7 @@ function openEditor(id, behavior = 'smooth') {
 // ---------- Abspielen ----------
 
 const playBtn = document.getElementById('play');
+const rewindBtn = document.getElementById('rewind');
 const tempoInput = document.getElementById('tempo');
 const posLabel = document.getElementById('position');
 tempoInput.value = song.tempo;
@@ -586,11 +588,24 @@ player.onStop = () => {
 
 function updateTransport() {
   const on = player.mode === 'song';
-  playBtn.textContent = on ? '■ Stopp' : '► Abspielen';
   playBtn.classList.toggle('active', on);
+  updateStart();
   if (editor.id) editor.updatePlayButton();
   for (const button of library.querySelectorAll('.card-play')) updateCardPlay(button);
 }
+
+// Der Knopf sagt, wo es losgeht.
+function updateStart() {
+  const beat = timeline.cursorBeat;
+  playBtn.textContent = player.mode === 'song' ? '■ Stopp' : beat ? `► Ab Takt ${Math.floor(beat / BEATS_PER_BAR) + 1}` : '► Abspielen';
+  rewindBtn.disabled = !beat;
+}
+
+function rewind() {
+  timeline.setStart(0);
+  if (timeline.startBeat > 0) timeline.panBy(-timeline.startBeat);
+}
+rewindBtn.addEventListener('click', rewind);
 
 function updatePosition(beat) {
   const bar = Math.floor(beat / BEATS_PER_BAR) + 1;
@@ -660,6 +675,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '?') guide.toggle();
   else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) reference.toggle();
   else if (e.key === '0') timeline.fit();
+  else if (e.key === 'Home') { e.preventDefault(); rewind(); }
   else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) setMixer(mixerPanel.hidden);
   else if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey && timeline.selection.size) repeatSelection();
   else if ((e.key === 'c' || e.key === 'C' || e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey) && timeline.selection.size) {
@@ -1082,11 +1098,10 @@ function openSong(id) {
   tempoChanged();
   timeline.setSong(song);
   timeline.resize();
-  timeline.cursorBeat = 0;
+  timeline.setStart(0);
   timeline.fit();
   renderHeads();
   renderLibrary();
-  updatePosition(0);
   renderSongMenu();
   sound.setVolumes(song.volumes, song.muted);
   renderMixer();

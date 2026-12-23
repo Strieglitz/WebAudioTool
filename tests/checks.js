@@ -146,6 +146,56 @@ export const CHECKS = {
     await page.mouse.up();
   },
 
+  'Song immer wieder ab der gewählten Stelle abspielen': async (page) => {
+    const bar = async () => Number((await text(page, '#position')).match(/Takt (\d+)/)[1]);
+    const playsFrom = async (from, how, start) => {
+      await hears(page, how, start);
+      const now = await bar();
+      assert.ok(now >= from && now <= from + 3, `${how}: spielt bei Takt ${now} statt ab ${from}`);
+      assert.match(await text(page, '#play'), /Stopp/);
+      await page.keyboard.press('Space');
+      assert.equal(await bar(), from, `${how}: der Startpunkt ist nach dem Stoppen weg`);
+      assert.equal(await text(page, '#play'), from === 1 ? '► Abspielen' : `► Ab Takt ${from}`);
+    };
+    const click = async (sel, part, y) => {
+      const box = await (await page.$(sel)).boundingBox();
+      await page.mouse.click(box.x + box.width * part, box.y + y);
+    };
+    assert.ok(await page.$eval('#rewind', (el) => el.disabled));
+
+    // Lineal: mehrmals hintereinander, mit Knopf und Leertaste.
+    await click('#timeline', 0.26, 38);
+    await playsFrom(34, 'Lineal, Knopf', () => page.click('#play'));
+    await playsFrom(34, 'Lineal, noch einmal', () => page.click('#play'));
+    await playsFrom(34, 'Lineal, Leertaste', () => page.keyboard.press('Space'));
+
+    // Übersicht: ein Klick setzt den Startpunkt, Ziehen verschiebt nur die Ansicht.
+    for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+    await click('#minimap', 0.7, 20);
+    await playsFrom(90, 'Übersicht', () => page.click('#play'));
+    const map = await (await page.$('#minimap')).boundingBox();
+    await page.mouse.move(map.x + map.width * 0.7, map.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(map.x + map.width * 0.3, map.y + 20, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await bar(), 90, 'Ziehen in der Übersicht verschiebt den Startpunkt');
+
+    // Klick in die Übersicht, während der Song läuft: er springt hin.
+    await page.click('#play');
+    await click('#minimap', 0.3, 20);
+    await wait(300);
+    const now = await bar();
+    assert.ok(now >= 39 && now <= 41, `springt zu Takt ${now} statt 39`);
+    await page.click('#play');
+
+    await page.click('#rewind');
+    assert.ok(await page.$eval('#rewind', (el) => el.disabled));
+    await playsFrom(1, 'Anfang', () => page.click('#play'));
+    await click('#minimap', 0.7, 20);
+    await page.keyboard.press('Home');
+    assert.equal(await bar(), 1, 'Pos1 geht nicht an den Anfang');
+  },
+
   'Mausrad scrollt die Seite, mit Strg zoomt es, mit Shift geht es zur Seite': async (page) => {
     await page.setViewport({ width: 1400, height: 500 }); // kleiner Bildschirm, damit es etwas zu scrollen gibt
     const middle = async (sel) => {
