@@ -112,6 +112,12 @@ const SECTIONS = [
       ['Doppelklick auf einen Regler', 'Zurück in die Mitte'],
       ['„In Bibliothek“', 'Als neuen Sound unter „Eigene Sounds“ speichern. Das Original bleibt'],
     ] },
+    { name: 'Effekte', rows: [
+      ['„Effekte“ oben im Baustein', 'Verzerrung, Filter, Echo und Hall. „Ganzer Baustein“ legt sie über alles darin'],
+      ['Einen Sound auswählen, z. B. Kick', 'Effekte für einzelne Schläge oder Töne: Balken hochziehen, seitlich weiterziehen malt über mehrere'],
+      ['Doppelklick auf Balken oder Regler', 'Effekt aus'],
+      ['Bunter Streifen im Kästchen', 'Dieser Schlag oder Ton hat eigene Effekte'],
+    ] },
     { name: 'Bausteine darin', rows: [
       ['Klick', 'Lautstärke und Tempo nur für diese Stelle (mit `Shift` mehrere auswählen)'],
       ['Ziehen', 'Verschieben. Rastet auf Beats ein, mit `Strg` oder `Alt` auf Steps'],

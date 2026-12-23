@@ -6,6 +6,7 @@ import { DRUM_BY_ID, SYNTH_BY_ID, isSynth, sourceOf } from './instruments.js';
 import { lengthFactor, pitchFactor } from './tune.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
 import { renderFx, usesTempo } from './fx.js';
+import { echoSeconds, filter, makeEcho, makeRoom } from './live-fx.js';
 
 export class Sound {
   constructor() {
@@ -13,6 +14,7 @@ export class Sound {
     this.volumes = {};  // Lautstärke pro Sound (1 = normal), kommt aus dem Song
     this.muted = {};    // stummgeschaltete Sounds
     this.buses = {};
+    this.sends = {};    // Wege ins Echo und in den Hall (siehe _send)
     this.sampleBuffers = {};
     this.takes = {};    // Aufnahmen: { raw: ohne Effekte, fx }. Der fertige Klang liegt bei sampleBuffers.
     this.tempo = 150;   // für Effekte, die im Takt laufen
@@ -31,6 +33,19 @@ export class Sound {
     return this.buses[id];
   }
 
+  // Weg eines Sounds ins Echo ('echo') oder in den Hall ('room'), mit derselben Lautstärke wie sein Regler.
+  // Echo und Hall entstehen erst, wenn sie zum ersten Mal gebraucht werden.
+  _send(kind, id) {
+    const send = (this.sends[kind] ||= { ...(kind === 'echo' ? makeEcho(this.ctx, this.out, this.tempo) : makeRoom(this.ctx, this.out)), buses: {} });
+    if (!send.buses[id]) {
+      const g = this.ctx.createGain();
+      g.gain.value = this.level(id);
+      g.connect(send.input);
+      send.buses[id] = g;
+    }
+    return send.buses[id];
+  }
+
   level(id) {
     if (this.muted[id]) return 0;
     const v = this.volumes[id];
@@ -42,7 +57,7 @@ export class Sound {
     this.volumes = volumes || {};
     this.muted = muted || {};
     if (!this.ctx) return;
-    for (const [id, g] of Object.entries(this.buses)) g.gain.setTargetAtTime(this.level(id), this.ctx.currentTime, 0.015);
+    for (const buses of [this.buses, ...Object.values(this.sends).map((s) => s.buses)]) for (const [id, g] of Object.entries(buses)) g.gain.setTargetAtTime(this.level(id), this.ctx.currentTime, 0.015);
     if (this.master) this.master.gain.setTargetAtTime(this.level('master'), this.ctx.currentTime, 0.015);
   }
 
@@ -129,6 +144,7 @@ export class Sound {
   async setTempo(tempo) {
     if (tempo === this.tempo) return [];
     this.tempo = tempo;
+    if (this.sends.echo) this.sends.echo.delay.delayTime.value = echoSeconds(tempo);
     const ids = Object.keys(this.takes).filter((id) => usesTempo(this.takes[id].fx));
     await Promise.all(ids.map((id) => this.setTake(id, this.takes[id].raw, this.takes[id].fx)));
     return ids;
@@ -162,7 +178,9 @@ export class Sound {
 
   // Ziel für einen einzelnen Schlag: der Regler des Sounds, bei gain != 1 mit eigenem Lautstärke-Glied davor.
   // hard: −1 (weich und dumpf) bis 1 (voll verzerrt), kind: Sorte des Sounds (siehe HARDNESS).
-  _target(id, gain, hard = 0, kind = 'sample') {
+  // fx: Effekte für diesen Schlag (siehe live-fx.js).
+  _target(id, gain, hard = 0, kind = 'sample', fx = undefined) {
+    if (fx) return this._fxTarget(id, gain, hard, kind, fx);
     const bus = this.bus(id);
     const h = HARDNESS[kind];
     const level = (gain ?? 1) * (hard > 0 ? Math.pow(h.louder, -Math.sqrt(hard)) : 1);
@@ -180,19 +198,44 @@ export class Sound {
     return node;
   }
 
+  // Dasselbe mit Effekten: verzerren, filtern, dann direkt zum Regler und daneben so viel wie gewünscht ins Echo und in den Hall.
+  // Die Lautstärke kommt nach der Verzerrung, damit leiser gestellte Bausteine genauso verzerrt klingen.
+  _fxTarget(id, gain, hard, kind, { drive = 0, filter: tone = 0, echo = 0, room = 0 }) {
+    const ctx = this.ctx, h = HARDNESS[kind];
+    const input = ctx.createGain();
+    let node = input;
+    const hot = 1 - (1 - Math.max(0, hard)) * (1 - drive);
+    if (hot) node = node.connect(this._shaper(ctx, Math.round(Math.pow(h.drive, hot) * 100) / 100));
+    if (hard < 0) node = node.connect(fixedFilter(ctx, 'lowpass', h.top * Math.pow(h.dull / h.top, -hard), 0.7));
+    // Dumpf je nach Sorte: eine Hi-Hat wäre sonst ganz weg, ein Kick kaum verändert.
+    if (tone < 0) for (const q of [0.9, 0.7]) node = node.connect(fixedFilter(ctx, 'lowpass', h.top * Math.pow(h.dull / h.top, -tone), q));
+    // Dünn nimmt die Tiefen weg. Kick und Bass bestehen fast nur daraus, deshalb dort nicht ganz so weit.
+    if (tone > 0) node = filter(ctx, node, tone * (kind === 'kick' || kind === 'bass' ? 0.6 : 1));
+    const level = (gain ?? 1) * Math.pow(h.louder, -Math.sqrt(hot));
+    const to = (bus, v) => {
+      const g = ctx.createGain();
+      g.gain.value = level * v;
+      node.connect(g).connect(bus);
+    };
+    to(this.bus(id), 1 - 0.4 * room);
+    if (echo) to(this._send('echo', id), echo);
+    if (room) to(this._send('room', id), room);
+    return input;
+  }
+
   // gain: Lautstärke dieses Schlags (aus der Lautstärke des Bausteins), 1 = normal.
-  // tune: Klang-Regler für diesen Schlag (siehe tune.js), fehlt = Original.
-  play(id, time, gain = 1, tune = undefined) {
+  // tune: Klang-Regler für diesen Schlag (siehe tune.js), fehlt = Original. fx: Effekte (siehe live-fx.js).
+  play(id, time, gain = 1, tune = undefined, fx = undefined) {
     const ctx = this.ensure();
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const from = sourceOf(id, tune);
     const pitch = pitchFactor(from.tune), len = lengthFactor(from.tune), hard = from.tune?.hard;
     const smp = this.sampleBuffers[from.id];
-    if (smp) { this._sample(ctx, t, smp, pitch, len, this._target(id, gain, hard)); return; }
-    if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._target(id, gain, hard, KITS[from.kit].cat)); return; }
+    if (smp) { this._sample(ctx, t, smp, pitch, len, this._target(id, gain, hard, 'sample', fx)); return; }
+    if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._target(id, gain, hard, KITS[from.kit].cat, fx)); return; }
     const def = DRUM_BY_ID[from.id];
     if (!def) return; // Sample noch nicht geladen
-    this.dest = this._target(id, gain, hard, def.cat);
+    this.dest = this._target(id, gain, hard, def.cat, fx);
     if (def.engine) this['_engine_' + def.engine](ctx, t, tuneParams(def.engine, def.params, pitch, len));
     else this[from.id](ctx, t, pitch, len);
   }
@@ -253,7 +296,7 @@ export class Sound {
   }
 
   // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden.
-  playNote(soundId, p, dur, time, gain = 1, tune = undefined) {
+  playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined) {
     const ctx = this.ensure();
     const from = sourceOf(soundId, tune);
     const syn = SYNTH_BY_ID[from.id];
@@ -264,14 +307,14 @@ export class Sound {
       const start = Math.max(time ?? ctx.currentTime, ctx.currentTime);
       // Auf Millisekunden gerundet, damit gleich lange Töne nur einmal ausgerechnet werden.
       const sec = Math.max(0.05, Math.round(dur * 1000) / 1000);
-      this._kit(ctx, start, soundId, { kit, params }, pitch, lengthFactor(from.tune), this._target(soundId, gain, from.tune?.hard, KITS[kit].cat), sec);
+      this._kit(ctx, start, soundId, { kit, params }, pitch, lengthFactor(from.tune), this._target(soundId, gain, from.tune?.hard, KITS[kit].cat, fx), sec);
       return;
     }
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const f = syn.root * Math.pow(2, p / 12) * pitchFactor(from.tune);
     const stretch = lengthFactor(from.tune);
-    this.dest = this._target(soundId, gain, from.tune?.hard, syn.type);
+    this.dest = this._target(soundId, gain, from.tune?.hard, syn.type, fx);
     const len = Math.max(0.05, dur * stretch);
     if (syn.engine) this._engine_synth(ctx, t, f, len, tuneParams('synth', syn.params, 1, stretch));
     else this['_syn_' + from.id](ctx, t, f, len, stretch);

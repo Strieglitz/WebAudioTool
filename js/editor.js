@@ -3,17 +3,19 @@
 //   Bass & Synth: das Ton-Raster (höher/tiefer statt Noten) mit Klangfarben wie Rumble oder Acid,
 //   Bausteine darin: eine kleine Zeitleiste mit anderen Bausteinen.
 // Darüber steht der Knopf „Hinzufügen“. Er klappt eine Auswahl mit allen Instrumenten auf, die noch nicht im Baustein sind.
-// Die Regler zum Verändern eines Sounds („Edit“) liegen am unteren Bildschirmrand, damit die Raster zusammenhängend bleiben.
+// Die Regler zum Verändern eines Sounds („Edit“) und die Effekte liegen am unteren Bildschirmrand, damit die Raster zusammenhängend bleiben.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
 import {
   COLORS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
-  replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune,
+  replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune, hitFx, noteFx,
 } from './data.js';
 import { drawPreview } from './preview.js';
 import { tunePanel } from './tune-panel.js';
+import { WHOLE, fxPanel } from './fx-panel.js';
+import { fxStripes, fxText } from './live-fx.js';
 import { combineTunes, tuneText } from './tune.js';
 import { listLibrary } from './samples.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, speedOf, volumeOf } from './placement.js';
@@ -60,6 +62,7 @@ export class Editor {
     this.noteCells = [];
     this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
     this.tuning = null;   // offene Regler „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur }
+    this.fxFor = null;    // offene Effekte: WHOLE = ganzer Baustein, sonst die Kennung eines Sounds. Edit und Effekte sind nie zugleich offen
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
     this.back = [];       // Kombis, aus denen man per Doppelklick in ein Teil gesprungen ist
@@ -116,6 +119,7 @@ export class Editor {
           <span class="ed-vol-val"></span>
         </label>
         <button class="ed-play btn" type="button">► Anhören</button>
+        <button class="ed-fx btn" type="button" aria-expanded="false">Effekte</button>
         <span class="ed-spacer"></span>
         <select class="ed-replace btn ghost" title="Jedes Vorkommen dieses Bausteins (im Song und in allen anderen Bausteinen) durch einen anderen ersetzen"></select>
         <button class="ed-dup btn ghost" type="button" title="Eigenständige Kopie anlegen, die man getrennt ändern kann">Kopie anlegen</button>
@@ -163,6 +167,8 @@ export class Editor {
     this.nameInput = r.querySelector('.ed-name');
     this.lenSelect = r.querySelector('.ed-len select');
     this.playBtn = r.querySelector('.ed-play');
+    this.fxBtn = r.querySelector('.ed-fx');
+    this.fxBtn.addEventListener('click', () => { if (this.fxFor) this.closeTune(); else this._openFx(WHOLE); });
     this.volInput = r.querySelector('.ed-vol input');
     this.volVal = r.querySelector('.ed-vol-val');
     const setVol = (v) => {
@@ -330,7 +336,7 @@ export class Editor {
     this.onInstruments();
     if (audible && !this.player.playing) {
       if (synth) this._previewNote(0, 4);
-      else this.sound.play(id);
+      else this.sound.play(id, undefined, 1, b.tunes[id], b.fx);
     }
     if (synth && audible) this.secs.notes.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
@@ -430,10 +436,12 @@ export class Editor {
       this.showParts = false;
       this.showFor = this.id;
       this.tuning = null;
+      this.fxFor = null;
       this.childSel.clear();
     }
     const synths = this._synths();
     if (this.tuning && !b.instruments.includes(this.tuning.id)) this.tuning = null;
+    if (this.fxFor && this.fxFor !== WHOLE && !b.instruments.includes(this.fxFor)) this.fxFor = WHOLE;
     if (synths.length && !synths.some((x) => x.id === this.curSound)) this.curSound = synths[0].id;
     this.secs.drums.hidden = !this._drums().length;
     this.secs.notes.hidden = !synths.length;
@@ -536,13 +544,13 @@ export class Editor {
     for (const inst of this._drums()) {
       const row = document.createElement('div');
       row.className = 'ed-row';
-      row.classList.toggle('tuning', this.tuning?.id === inst.id);
+      row.classList.toggle('tuning', this._dockSound() === inst.id);
       const label = document.createElement('button');
       label.type = 'button';
       label.className = 'ed-label';
       label.textContent = inst.name;
       label.title = `${inst.name} · Klicken zum Anhören`;
-      label.addEventListener('click', () => this.sound.play(inst.id, undefined, 1, b.tunes[inst.id]));
+      label.addEventListener('click', () => this.sound.play(inst.id, undefined, 1, b.tunes[inst.id], b.fx));
       const wrap = document.createElement('div');
       wrap.className = 'ed-label-wrap';
       wrap.append(label, this._tuneButton(inst), this._removeButton(inst));
@@ -579,14 +587,21 @@ export class Editor {
     }
   }
 
-  // Kästchen eines Schlags. Ein Punkt in der Ecke: dieser Schlag hat eigene Klang-Regler.
+  // Kästchen eines Schlags. Ein Punkt in der Ecke: dieser Schlag hat eigene Klang-Regler. Bunter Streifen unten: eigene Effekte.
   _paintHit(cell, id, s) {
     const b = this.baustein;
     const own = b.hitTunes[id]?.[s];
     cell.classList.toggle('on', !!b.pattern[id][s]);
     cell.classList.toggle('tuned', !!own);
     cell.classList.toggle('picked', !!b.pattern[id][s] && this.tuning?.id === id && this.tuning.step === s);
-    cell.title = own ? `Nur dieser Schlag: ${tuneText(own)}` : '';
+    const fx = b.hitFx[id]?.[s];
+    this._paintFxMark(cell, fx);
+    cell.title = own || fx ? `Nur dieser Schlag: ${[own && tuneText(own), fx && fxText(fx)].filter(Boolean).join(' · ')}` : '';
+  }
+
+  _paintFxMark(cell, fx) {
+    cell.classList.toggle('fx', !!fx);
+    if (fx) cell.style.setProperty('--fx', fxStripes(fx)); else cell.style.removeProperty('--fx');
   }
 
   // ---------- Sound verändern (höher/tiefer, kürzer/länger, weicher/härter) ----------
@@ -617,6 +632,7 @@ export class Editor {
   _openTune(id, step) {
     const wasOpen = !!this.tuning;
     this.tuning = { id, step };
+    this.fxFor = null;
     if (SYNTH_BY_ID[id]) this.curSound = id;
     this._renderTuned();
     this._keepGridVisible(wasOpen);
@@ -625,7 +641,7 @@ export class Editor {
   // Verdeckt das Feld unten die Zeile, um die es geht, rückt die Seite so weit hoch, dass man sie sieht.
   // Beim ersten Öffnen kommt möglichst das ganze Raster mit ins Bild.
   _keepGridVisible(rowOnly) {
-    const synth = !!SYNTH_BY_ID[this.tuning.id];
+    const synth = !!SYNTH_BY_ID[this._dockSound()];
     const sec = synth ? this.secs.notes : this.secs.drums;
     const row = sec.querySelector('.cell.picked')?.parentElement || sec.querySelector(synth ? '.ed-sec-head' : '.ed-row.tuning');
     const free = window.innerHeight - this.dock.offsetHeight - 12;
@@ -636,8 +652,9 @@ export class Editor {
 
   // Gibt zurück, ob etwas offen war (für Esc).
   closeTune() {
-    if (!this.tuning) return false;
+    if (!this.tuning && !this.fxFor) return false;
     this.tuning = null;
+    this.fxFor = null;
     this._renderTuned();
     return true;
   }
@@ -647,6 +664,103 @@ export class Editor {
     this._renderTune();
     if (!this.secs.drums.hidden) this._renderDrums();
     if (!this.secs.notes.hidden) this._renderNotes();
+  }
+
+  // Der Sound, um den es im Feld unten gerade geht (null = keiner oder der ganze Baustein).
+  _dockSound() { return this.tuning?.id ?? (this.fxFor === WHOLE ? null : this.fxFor); }
+
+  // ---------- Effekte ----------
+  // Über den ganzen Baustein (b.fx) oder an einzelnen Schlägen und Tönen (b.hitFx und fx am Ton).
+
+  _openFx(scope) {
+    const wasOpen = !this.dock.hidden;
+    this.fxFor = scope;
+    this.tuning = null;
+    if (SYNTH_BY_ID[scope]) this.curSound = scope;
+    this._renderTuned();
+    if (scope !== WHOLE) this._keepGridVisible(wasOpen);
+  }
+
+  // Schlag oder Ton eines Sounds an diesem Step, auch mitten in einem langen Ton.
+  _fxHitAt(id, s) {
+    const b = this.baustein;
+    if (SYNTH_BY_ID[id]) return b.notes.find((n) => n.sound === id && s >= n.s && s < n.s + n.len) || null;
+    return b.pattern[id]?.[s] ? { s, len: 1, fx: b.hitFx[id]?.[s] } : null;
+  }
+
+  _hasFx(scope) {
+    const b = this.baustein;
+    return scope === WHOLE ? !!b.fx : !!b.hitFx[scope] || b.notes.some((n) => n.sound === scope && n.fx);
+  }
+
+  _renderFx() {
+    const b = this.baustein;
+    const scope = this.fxFor;
+    this.fx = fxPanel({
+      scope, steps: b.steps,
+      sounds: [...this._synths(), ...this._drums().map((i) => ({ id: i.id, name: i.name, color: b.color }))],
+      vars: Object.fromEntries(['--steps', '--cell'].map((v) => [v, this.drumGrid.style.getPropertyValue(v)])),
+      color: SYNTH_BY_ID[scope]?.color || b.color,
+      hitAt: (s) => this._fxHitAt(scope, s),
+      get: () => b.fx,
+      set: (fx) => { if (fx) b.fx = fx; else delete b.fx; this._fxChanged(); },
+      setHit: (s, fx) => {
+        if (SYNTH_BY_ID[scope]) {
+          const n = this._fxHitAt(scope, s);
+          if (fx) n.fx = fx; else delete n.fx;
+        } else {
+          const own = (b.hitFx[scope] ||= {});
+          if (fx) own[s] = fx; else delete own[s];
+          if (!Object.keys(own).length) delete b.hitFx[scope];
+        }
+        this._fxChanged();
+      },
+      marked: (id) => this._hasFx(id),
+      empty: (id) => !instrumentUses(b, id),
+      onScope: (id) => this._openFx(id),
+      onPlay: () => this.playBtn.click(),
+      onReset: () => {
+        if (scope === WHOLE) delete b.fx;
+        else {
+          delete b.hitFx[scope];
+          for (const n of b.notes) if (n.sound === scope) delete n.fx;
+        }
+        this._fxChanged();
+      },
+      onClose: () => this.closeTune(),
+      listen: (s) => this._listenFx(s),
+    });
+    this.dock.replaceChildren(this.fx.el);
+    this.updatePlayButton();
+    this._alignHits();
+  }
+
+  _fxChanged() {
+    resolveAll(this.song);
+    if (!this.secs.notes.hidden) this._paintNotes(); else this._paintFx();
+    this._drums().forEach((inst, i) => this.drumCells[i]?.forEach((cell, s) => this._paintHit(cell, inst.id, s)));
+    this.onChange();
+  }
+
+  // Knopf oben und das offene Feld an den Baustein anpassen.
+  _paintFx() {
+    const b = this.baustein;
+    this.fxBtn.setAttribute('aria-expanded', String(!!this.fxFor));
+    this.fxBtn.classList.toggle('changed', [WHOLE, ...b.instruments].some((id) => this._hasFx(id)));
+    this.fxBtn.title = 'Verzerrung, Filter, Echo und Hall: über den ganzen Baustein oder auf einzelne Schläge und Töne' + (b.fx ? `\nGanzer Baustein: ${fxText(b.fx)}` : '');
+    this.fx?.paint();
+  }
+
+  // Nach dem Loslassen einmal anspielen: den veränderten Schlag, beim ganzen Baustein den ersten. Läuft schon etwas, hört man es dort.
+  _listenFx(s) {
+    if (this.player.playing) return;
+    const b = this.baustein;
+    const first = (id) => Array.from({ length: b.steps }, (_, i) => i).find((i) => this._fxHitAt(id, i));
+    const id = this.fxFor === WHOLE ? b.instruments.find((x) => instrumentUses(b, x)) : this.fxFor;
+    if (!id) return;
+    const hit = this._fxHitAt(id, s ?? first(id));
+    if (SYNTH_BY_ID[id]) this._previewNote(hit.p, hit.len, noteLevel(hit), noteTune(b, hit), noteFx(b, hit), id);
+    else this.sound.play(id, undefined, 1, hitTune(b, id, hit.s), hitFx(b, id, hit.s));
   }
 
   // Der Ton, für den die Regler gerade gelten (nur bei Bass und Synth, wenn ein einzelner gewählt ist).
@@ -662,9 +776,12 @@ export class Editor {
   // Feld mit den Reglern am unteren Rand, darin die Leiste zum Auswählen (ganze Spur oder ein Schlag).
   // Die Leiste hat dieselben Spalten wie das Raster, jeder Schlag steht also genau unter seinem Kästchen.
   _renderTune() {
-    this.dock.hidden = !this.tuning;
+    this.dock.hidden = !this.tuning && !this.fxFor;
     this.dock.replaceChildren();
     this.tuneStrip = null;
+    this.fx = null;
+    if (this.fxFor) this._renderFx();
+    this._paintFx();
     if (!this.tuning) return;
     const b = this.baustein;
     const { id } = this.tuning;
@@ -701,9 +818,10 @@ export class Editor {
   }
 
   _alignHits() {
-    if (!this.tuneStrip) return;
-    const grid = SYNTH_BY_ID[this.tuning.id] ? this.noteGrid : this.drumGrid;
-    this.tuneScroll.scrollLeft = grid.parentElement.scrollLeft;
+    const strip = this.fx ? this.fx.scroller : this.tuneStrip && this.tuneScroll;
+    if (!strip) return;
+    const grid = SYNTH_BY_ID[this._dockSound()] ? this.noteGrid : this.drumGrid;
+    strip.scrollLeft = grid.parentElement.scrollLeft;
   }
 
   // Auswahl-Leiste an die gesetzten Schläge anpassen. Ist der gewählte Schlag weg, gelten die Regler wieder für die ganze Spur.
@@ -777,8 +895,8 @@ export class Editor {
     const { id, step } = this.tuning;
     if (SYNTH_BY_ID[id]) {
       const n = step === null ? null : this._tunedNote();
-      this._previewNote(n ? n.p : 0, n ? n.len : 4, n ? noteLevel(n) : 1, combineTunes(b.tunes[id], n?.tune));
-    } else this.sound.play(id, undefined, 1, step === null ? b.tunes[id] : hitTune(b, id, step));
+      this._previewNote(n ? n.p : 0, n ? n.len : 4, n ? noteLevel(n) : 1, combineTunes(b.tunes[id], n?.tune), n ? noteFx(b, n) : b.fx);
+    } else this.sound.play(id, undefined, 1, step === null ? b.tunes[id] : hitTune(b, id, step), step === null ? b.fx : hitFx(b, id, step));
   }
 
   _tuneChanged() {
@@ -926,7 +1044,7 @@ export class Editor {
     });
     row.addEventListener('pointermove', (e) => { if (row.hasPointerCapture(e.pointerId)) apply(e); });
     row.addEventListener('pointerup', () => {
-      if (changed && !this.player.playing) this._previewNote(changed.p, changed.len, noteLevel(changed), noteTune(b, changed));
+      if (changed && !this.player.playing) this._previewNote(changed.p, changed.len, noteLevel(changed), noteTune(b, changed), noteFx(b, changed));
       changed = null;
     });
     row.addEventListener('dblclick', (e) => {
@@ -964,6 +1082,7 @@ export class Editor {
         this.curSound = syn.id;
         // Offene Regler wandern mit zur gewählten Klangfarbe.
         if (this.tuning && SYNTH_BY_ID[this.tuning.id]) this.tuning = { id: syn.id, step: null };
+        if (SYNTH_BY_ID[this.fxFor]) this.fxFor = syn.id;
         if (!this.player.playing) this._previewNote(0, 4);
         this._renderTune();
         this._renderNotes();
@@ -1054,11 +1173,12 @@ export class Editor {
     const b = this.baustein;
     this._updateClearButtons();
     this._paintTuneHits();
+    this._paintFx();
     const cur = SYNTH_BY_ID[this.curSound];
     this.noteGrid.style.setProperty('--sc', cur.color);
     for (const c of this.noteCells.flat()) {
       if (!c.title) continue;
-      c.classList.remove('on', 'tie', 'end', 'ghost', 'tuned', 'picked');
+      c.classList.remove('on', 'tie', 'end', 'ghost', 'tuned', 'picked', 'fx');
       c.style.removeProperty('--level');
       c.style.removeProperty('--ghost');
       c.title = '';
@@ -1088,6 +1208,7 @@ export class Editor {
         shape(c, mine, s);
         c.classList.toggle('tuned', !!mine.tune && s === mine.s);
         c.classList.toggle('picked', this.tuning?.id === mine.sound && this.tuning.step === mine.s);
+        this._paintFxMark(c, mine.fx);
         c.style.setProperty('--level', String(Math.min(1, noteLevel(mine))));
       } else {
         // Mehrere andere Klangfarben im selben Kästchen teilen es sich in Streifen.
@@ -1096,7 +1217,7 @@ export class Editor {
         const stripes = notes.map((n, i) => `${SYNTH_BY_ID[n.sound].color} ${i * w}% ${(i + 1) * w}%`);
         c.style.setProperty('--ghost', `linear-gradient(to right, ${stripes.join(', ')})`);
       }
-      c.title = notes.map((n) => `${SYNTH_BY_ID[n.sound].name} · ${pitchText(n.p)} · ${percent(noteLevel(n))}${n.tune ? ' · ' + tuneText(n.tune) : ''}`).join('\n');
+      c.title = notes.map((n) => `${SYNTH_BY_ID[n.sound].name} · ${pitchText(n.p)} · ${percent(noteLevel(n))}${n.tune ? ' · ' + tuneText(n.tune) : ''}${n.fx ? ' · ' + fxText(n.fx) : ''}`).join('\n');
     }
     for (const n of b.notes) {
       if (n.sound !== this.curSound) continue;
@@ -1161,19 +1282,20 @@ export class Editor {
     this.onChange();
   }
 
-  _previewNote(p, steps, level = 1, tune = this.baustein.tunes[this.curSound]) {
+  _previewNote(p, steps, level = 1, tune = this.baustein.tunes[this.curSound], fx = this.baustein.fx, id = this.curSound) {
     const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
-    this.sound.playNote(this.curSound, p, steps * sec, undefined, level * soundLevel(this.baustein, this.curSound), tune);
+    this.sound.playNote(id, p, steps * sec, undefined, level * soundLevel(this.baustein, id), tune, fx);
   }
 
   _set(inst, s, v, cell, audible) {
     const b = this.baustein;
     if (b.pattern[inst.id][s] === v) return;
     b.pattern[inst.id][s] = v;
-    if (v && audible && !this.player.playing) this.sound.play(inst.id, undefined, 1, b.tunes[inst.id]);
+    if (v && audible && !this.player.playing) this.sound.play(inst.id, undefined, 1, b.tunes[inst.id], b.fx);
     normalize(b);
     this._paintHit(cell, inst.id, s);
     if (this.tuning?.id === inst.id) this._paintTuneHits();
+    this._paintFx();
     this.onChange();
   }
 
@@ -1233,6 +1355,7 @@ export class Editor {
     const on = this.player.mode === 'baustein' && this.player.bausteinId === this.id;
     this.playBtn.textContent = on ? '■ Stopp' : '► Anhören';
     this.playBtn.classList.toggle('active', on);
+    if (this.fx) this.fx.playBtn.textContent = this.playBtn.textContent;
   }
 
   // Laufende Spalte hervorheben (-1 = keine).
@@ -1242,7 +1365,7 @@ export class Editor {
       this.kbHead.hidden = step < 0;
       this.kbHead.style.left = (step / this.baustein.steps) * 100 + '%';
     }
-    for (const row of [...this.drumCells, ...this.noteCells, this.levelCells]) {
+    for (const row of [...this.drumCells, ...this.noteCells, this.levelCells, ...(this.fx?.cells || [])]) {
       if (this.lastStep >= 0 && row[this.lastStep]) row[this.lastStep].classList.remove('now');
       if (step >= 0 && row[step]) row[step].classList.add('now');
     }

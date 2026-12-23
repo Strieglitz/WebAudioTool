@@ -1,0 +1,155 @@
+// Feld „Effekte“ am unteren Rand des Baustein-Editors, für den ganzen Baustein oder für einzelne Schläge und Töne.
+// Ganzer Baustein: ein Regler pro Effekt. Ein Sound: eine Zeile mit Balken pro Effekt, die genau unter den Kästchen im Raster stehen.
+// Was sich ändert und wie es klingt, regelt der Editor.
+
+import { STEPS_PER_BAR } from './data.js';
+import { LIVE_FX, cleanLiveFx, fxValue } from './live-fx.js';
+
+export const WHOLE = '*'; // Auswahl „Ganzer Baustein“
+
+// scope: WHOLE oder Kennung des Sounds. sounds: [{ id, name, color }]. steps, vars: Länge und Spaltenmaße des Rasters.
+// hitAt(s): { s: Anfang, len, fx } oder null. get/set: Effekte des ganzen Bausteins. setHit(s, fx): die eines Schlags.
+// marked(id): hat dieser Bereich Effekte? empty(id): hat der Sound keine Schläge?
+// Gibt { el, scroller, cells, playBtn, paint } zurück.
+export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, setHit, marked, empty, onScope, onPlay, onReset, onClose, listen }) {
+  const whole = scope === WHOLE;
+  const el = document.createElement('div');
+  el.className = 'tune-panel fx-panel';
+  el.style.setProperty('--tc', color);
+  el.innerHTML = `
+    <div class="fx-head"><strong class="tune-name">Effekte für</strong><div class="fx-scopes" role="group" aria-label="Wofür gelten die Effekte?"></div>
+      <span class="fx-tools"><button class="btn small fx-play" type="button">► Anhören</button>
+      <button class="btn small ghost fx-reset" type="button"></button>
+      <button class="mini-btn fx-close" type="button" title="Schließen (Esc)" aria-label="Effekte schließen">✕</button></span></div>
+    <div class="tune-scroll"></div>
+    <div class="fx-hint muted"></div>`;
+  const $ = (sel) => el.querySelector(sel);
+  const scroller = $('.tune-scroll'), reset = $('.fx-reset'), hint = $('.fx-hint');
+
+  const chips = [{ id: WHOLE, name: 'Ganzer Baustein', color: '#e6e9f0' }, ...sounds].map((x) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn small ed-sound';
+    btn.style.setProperty('--sc', x.color);
+    btn.dataset.scope = x.id;
+    btn.textContent = x.name;
+    btn.title = x.id === WHOLE ? 'Effekte über alles in diesem Baustein legen' : `Effekte auf einzelne Schläge oder Töne von ${x.name} legen`;
+    btn.classList.toggle('on', x.id === scope);
+    btn.setAttribute('aria-pressed', String(x.id === scope));
+    btn.addEventListener('click', () => onScope(x.id));
+    $('.fx-scopes').appendChild(btn);
+    return btn;
+  });
+  reset.textContent = 'Effekte aus';
+  reset.title = whole ? 'Alle Effekte über dem ganzen Baustein ausschalten. Die an einzelnen Schlägen bleiben.' : 'Alle Effekte an den einzelnen Schlägen dieses Sounds ausschalten';
+
+  const labelOf = (effect) => {
+    const label = document.createElement('span');
+    label.className = 'ed-label fx-label';
+    label.textContent = effect.name;
+    label.title = effect.tip + (whole ? '' : '\nBalken hoch- oder runterziehen, seitlich weiterziehen malt über mehrere. Doppelklick: aus.');
+    return label;
+  };
+
+  const sliders = [], cells = [];
+  for (const effect of LIVE_FX) {
+    const { key, both } = effect;
+    const row = document.createElement(whole ? 'label' : 'div');
+    row.style.setProperty('--fc', effect.color);
+    row.dataset.fx = key;
+    scroller.appendChild(row);
+    if (whole) {
+      row.className = 'fx-row';
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = both ? '-100' : '0';
+      input.max = '100';
+      input.title = 'Doppelklick: aus';
+      input.setAttribute('aria-label', `${effect.name}, ganzer Baustein`);
+      const val = document.createElement('output');
+      const change = (v) => set(cleanLiveFx({ ...get(), [key]: both && Math.abs(v) < 5 ? 0 : v / 100 }));
+      input.addEventListener('input', () => change(Number(input.value)));
+      input.addEventListener('change', () => { paint(); listen(); });
+      input.addEventListener('dblclick', () => { change(0); paint(); });
+      // Nach dem Ziehen den Fokus abgeben, damit die Leertaste wieder abspielt.
+      input.addEventListener('pointerup', () => input.blur());
+      row.append(labelOf(effect), input, val);
+      sliders.push({ effect, input, val });
+      continue;
+    }
+    row.className = 'ed-row fx-lane';
+    row.classList.toggle('both', !!both);
+    for (const [name, v] of Object.entries(vars)) row.style.setProperty(name, v);
+    row.appendChild(labelOf(effect));
+    const lane = Array.from({ length: steps }, (_, s) => {
+      const cell = document.createElement('div');
+      cell.className = 'fx-cell';
+      if (s % STEPS_PER_BAR === 0 && s > 0) cell.classList.add('bar-start');
+      row.appendChild(cell);
+      return cell;
+    });
+    cells.push(lane);
+    const at = (e) => hitAt(lane.findIndex((c) => e.clientX < c.getBoundingClientRect().right));
+    const put = (hit, v) => { if ((hit.fx?.[key] || 0) !== v) setHit(hit.s, cleanLiveFx({ ...hit.fx, [key]: v })); };
+    let changed = null; // zuletzt veränderter Schlag, während gezogen wird
+    const apply = (e) => {
+      const hit = at(e);
+      if (!hit) return;
+      const r = lane[0].getBoundingClientRect();
+      const part = Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height));
+      const v = Math.round((both ? part * 2 - 1 : part) * 20) / 20; // in Schritten von 5 %
+      put(hit, Math.abs(v) <= 0.1 ? 0 : v);
+      changed = hit.s;
+    };
+    row.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !e.target.classList.contains('fx-cell')) return;
+      e.preventDefault();
+      row.setPointerCapture(e.pointerId);
+      changed = null;
+      apply(e);
+    });
+    row.addEventListener('pointermove', (e) => { if (row.hasPointerCapture(e.pointerId)) apply(e); });
+    row.addEventListener('pointerup', () => { if (changed !== null) listen(changed); changed = null; });
+    row.addEventListener('dblclick', (e) => {
+      const hit = e.clientX >= lane[0].getBoundingClientRect().left && at(e);
+      if (hit) put(hit, 0);
+    });
+  }
+
+  // Alles an den Baustein anpassen: Regler, Balken und welche Bereiche Effekte haben.
+  function paint() {
+    for (const btn of chips) {
+      const id = btn.dataset.scope;
+      btn.classList.toggle('used', marked(id));
+      // Sounds ohne Schläge weglassen, damit die Auswahl kurz bleibt.
+      btn.hidden = id !== WHOLE && id !== scope && empty(id);
+    }
+    reset.disabled = !marked(scope);
+    hint.textContent = whole ? '' : empty(scope) ? 'Hier gibt es noch keine Schläge oder Töne. Setz zuerst welche im Raster.' : '';
+    for (const { effect, input, val } of sliders) {
+      const v = get()?.[effect.key] || 0;
+      input.value = String(Math.round(v * 100));
+      val.textContent = fxValue(effect, v);
+    }
+    cells.forEach((lane, i) => {
+      const effect = LIVE_FX[i];
+      lane.forEach((cell, s) => {
+        const hit = hitAt(s);
+        const v = hit?.fx?.[effect.key] || 0;
+        cell.classList.toggle('hit', !!hit);
+        cell.classList.toggle('on', !!v);
+        cell.classList.toggle('tie', !!hit && s > hit.s);
+        cell.style.setProperty('--h', Math.abs(v) * (effect.both ? 50 : 100) + '%');
+        cell.style.setProperty('--from', effect.both ? (v < 0 ? 50 + v * 50 : 50) + '%' : '0%');
+        cell.title = hit ? `${effect.name}: ${fxValue(effect, v)}` : '';
+      });
+    });
+  }
+
+  const playBtn = $('.fx-play');
+  playBtn.addEventListener('click', onPlay);
+  reset.addEventListener('click', onReset);
+  $('.fx-close').addEventListener('click', onClose);
+  paint();
+  return { el, scroller, cells, playBtn, paint };
+}

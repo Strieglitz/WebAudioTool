@@ -560,6 +560,109 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true }); }
   },
 
+  'Effekte über den Baustein und auf einzelne Schläge und Töne legen': async (page) => {
+    const saved = async () => {
+      await wait(500); // gespeichert wird kurz danach
+      return page.evaluate(() => {
+        const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+        return Object.values(JSON.parse(localStorage.getItem(`webaudiotool.song.${current}`)).bausteine).at(-1);
+      });
+    };
+    await press(page, 'Neuer Baustein', '#library');
+    for (const name of ['Kick', 'Acid']) {
+      await page.click('.ed-add-btn');
+      await press(page, name, '.ed-adds');
+      await scrolled(page);
+    }
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(6)');
+    await page.click('.ed-notes .ed-row:nth-child(5) .cell:nth-child(4)');
+    const plain = await saved();
+    assert.ok(!('fx' in plain) && !('hitFx' in plain) && !('fx' in plain.notes[0]), 'ohne Effekte darf nichts davon im Song stehen');
+
+    // Ganzer Baustein: Hall in die Mitte ziehen.
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await hears(page, 'Hall einstellen', () => page.click('[data-fx="room"] input'));
+    assert.equal((await saved()).fx.room, 0.5);
+
+    // Ein Sound: der Balken steht genau unter seinem Kästchen und gilt nur für diesen Schlag.
+    const bar = async (scope, fx, step, part) => {
+      if (scope) { await page.click(`.fx-scopes [data-scope="${scope}"]`); await scrolled(page); }
+      const box = await (await page.$(`[data-fx="${fx}"] .fx-cell:nth-child(${step + 2})`)).boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height * (1 - part));
+      return box;
+    };
+    const kick = plain.instruments[0];
+    const box = await bar(kick, 'echo', 4, 0.8);
+    const cell = await (await page.$('.ed-drums .ed-row:nth-child(2) .cell:nth-child(6)')).boundingBox();
+    assert.ok(Math.abs(cell.x - box.x) < 1.5 && Math.abs(cell.width - box.width) < 1.5, 'die Balken stehen nicht unter den Kästchen');
+    await bar(null, 'drive', 1, 0.8); // hier ist kein Schlag
+    await bar('acid', 'filter', 2, 0.2);
+    let b = await saved();
+    assert.deepEqual(Object.keys(b.hitFx[kick]), ['4'], 'der Effekt gilt nicht nur für einen Schlag');
+    assert.ok(Math.abs(b.hitFx[kick][4].echo - 0.8) < 0.06);
+    assert.ok(b.notes[0].fx.filter < -0.5, 'nach unten muss dumpf sein');
+    assert.equal((await page.$$('.ed-drums .cell.fx')).length, 1, 'der Schlag ist im Raster nicht markiert');
+    assert.equal((await page.$$('.ed-notes .cell.fx')).length, 1, 'der Ton ist im Raster nicht markiert');
+    await quiet(page, 'nach dem Einstellen');
+    await hears(page, 'Baustein mit Effekten', () => page.click('.fx-play'));
+    await page.click('.fx-play');
+
+    // Esc, Kopie, Neuladen und Ausschalten.
+    await page.keyboard.press('Escape');
+    assert.ok(await page.$eval('.ed-dock', (el) => el.hidden), 'Esc schließt die Effekte nicht');
+    await page.click('.ed-dup');
+    const copy = await saved();
+    assert.deepEqual([copy.fx, copy.hitFx, copy.notes], [b.fx, b.hitFx, b.notes], 'die Kopie hat andere Effekte');
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id]');
+    await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
+    await scrolled(page);
+    await page.click('.ed-fx');
+    await scrolled(page);
+    assert.equal(await page.$eval('[data-fx="room"] input', (el) => el.value), '50');
+    await page.click('.fx-reset');
+    b = await saved();
+    assert.ok(!b.fx && b.hitFx[kick], '„Effekte aus“ gilt nur für den ganzen Baustein');
+  },
+
+  'Jeder Effekt verändert jede Sorte Sound und bleibt gut laut': async (page) => {
+    const { bad, tails, merged } = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const { loudest } = await import('./js/dsp.js');
+      const { isSynth } = await import('./js/instruments.js');
+      const { combineFx } = await import('./js/live-fx.js');
+      const render = async (id, fx) => {
+        const s = new Sound();
+        s._setup(new OfflineAudioContext(2, 44100 * 5, 44100));
+        // Erst einmal ohne Effekt: der allererste Klang kommt leiser, weil der Kompressor noch einregelt.
+        for (const [t, x] of [[0, undefined], [2, fx]]) {
+          if (isSynth(id)) s.playNote(id, 0, 0.3, t, 1, undefined, x); else s.play(id, t, 1, undefined, x);
+        }
+        return (await s.ctx.startRendering()).getChannelData(0).slice(44100 * 2);
+      };
+      const bad = [], tails = {};
+      for (const id of ['kick', 'gabber', 'clap', 'snare', 'hat', 'acid', 'hardbass', 'stab', 'hoover']) {
+        const plain = await render(id), dry = loudest(plain, 44100);
+        const late = (d) => loudest(d.slice(26460, 52920), 44100) / dry; // was nach 0,6 Sekunden noch klingt
+        for (const fx of [{ drive: 0.5 }, { drive: 1 }, { filter: -0.5 }, { filter: 0.5 }, { echo: 1 }, { room: 0.5 }, { room: 1 }]) {
+          const d = await render(id, fx), name = `${id} ${JSON.stringify(fx)}`;
+          const ratio = loudest(d, 44100) / dry;
+          if (!(ratio > ('filter' in fx ? 0.02 : 0.35) && ratio < 1.8)) bad.push(`${name}: ${ratio.toFixed(2)}× so laut`);
+          tails[name] = [late(d), late(plain)];
+        }
+      }
+      return { bad, tails, merged: [combineFx({ room: 0.5 }, { room: 0.5, filter: -0.4 }), combineFx(undefined, undefined) ?? null] };
+    });
+    assert.deepEqual(bad, [], 'zu leise oder zu laut');
+    for (const [name, [tail, before]] of Object.entries(tails)) {
+      if (/echo|room/.test(name)) assert.ok(tail > 0.01 && tail > before * 4, `${name}: klingt nicht nach (${tail.toFixed(4)})`);
+      else assert.ok(tail < 0.06, `${name}: klingt zu lange (${tail.toFixed(4)})`);
+    }
+    assert.deepEqual(merged, [{ filter: -0.4, room: 0.75 }, null]);
+  },
+
   'Nirgends Emojis': async (page) => {
     // Alles, was die Seite geladen hat, also auch Texte, die erst später erscheinen.
     const found = await page.evaluate(async () => {

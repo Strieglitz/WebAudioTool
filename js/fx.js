@@ -5,8 +5,8 @@
 //
 // Es gibt zwei Sorten Effekte:
 //   - prepare(): braucht die ganze Aufnahme am Stück (rückwärts, höher/tiefer, stottern),
-//   - connectFx(): Kette aus Web-Audio-Bausteinen (Verzerrung, Filter, Echo, Hall …). Die könnte man später genauso
-//     live hinter einen anderen Sound oder einen ganzen Baustein hängen.
+//   - connectFx(): Kette aus Web-Audio-Bausteinen (Verzerrung, Filter, Echo, Hall …).
+// Effekte auf Bausteinen, Schlägen und Tönen stehen in live-fx.js.
 //
 // Gespeicherte Aufnahmen stehen mit ihren Werten in Songs: Kennungen und Schlüssel nie ändern.
 
@@ -310,7 +310,7 @@ function drive(ctx, from, amount) {
   return from.connect(low).connect(shaper).connect(high);
 }
 
-function filter(ctx, from, v) {
+export function filter(ctx, from, v) {
   if (v < 0) {
     const hz = 9000 * Math.pow(250 / 9000, -v);
     return from.connect(eq(ctx, 'lowpass', hz, 0.9)).connect(eq(ctx, 'lowpass', hz, 0.7));
@@ -368,7 +368,7 @@ function room(ctx, from, amount, seconds) {
 }
 
 // So klingt ein Händeklatschen im Raum: Rauschen, das ausklingt und dabei dumpfer wird.
-function roomSound(ctx, seconds) {
+export function roomSound(ctx, seconds) {
   const rate = ctx.sampleRate, n = Math.ceil(seconds * rate), first = Math.round(0.012 * rate);
   const buffer = ctx.createBuffer(2, n, rate);
   const noise = seededNoise();
