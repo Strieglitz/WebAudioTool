@@ -76,6 +76,25 @@ async function resultOk(page, what) {
   assert.ok(h > 10, `${what}: die Welle ist leer`);
 }
 
+// Neuer Baustein, in dem nur dieser Bass oder Synth steckt.
+async function synthBaustein(page, name) {
+  await press(page, 'Neuer Baustein', '#library');
+  await page.click('.ed-add-btn');
+  await press(page, name, '.ed-adds');
+  await page.waitForSelector('.ed-notes .cell');
+  await scrolled(page);
+}
+
+// Der gespeicherte Song und darin der neueste Baustein. Gespeichert wird kurz nach jeder Änderung.
+async function saved(page) {
+  await wait(500);
+  return page.evaluate(() => {
+    const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+    return JSON.parse(localStorage.getItem(`webaudiotool.song.${current}`));
+  });
+}
+const savedBaustein = async (page) => Object.values((await saved(page)).bausteine).at(-1);
+
 export const CHECKS = {
   'Song abspielen und stoppen': async (page) => {
     await hears(page, 'Song', () => page.click('#play'));
@@ -506,6 +525,96 @@ export const CHECKS = {
       assert.equal(await knobs(), start);
       await page.click('.kit-close');
     }
+  },
+
+  'Fertige Töne am rechten Rand länger und kürzer ziehen': async (page) => {
+    await synthBaustein(page, 'Sub-Bass');
+    const cell = async (s) => (await page.$(`.ed-notes .ed-row:nth-child(4) .cell:nth-child(${s + 2})`)).boundingBox();
+    const lengths = async () => (await savedBaustein(page)).notes?.map((n) => [n.s, n.len]) ?? [];
+    const click = async (s, part = 0.4) => { const c = await cell(s); await page.mouse.click(c.x + c.width * part, c.y + c.height / 2); };
+    const drag = async (from, to) => {
+      const a = await cell(from), b = await cell(to);
+      await page.mouse.move(a.x + a.width - 4, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width - 4, b.y + 60, { steps: 6 }); // schräg gezogen: die Höhe bleibt trotzdem
+      await page.mouse.up();
+    };
+    await click(2);
+    await click(10);
+    assert.deepEqual(await lengths(), [[2, 1], [10, 1]]);
+    const { p } = (await savedBaustein(page)).notes[0];
+    await hears(page, 'Ton nach dem Ziehen', () => drag(2, 6));
+    assert.deepEqual(await lengths(), [[2, 5], [10, 1]], 'der Ton wird nicht länger');
+    await drag(6, 3);
+    assert.deepEqual(await lengths(), [[2, 2], [10, 1]], 'der Ton wird nicht kürzer');
+    await drag(3, 13);
+    assert.deepEqual(await lengths(), [[2, 8], [10, 1]], 'der Ton hört nicht beim nächsten auf');
+    await drag(10, 15);
+    assert.deepEqual(await lengths(), [[2, 8], [10, 6]], 'der Ton geht nicht bis zum Ende');
+    assert.ok((await savedBaustein(page)).notes.every((n) => n.p === p), 'die Tonhöhe hat sich verändert');
+    // Ein Klick entfernt den Ton weiterhin, in der Mitte und am Rand.
+    await click(4);
+    assert.deepEqual(await lengths(), [[10, 6]], 'Klick entfernt den Ton nicht');
+    await click(15, 0.95);
+    assert.deepEqual(await lengths(), [], 'Klick auf den Rand entfernt den Ton nicht');
+  },
+
+  '„Ausklingen“ lässt kurze Töne ausklingen, bis der nächste kommt': async (page) => {
+    await synthBaustein(page, 'Sub-Bass');
+    const click = (row, s) => page.click(`.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`);
+    await click(4, 0);
+    // Mitschreiben, wie lang jeder Ton gespielt wird.
+    await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const play = Sound.prototype.playNote;
+      window.played = [];
+      Sound.prototype.playNote = function (id, p, dur, ...rest) { window.played.push(dur); return play.call(this, id, p, dur, ...rest); };
+    });
+    const step = 60 / (await saved(page)).tempo / 4;
+    const near = (a, b) => Math.abs(a - b) < 0.002;
+    // Baustein abspielen und die Dauer der ersten Töne zurückgeben.
+    const lengths = async (n) => {
+      await page.evaluate(() => { window.played = []; });
+      await page.click('.ed-play');
+      await page.waitForFunction((k) => window.played.length >= k, {}, n);
+      await page.click('.ed-play');
+      return page.evaluate(() => window.played);
+    };
+    const pressed = () => page.$eval('.ed-ring', (el) => el.getAttribute('aria-pressed'));
+    assert.equal(await pressed(), 'false', 'der Schalter ist von allein an');
+    assert.equal((await savedBaustein(page)).ring, undefined);
+    let [a, b] = await lengths(1);
+    assert.ok(near(a, step), `aus: ${a} s statt ein Step`);
+
+    await page.click('.ed-ring');
+    assert.equal(await pressed(), 'true');
+    [a] = await lengths(1);
+    assert.ok(near(a, 0.5), `an: ${a} s statt 0,5`);
+    // Ein Ton zwei Steps weiter beendet den ersten.
+    await click(6, 2);
+    [a, b] = await lengths(2);
+    assert.ok(near(a, 2 * step) && near(b, 0.5), `mit nächstem Ton: ${a} und ${b} s`);
+    // Der Ton auf dem letzten Step klingt über das Ende hinaus, bis die Schleife wieder vorn anfängt.
+    await click(6, 2);
+    await click(4, 0);
+    await click(4, 2);
+    await click(4, 15);
+    [a, b] = await lengths(2);
+    assert.ok(near(b, 3 * step), `letzter Step: ${b} s statt 3 Steps bis zum ersten Ton`);
+
+    // Bleibt gespeichert, gilt auch für eine Kopie und lässt sich wieder ausschalten.
+    assert.equal(Object.keys((await savedBaustein(page)).ring).length, 1);
+    await page.click('.ed-dup');
+    assert.equal(await pressed(), 'true', 'die Kopie klingt anders');
+    await wait(500);
+    await page.reload();
+    await page.waitForSelector('#library .card');
+    await (await page.$$('#library .card:not(.add-card)')).at(-1).click();
+    await page.waitForSelector('.ed-ring', { visible: true });
+    assert.equal(await pressed(), 'true', 'nach dem Neuladen ist der Schalter aus');
+    await scrolled(page);
+    await page.click('.ed-ring');
+    assert.equal((await savedBaustein(page)).ring, undefined);
   },
 
   'Selbst gebauter Bass im Baustein': async (page) => {

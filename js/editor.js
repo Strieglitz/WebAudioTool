@@ -18,6 +18,7 @@ import { WHOLE, fxPanel } from './fx-panel.js';
 import { fxStripes, fxText } from './live-fx.js';
 import { combineTunes, tuneText } from './tune.js';
 import { listLibrary } from './samples.js';
+import { ringSec } from './sounds.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, speedOf, volumeOf } from './placement.js';
 
 export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
@@ -140,7 +141,7 @@ export class Editor {
       </div>
       <div class="ed-sec ed-sec-notes">
         <div class="ed-sec-head">
-          <span class="ed-sec-title" title="Klick: Ton setzen oder wegnehmen&#10;Nach rechts ziehen: länger&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
+          <span class="ed-sec-title" title="Klick: Ton setzen oder wegnehmen&#10;Nach rechts ziehen: länger&#10;Am rechten Rand eines Tons ziehen: länger oder kürzer&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
           <div class="ed-sounds"></div>
           <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
@@ -316,10 +317,13 @@ export class Editor {
 
     // Malen im Raster: Klicken schaltet um, Ziehen malt weiter mit demselben Wert.
     this.paint = null;
+    window.addEventListener('pointermove', (e) => { if (this.noteResize) this._resizeTo(e.clientX); });
     window.addEventListener('pointerup', () => {
       this.paint = null;
       this.noteDrag = null;
+      this._endResize(true);
     });
+    window.addEventListener('pointercancel', () => this._endResize(false));
   }
 
   // Drum-Zeilen und Klangfarben, die in diesem Baustein sind.
@@ -950,7 +954,7 @@ export class Editor {
   // ---------- Bass/Synth: Ton-Raster ----------
   // Eine Zeile pro Tonhöhe, oben hoch, unten tief. 0 ist der Grundton.
   // Klick auf ein leeres Feld setzt einen Ton, weiterziehen macht ihn länger (oder höher/tiefer).
-  // Klick auf einen Ton entfernt ihn. Es klingt immer nur ein Ton gleichzeitig.
+  // Klick auf einen Ton entfernt ihn, am rechten Rand ziehen ändert seine Länge. Es klingt immer nur ein Ton gleichzeitig.
 
   _renderNotes() {
     const b = this.baustein;
@@ -990,8 +994,13 @@ export class Editor {
           e.preventDefault();
           if (e.button) return;
           cell.releasePointerCapture?.(e.pointerId);
-          this._notePress(p, s);
+          const end = this._noteEndAt(p, s, cell, e.clientX);
+          if (!end) { this._notePress(p, s); return; }
+          this.noteResize = { note: end, moved: false };
+          g.classList.add('resizing');
         });
+        cell.addEventListener('pointermove', (e) => cell.classList.toggle('at-end', !!this._noteEndAt(p, s, cell, e.clientX)));
+        cell.addEventListener('pointerleave', () => cell.classList.remove('at-end'));
         cell.addEventListener('pointerenter', () => this._noteDragTo(p, s));
         row.appendChild(cell);
         rowCells.push(cell);
@@ -1100,8 +1109,27 @@ export class Editor {
     const tools = document.createElement('span');
     tools.className = 'ed-sound-tools';
     tools.style.setProperty('--sc', syn.color);
-    tools.append(this._soundLevel(syn), this._tuneButton(syn), clear, this._removeButton(syn));
+    tools.append(this._soundLevel(syn), this._tuneButton(syn), this._ringButton(syn), clear, this._removeButton(syn));
     this.soundTabs.appendChild(tools);
+  }
+
+  // Schalter „Ausklingen“: kurze Töne dieser Klangfarbe klingen aus, statt mit ihrem Balken zu enden. Nur in diesem Baustein.
+  _ringButton(syn) {
+    const b = this.baustein;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mini-btn ed-ring';
+    btn.textContent = 'Ausklingen';
+    btn.title = `An: Auch kurze Töne von ${syn.name} klingen ganz aus, höchstens bis zum nächsten Ton.\nAus: Der Ton endet mit seinem Balken.\nGilt nur in diesem Baustein.`;
+    btn.setAttribute('aria-pressed', String(!!b.ring[syn.id]));
+    btn.addEventListener('click', () => {
+      if (b.ring[syn.id]) delete b.ring[syn.id]; else b.ring[syn.id] = true;
+      btn.setAttribute('aria-pressed', String(!!b.ring[syn.id]));
+      resolveAll(this.song);
+      this.onChange();
+      if (!this.player.playing) this._previewNote(0, 1);
+    });
+    return btn;
   }
 
   // Clear-Knopf: löscht nach einer Rückfrage alle Töne, für die match(n) gilt.
@@ -1232,6 +1260,43 @@ export class Editor {
     }
   }
 
+  // Der Ton der gewählten Klangfarbe, wenn die Maus an seinem rechten Rand ist.
+  _noteEndAt(p, s, cell, x) {
+    const note = this.baustein.notes.find((n) => n.sound === this.curSound && n.p === p && s === n.s + n.len - 1);
+    if (!note) return null;
+    const { right, width } = cell.getBoundingClientRect();
+    return right - x <= Math.min(12, width * 0.35) ? note : null;
+  }
+
+  // Das Ende des Tons springt auf die Step-Grenze, die der Maus am nächsten ist. Beim nächsten Ton derselben Klangfarbe ist Schluss.
+  _resizeTo(x) {
+    const d = this.noteResize, b = this.baustein;
+    if (!b?.notes.includes(d.note)) { this.noteResize = null; return; }
+    const { note } = d;
+    const next = b.notes.reduce((m, n) => (n.sound === note.sound && n.s > note.s ? Math.min(m, n.s) : m), b.steps);
+    const cells = this.noteCells[0];
+    const off = (s) => Math.abs(cells[s].getBoundingClientRect().right - x);
+    let last = note.s;
+    for (let s = note.s + 1; s < next; s++) if (off(s) < off(last)) last = s;
+    const len = last - note.s + 1;
+    if (len === note.len) return;
+    note.len = len;
+    d.moved = true;
+    this._notesChanged();
+  }
+
+  // Losgelassen: den Ton in seiner neuen Länge anspielen. Ohne Ziehen war es ein Klick, der den Ton wie überall sonst entfernt.
+  _endResize(done) {
+    const d = this.noteResize;
+    this.noteResize = null;
+    this.noteGrid.classList.remove('resizing');
+    const b = this.baustein;
+    if (!d || !done || !b?.notes.includes(d.note)) return;
+    const { note } = d;
+    if (!d.moved) this._notePress(note.p, note.s);
+    else if (!this.player.playing) this._previewNote(note.p, note.len, noteLevel(note), noteTune(b, note), noteFx(b, note), note.sound);
+  }
+
   _notePress(p, s) {
     const b = this.baustein;
     const snd = this.curSound;
@@ -1268,7 +1333,7 @@ export class Editor {
 
   _notesChanged() {
     const b = this.baustein;
-    const keep = this.noteDrag && this.noteDrag.note;
+    const keep = (this.noteDrag || this.noteResize)?.note;
     b.notes = cleanNotes(b.notes, b.steps);
     // Das Objekt des gerade gezogenen Tons beibehalten, damit das Weiterziehen klappt.
     if (keep) {
@@ -1284,7 +1349,8 @@ export class Editor {
 
   _previewNote(p, steps, level = 1, tune = this.baustein.tunes[this.curSound], fx = this.baustein.fx, id = this.curSound) {
     const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
-    this.sound.playNote(id, p, steps * sec, undefined, level * soundLevel(this.baustein, id), tune, fx);
+    const dur = this.baustein.ring[id] ? ringSec(id, tune, steps * sec) : steps * sec;
+    this.sound.playNote(id, p, dur, undefined, level * soundLevel(this.baustein, id), tune, fx);
   }
 
   _set(inst, s, v, cell, audible) {
