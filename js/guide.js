@@ -34,7 +34,8 @@ const SECTIONS = [
 
   { id: 'timeline', title: 'Zeitleiste', groups: [
     { name: 'Bewegen', rows: [
-      ['Mausrad', 'Zoomen, dort wo die Maus steht'],
+      ['Mausrad', 'Die Seite hoch und runter scrollen, wie überall'],
+      ['`Strg` + Mausrad', 'Zoomen, dort wo die Maus steht'],
       ['`Shift` + Mausrad', 'Seitlich verschieben (oder mit dem Touchpad seitlich wischen)'],
       ['Mittlere Maustaste ziehen', 'Seitlich verschieben'],
       ['Klick ins Lineal', 'Startpunkt setzen (grünes Dreieck). Läuft der Song, springt er dorthin'],

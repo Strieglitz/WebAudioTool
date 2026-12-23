@@ -127,6 +127,70 @@ export const CHECKS = {
     await page.mouse.up();
   },
 
+  'Mausrad scrollt die Seite, mit Strg zoomt es, mit Shift geht es zur Seite': async (page) => {
+    await page.setViewport({ width: 1400, height: 500 }); // kleiner Bildschirm, damit es etwas zu scrollen gibt
+    const middle = async (sel) => {
+      const box = await (await page.$(sel)).boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    // Welche Takte sieht man links und rechts? Ein Klick ins Lineal verrät es.
+    const view = async () => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await scrolled(page);
+      const box = await (await page.$('#timeline')).boundingBox();
+      const bars = [];
+      for (const part of [0.1, 0.9]) {
+        await page.mouse.click(box.x + box.width * part, box.y + 38);
+        bars.push(Number((await text(page, '#position')).match(/Takt (\d+)/)[1]));
+      }
+      return { from: bars[0], span: bars[1] - bars[0] };
+    };
+    const wheel = async (sel, deltaY, key) => {
+      await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center', behavior: 'instant' }), sel);
+      await scrolled(page);
+      const before = await page.evaluate(() => window.scrollY);
+      await page.mouse.move(...await middle(sel));
+      if (key) await page.keyboard.down(key);
+      await page.mouse.wheel({ deltaY });
+      await wait(300);
+      if (key) await page.keyboard.up(key);
+      await scrolled(page);
+      return await page.evaluate(() => window.scrollY) - before;
+    };
+
+    // Das Infofenster zu einem Baustein bleibt beim Scrollen nicht stehen.
+    const tip = () => page.$eval('.tooltip', (el) => !el.hidden);
+    const lane = await (await page.$('#timeline')).boundingBox();
+    for (let y = lane.y + 60; y < 480 && !await tip(); y += 20) await page.mouse.move(lane.x + lane.width * 0.4, y);
+    assert.ok(await tip(), 'über einem Baustein erscheint kein Infofenster');
+    await page.mouse.wheel({ deltaY: 2000 });
+    await wait(300);
+    await scrolled(page);
+    assert.ok(!await tip(), 'das Infofenster bleibt beim Scrollen stehen');
+
+    for (const sel of ['#timeline', '#minimap']) {
+      await page.keyboard.press('0');
+      const whole = await view();
+      assert.ok(await wheel(sel, 120) > 50, `${sel}: das Mausrad scrollt nicht nach unten`);
+      assert.ok(await wheel(sel, -120) < -50, `${sel}: das Mausrad scrollt nicht nach oben`);
+      assert.deepEqual(await view(), whole, `${sel}: das Mausrad allein verändert den Ausschnitt`);
+
+      for (let i = 0; i < 4; i++) assert.equal(await wheel(sel, -120, 'Control'), 0, `${sel}: Strg + Mausrad scrollt die Seite`);
+      const near = await view();
+      assert.ok(near.span < whole.span * 0.6, `${sel}: Strg + Mausrad zoomt nicht hinein`);
+
+      assert.equal(await wheel(sel, 240, 'Shift'), 0, `${sel}: Shift + Mausrad scrollt die Seite`);
+      const right = await view();
+      assert.ok(right.from > near.from, `${sel}: Shift + Mausrad geht nicht nach rechts`);
+      assert.ok(Math.abs(right.span - near.span) <= 1, `${sel}: Shift + Mausrad zoomt`);
+      await wheel(sel, -240, 'Shift');
+      assert.ok((await view()).from < right.from, `${sel}: Shift + Mausrad geht nicht nach links`);
+
+      await wheel(sel, 120, 'Control');
+      assert.ok((await view()).span > near.span, `${sel}: Strg + Mausrad zoomt nicht heraus`);
+    }
+  },
+
   'Abschnitte anlegen, benennen, ändern und löschen': async (page) => {
     const saved = async () => {
       await wait(500); // gespeichert wird kurz danach
