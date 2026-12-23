@@ -575,19 +575,21 @@ export const CHECKS = {
       };
       const bad = [], tails = {};
       for (const id of ['kick', 'gabber', 'clap', 'snare', 'hat', 'acid', 'hardbass', 'stab', 'hoover']) {
-        const dry = loudest(await render(id), 44100);
+        const plain = await render(id), dry = loudest(plain, 44100);
+        const late = (d) => loudest(d.slice(26460, 52920), 44100) / dry; // was nach 0,6 Sekunden noch klingt
         for (const fx of [{ drive: 0.5 }, { drive: 1 }, { filter: -0.5 }, { filter: 0.5 }, { echo: 1 }, { room: 0.5 }, { room: 1 }]) {
           const d = await render(id, fx), name = `${id} ${JSON.stringify(fx)}`;
           const ratio = loudest(d, 44100) / dry;
           if (!(ratio > ('filter' in fx ? 0.02 : 0.35) && ratio < 1.8)) bad.push(`${name}: ${ratio.toFixed(2)}× so laut`);
-          tails[name] = loudest(d.slice(44100, 66150), 44100) / dry; // was nach einer Sekunde noch klingt
+          tails[name] = [late(d), late(plain)];
         }
       }
       return { bad, tails, merged: [combineFx({ room: 0.5 }, { room: 0.5, filter: -0.4 }), combineFx(undefined, undefined) ?? null] };
     });
     assert.deepEqual(bad, [], 'zu leise oder zu laut');
-    for (const [name, tail] of Object.entries(tails)) {
-      if (/echo|room/.test(name)) assert.ok(tail > 0.01, `${name}: klingt nicht nach (${tail.toFixed(4)})`);
+    for (const [name, [tail, before]] of Object.entries(tails)) {
+      if (/echo|room/.test(name)) assert.ok(tail > 0.01 && tail > before * 4, `${name}: klingt nicht nach (${tail.toFixed(4)})`);
+      else assert.ok(tail < 0.06, `${name}: klingt zu lange (${tail.toFixed(4)})`);
     }
     assert.deepEqual(merged, [{ filter: -0.4, room: 0.75 }, null]);
   },
