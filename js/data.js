@@ -5,6 +5,7 @@
 //   - Drum-Schläge (pattern: eine Zeile pro Sound),
 //   - Töne (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps, sound: Klangfarbe, v: Lautstärke (fehlt = 1) }]),
 //   - soundVolumes: Lautstärke pro Klangfarbe nur in diesem Baustein ({ acid: 0.6 }, fehlt = 1),
+//   - ring: Klangfarben, deren kurze Töne in diesem Baustein ausklingen ({ acid: true }, fehlt = der Ton endet mit seinem Balken),
 //   - tunes: Klang-Regler pro Sound nur in diesem Baustein ({ kick: { pitch: 3 } }, siehe tune.js),
 //   - hitTunes: dasselbe für einzelne Schläge ({ kick: { 4: { hard: 0.5 } } }, die Zahl ist der Step). Ein Ton hat seine Regler direkt dabei (tune),
 //   - fx: Effekte über dem ganzen Baustein ({ room: 0.4 }, siehe live-fx.js),
@@ -409,6 +410,7 @@ function serialize(song) {
     if (Object.keys(pattern).length) bausteine[id].pattern = pattern;
     if (b.notes.length) bausteine[id].notes = b.notes;
     if (Object.keys(b.soundVolumes).length) bausteine[id].soundVolumes = b.soundVolumes;
+    if (Object.keys(b.ring).length) bausteine[id].ring = b.ring;
     if (Object.keys(b.tunes).length) bausteine[id].tunes = b.tunes;
     if (Object.keys(b.hitTunes).length) bausteine[id].hitTunes = b.hitTunes;
     if (b.fx) bausteine[id].fx = b.fx;
@@ -531,6 +533,9 @@ export function normalize(b) {
     const v = cleanLevel(levels[id]);
     if (SYNTH_BY_ID[id] && v !== 1) b.soundVolumes[id] = v;
   }
+  const ring = b.ring || {};
+  b.ring = {};
+  for (const id of b.instruments) if (SYNTH_BY_ID[id] && ring[id] === true) b.ring[id] = true;
   const tunes = b.tunes || {}, hitTunes = b.hitTunes || {}, hitFx = b.hitFx || {};
   b.tunes = {};
   b.hitTunes = {};
@@ -697,7 +702,7 @@ export function newBaustein(song, from) {
   if (from) {
     b = { name: from.name + ' Kopie', color: from.color, steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
-      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), hitFx: structuredClone(from.hitFx), volume: from.volume };
+      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, ring: { ...from.ring }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), hitFx: structuredClone(from.hitFx), volume: from.volume };
   } else {
     b = { name: 'Baustein ' + count, color: freshColor(song), steps: 16, instruments: [] };
   }
@@ -755,7 +760,7 @@ export function resolveAll(song) {
     };
     // Eigene Schläge und Töne …
     for (const inst of INSTRUMENTS) b.pattern[inst.id].forEach((on, s) => { if (on) addHit(inst.id, s, 1, 1, hitTune(b, inst.id, s), hitFx(b, inst.id, s)); });
-    const notes = b.notes.map((n) => ({ ...n, vol: vol * noteLevel(n) * soundLevel(b, n.sound), tune: noteTune(b, n), fx: noteFx(b, n) }));
+    const notes = b.notes.map((n) => ({ ...n, vol: vol * noteLevel(n) * soundLevel(b, n.sound), tune: noteTune(b, n), fx: noteFx(b, n), ring: !!b.ring[n.sound] }));
     // … und alles aus den enthaltenen Bausteinen, mit der Lautstärke und dem Tempo ihrer Stelle.
     stack.add(id);
     for (const c of b.children) {

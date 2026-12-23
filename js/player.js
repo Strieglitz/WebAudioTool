@@ -6,6 +6,7 @@ import { STEPS_PER_BEAT } from './data.js';
 import { speedOf, volumeOf } from './placement.js';
 import { tuneKey } from './tune.js';
 import { fxKey } from './live-fx.js';
+import { NOTE_SEC, ringSec, stretchOf } from './sounds.js';
 
 const LOOKAHEAD = 0.12; // Sekunden im Voraus planen
 const TICK_MS = 25;
@@ -77,6 +78,28 @@ export class Player {
 
   _schedule(step, time) {
     if (this.mode === 'loop') { this.loop(step, time); return; }
+    const { hits, notes } = this._at(step);
+    const sec = this.secPerStep;
+    for (const h of hits) this.sound.play(h.id, time + h.at * sec, h.v, h.tune, h.fx);
+    for (const n of notes) {
+      const dur = n.ring ? ringSec(n.sound, n.tune, n.len * sec, this._gap(n, step, notes)) : n.len * sec;
+      this.sound.playNote(n.sound, n.p, dur, time + n.at * sec, n.vol, n.tune, n.fx);
+    }
+  }
+
+  // Sekunden bis zum nächsten Ton derselben Klangfarbe, auch über das Ende des Bausteins hinweg. Sucht nur so weit, wie der Ton klingen kann.
+  _gap(note, step, here) {
+    const sec = this.secPerStep;
+    const max = (NOTE_SEC * stretchOf(note.sound, note.tune)) / sec + note.at;
+    for (let k = 0; k < max; k++) {
+      const next = (k ? this._at(step + k).notes : here).filter((n) => n.sound === note.sound && k + n.at > note.at).map((n) => k + n.at);
+      if (next.length) return (Math.min(...next) - note.at) * sec;
+    }
+    return Infinity;
+  }
+
+  // Alle Schläge und Töne, die in diesem Step anfangen.
+  _at(step) {
     const { bausteine, clips } = this.song;
     // Jeder Klang höchstens einmal pro Zeitpunkt (der lauteste zählt), auch wenn er mehrfach vorkommt.
     // at = Position innerhalb dieses Steps (0 bis 1); durch das Tempo einer Stelle auch zwischen den Steps.
@@ -97,8 +120,8 @@ export class Player {
         }
         for (const n of b.notesAt[i] || []) {
           if (n.s < from || n.s >= to) continue;
-          const note = { sound: n.sound, p: n.p, len: n.len / speed, vol: n.vol * vol, at: (n.s - from) / speed, tune: n.tune, fx: n.fx };
-          if (note.vol > 0) notes.set(`${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`, note);
+          const note = { sound: n.sound, p: n.p, len: n.len / speed, vol: n.vol * vol, at: (n.s - from) / speed, tune: n.tune, fx: n.fx, ring: n.ring };
+          if (note.vol > 0) notes.set(`${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}|${note.ring}`, note);
         }
       }
     };
@@ -110,9 +133,7 @@ export class Player {
       // Sound-Ebene: einzelne Schläge direkt im Song.
       for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
     }
-    const sec = this.secPerStep;
-    for (const h of hits.values()) this.sound.play(h.id, time + h.at * sec, h.v, h.tune, h.fx);
-    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, n.fx);
+    return { hits: [...hits.values()], notes: [...notes.values()] };
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.

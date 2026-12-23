@@ -862,6 +862,11 @@ const KIT_SECONDS = 120;
 // So lang ist ein Ton von Bass und Synth beim Anhören.
 export const NOTE_SEC = 0.5;
 
+// Dauer eines Tons, der ausklingt: so lang wie beim Vorhören, höchstens bis zum nächsten Ton (gap in Sekunden), nie kürzer als sein Balken.
+// Der Regler „länger“ streckt die Dauer beim Abspielen noch, deshalb wird der Platz vorher durch ihn geteilt.
+export const stretchOf = (id, tune) => lengthFactor(sourceOf(id, tune).tune);
+export const ringSec = (id, tune, dur, gap = Infinity) => Math.max(dur, Math.min(NOTE_SEC, gap / stretchOf(id, tune)));
+
 // Regler weicher/härter, je nach Sorte. drive: Verzerrung ganz rechts, louder: um so viel wird sie dabei leiser gestellt.
 // Nach links macht ein Filter dumpfer: von top bis dull (in Hz).
 const HARDNESS = {
