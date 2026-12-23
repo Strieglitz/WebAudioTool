@@ -569,9 +569,11 @@ export const CHECKS = {
       });
     };
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Acid', '.ed-adds');
-    await scrolled(page);
+    for (const name of ['Kick', 'Acid']) {
+      await page.click('.ed-add-btn');
+      await press(page, name, '.ed-adds');
+      await scrolled(page);
+    }
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(6)');
     await page.click('.ed-notes .ed-row:nth-child(5) .cell:nth-child(4)');
