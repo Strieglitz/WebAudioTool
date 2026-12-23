@@ -15,6 +15,8 @@ const kindText = (b) => {
 import { Timeline, ADD_ROW_H } from './timeline.js';
 import { Sound, NOTE_SEC } from './sounds.js';
 import { lengthFactor, tuneText } from './tune.js';
+import { SectionPanel } from './section-panel.js';
+import { addSectionAt, removeSection, sectionColor, sectionText } from './sections.js';
 import { Player } from './player.js';
 import { Guide } from './guide.js';
 import { KitPanel } from './kit-panel.js';
@@ -54,6 +56,20 @@ function changed() {
 const heads = document.getElementById('track-heads');
 function renderHeads() {
   heads.innerHTML = '<div class="head-spacer"></div>';
+  const addSection = document.createElement('button');
+  addSection.type = 'button';
+  addSection.className = 'section-add';
+  addSection.textContent = '+ Abschnitt';
+  addSection.title = 'Ab dem grünen Startpunkt einen Abschnitt wie Intro oder Drop beschriften. Liegt dort schon einer, wird er hier geteilt.';
+  addSection.addEventListener('click', () => {
+    const bar = Math.floor(timeline.cursorBeat / BEATS_PER_BAR);
+    const s = addSectionAt(song, bar);
+    changed();
+    const x = timeline._x(bar * BEATS_PER_BAR);
+    if (x < 0 || x > timeline.width) timeline.centerOn(bar * BEATS_PER_BAR);
+    sectionPanel.open(s);
+  });
+  heads.firstChild.append(addSection);
   if (song.soundLane.pos === 'top') heads.appendChild(soundHead());
   for (const t of song.tracks) {
     const head = document.createElement('div');
@@ -180,6 +196,16 @@ function layoutChanged() {
 const tooltip = document.getElementById('tooltip');
 const taktWort = (n) => (n === 1 ? 'Takt' : 'Takte');
 
+let seekTimer = 0;
+function jumpSong() {
+  clearTimeout(seekTimer);
+  seekTimer = 0;
+  if (player.mode !== 'song') return;
+  player.playSong(timeline.cursorBeat); // hält kurz an und startet neu, deshalb den Knopf wieder auf Stopp stellen
+  updateTransport();
+}
+
+let sectionPanel = null; // kommt gleich nach der Zeitleiste
 const timeline = new Timeline({
   canvas: document.getElementById('timeline'),
   minimap: document.getElementById('minimap'),
@@ -206,17 +232,54 @@ const timeline = new Timeline({
     tooltip.style.left = clientX + 14 + 'px';
     tooltip.style.top = clientY + 14 + 'px';
   },
-  onSeek: (beat) => {
+  // Läuft der Song, springt er mit. Beim Ziehen erst, wenn die Maus kurz ruht, sonst stottert es.
+  onSeek: (beat, dragging) => {
     updatePosition(beat);
-    if (player.mode === 'song') {
-      player.playSong(beat); // hält kurz an und startet neu, deshalb den Knopf wieder auf Stopp stellen
-      updateTransport();
-    }
+    clearTimeout(seekTimer);
+    seekTimer = 0;
+    if (dragging) seekTimer = setTimeout(jumpSong, 120);
+    else jumpSong();
   },
+  onSeekEnd: () => { if (seekTimer) jumpSong(); },
+  onSection: (s) => sectionPanel.open(s),
+  onSectionHover: (info) => {
+    if (!info || (sectionPanel.section && !info.dragging)) { tooltip.hidden = true; return; }
+    const { section: s, clientX, clientY, dragging } = info;
+    tooltip.innerHTML = '';
+    if (s) {
+      const title = document.createElement('strong');
+      title.style.color = sectionColor(s);
+      title.textContent = s.name;
+      tooltip.append(title, document.createElement('br'), sectionText(s, song.tempo));
+    }
+    if (!dragging) {
+      const hint = document.createElement('span');
+      hint.className = 'muted';
+      hint.textContent = s ? 'Klick: Name und Farbe · Rand ziehen: länger / kürzer' : 'Ziehen: neuen Abschnitt anlegen, z. B. Intro oder Drop';
+      if (s) tooltip.append(document.createElement('br'));
+      tooltip.append(hint);
+    }
+    tooltip.hidden = false;
+    tooltip.style.left = clientX + 14 + 'px';
+    tooltip.style.top = clientY + 14 + 'px';
+  },
+  onViewChange: () => sectionPanel?.place(),
   onOpen: (id) => openEditor(id),
   onChange: changed,
   onPreview: (id) => { if (!player.playing) sound.play(id); },
   onSelect: () => renderSelection(),
+});
+sectionPanel = new SectionPanel({
+  root: document.getElementById('section-panel'),
+  getSong: () => song,
+  getX: (bar) => timeline._x(bar * BEATS_PER_BAR),
+  onChange: changed,
+  onPlay: (s) => {
+    timeline.cursorBeat = s.from * BEATS_PER_BAR;
+    player.playSong(timeline.cursorBeat);
+    updateTransport();
+  },
+  onRemove: (s) => { removeSection(song, s); changed(); },
 });
 renderHeads();
 
@@ -543,14 +606,15 @@ function frame() {
   if (player.mode === 'song') {
     const beat = step / STEPS_PER_BEAT;
     timeline.playBeat = beat;
+    timeline.requestDraw();
+    editor.setPlayStep(editor.id ? localStepInSong(editor.id, step) : -1);
+    if (timeline.top?.kind === 'seek') return; // beim Ziehen im Lineal bestimmt die Maus die Stelle
     // Ansicht folgt, wenn die Linie rechts herausläuft.
     if (beat > timeline.startBeat + timeline.visibleBeats * 0.95 || beat < timeline.startBeat) {
       timeline.startBeat = beat - timeline.visibleBeats * 0.05;
       timeline._changed();
     }
-    timeline.requestDraw();
     updatePosition(beat);
-    editor.setPlayStep(editor.id ? localStepInSong(editor.id, step) : -1);
   } else if (player.mode === 'baustein' && editor.id === player.bausteinId) {
     const b = song.bausteine[editor.id];
     editor.setPlayStep(b ? Math.floor(step) % b.steps : -1);

@@ -83,6 +83,104 @@ export const CHECKS = {
     await quiet(page, 'nach dem Stoppen');
   },
 
+  'Im Lineal mit gedrückter Maus wandern': async (page) => {
+    const bar = async () => Number((await text(page, '#position')).match(/Takt (\d+)/)[1]);
+    const box = await (await page.$('#timeline')).boundingBox();
+    const at = (part) => box.x + box.width * part;
+    const y = box.y + 38;
+    await page.mouse.move(at(0.1), y);
+    await page.mouse.down();
+    const seen = [await bar()];
+    for (const part of [0.3, 0.6, 0.4]) {
+      await page.mouse.move(at(part), y, { steps: 4 });
+      seen.push(await bar());
+    }
+    assert.deepEqual(seen, [13, 39, 77, 52], 'der Startpunkt folgt der gedrückten Maus nicht');
+    await page.mouse.up();
+    await page.mouse.move(at(0.8), y);
+    assert.equal(await bar(), 52, 'ohne gedrückte Maus darf sich nichts bewegen');
+
+    // Während der Song läuft: er spielt dort weiter, wo die Maus hingezogen wurde.
+    await page.click('#play');
+    await page.mouse.move(at(0.5), y);
+    await page.mouse.down();
+    await page.mouse.move(at(0.26), y, { steps: 5 });
+    await page.mouse.up();
+    await wait(300);
+    const now = await bar();
+    assert.ok(now >= 34 && now <= 36, `spielt bei Takt ${now} statt ab 34`);
+    assert.match(await text(page, '#play'), /Stopp/);
+    await page.click('#play');
+
+    // Hineingezoomt läuft die Ansicht am Rand mit.
+    await page.keyboard.press('0');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+    await page.mouse.move(at(0.5), y);
+    await page.mouse.down();
+    const start = await bar();
+    await page.mouse.move(at(1) - 2, y, { steps: 3 });
+    const edge = await bar();
+    await wait(1200);
+    assert.ok(await bar() > edge && edge > start, 'die Ansicht läuft am Rand nicht mit');
+    await page.mouse.up();
+  },
+
+  'Abschnitte anlegen, benennen, ändern und löschen': async (page) => {
+    const saved = async () => {
+      await wait(500); // gespeichert wird kurz danach
+      return page.evaluate(() => {
+        const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+        return JSON.parse(localStorage.getItem(`webaudiotool.song.${current}`)).sections.map((s) => [s.name, s.from, s.to, ...(s.color ? [s.color] : [])]);
+      });
+    };
+    await page.click('#song-btn');
+    await page.click('#song-new');
+    await page.keyboard.press('Escape');
+    if (await page.$eval('#song-panel', (el) => !el.hidden)) await page.click('#song-btn');
+    const box = await (await page.$('#timeline')).boundingBox();
+    const x = (bar) => box.x + (bar * box.width) / 64; // ein neuer Song hat 64 Takte
+    const y = box.y + 10;
+    const drag = async (from, to) => {
+      await page.mouse.move(x(from), y);
+      await page.mouse.down();
+      await page.mouse.move(x(to), y, { steps: 5 });
+      await page.mouse.up();
+    };
+    const open = () => page.$eval('#section-panel', (el) => !el.hidden);
+
+    await drag(0.5, 11.5);
+    assert.ok(await open(), 'nach dem Aufziehen fragt nichts nach dem Namen');
+    await page.keyboard.type('Mein Intro');
+    await page.keyboard.press('Enter');
+    assert.ok(!await open(), 'Enter schließt das Fenster nicht');
+    await drag(12.5, 23.5);
+    await press(page, 'Drop', '#section-panel');
+    await page.click('#section-panel [data-color="#06d6a0"]');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await saved(), [['Mein Intro', 0, 12], ['Drop', 12, 24, '#06d6a0']]);
+
+    await drag(12.02, 16); // gemeinsamer Rand
+    await drag(23.98, 32);
+    assert.deepEqual(await saved(), [['Mein Intro', 0, 16], ['Drop', 16, 32, '#06d6a0']]);
+    await drag(40.5, 20); // rückwärts aufziehen hört am Nachbarn auf
+    await page.keyboard.press('Escape');
+    assert.deepEqual((await saved())[2].slice(1), [32, 41]);
+
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await page.mouse.click(x(20), y);
+    assert.equal(await page.$eval('#section-panel input', (el) => el.value), 'Drop');
+    await press(page, 'Löschen', '#section-panel');
+    assert.deepEqual((await saved()).map(([name]) => name), ['Mein Intro', 'Aufbau']);
+
+    // Knopf links: teilt den Abschnitt am Startpunkt.
+    await page.mouse.click(x(8.5), box.y + 38);
+    await page.click('.section-add');
+    await page.keyboard.type('Teil 2');
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await saved()).slice(0, 2), [['Mein Intro', 0, 8], ['Teil 2', 8, 16]]);
+  },
+
   ...Object.fromEntries(['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths'].map((tab) => [`Alle Sounds unter „${tab}“ sind zu hören`, async (page) => {
     await press(page, tab, '#sound-tabs');
     const ids = await page.$$eval('#sound-list .sound-card', (all) => all.map((c) => c.dataset.id));
