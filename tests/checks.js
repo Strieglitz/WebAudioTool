@@ -210,6 +210,54 @@ export const CHECKS = {
     await page.click('.ed-play');
   },
 
+  'Baustein auf der Karte anhören': async (page) => {
+    const play = (id) => `#library [data-id="${id}"] .card-play`;
+    const running = () => page.$$eval('.card-play.active', (all) => all.map((b) => b.closest('.card').dataset.id));
+    const [one, two] = await page.$$eval('#library .card[data-id]', (all) => all.map((c) => c.dataset.id));
+    await hears(page, 'Baustein auf der Karte', () => page.click(play(one)));
+    assert.deepEqual(await running(), [one]);
+    assert.equal(await text(page, play(one)), '■');
+    assert.ok(await page.$eval('#editor', (el) => el.hidden), 'der Editor ist aufgegangen');
+    await page.click(play(one));
+    assert.equal(await text(page, play(one)), '►');
+    await quiet(page, 'nach dem Stoppen');
+
+    // Es läuft immer nur eins: ein anderer Baustein oder der Song löst ab.
+    await page.click(play(one));
+    await page.click(play(two));
+    assert.deepEqual(await running(), [two]);
+    await page.keyboard.press('Space');
+    assert.deepEqual(await running(), [], 'die Leertaste stoppt nicht');
+    await page.click('#play');
+    await page.click(play(two));
+    assert.match(await text(page, '#play'), /Abspielen/, 'der Song-Knopf steht noch auf Stopp');
+    await page.click('#play');
+    assert.deepEqual(await running(), []);
+    await page.click('#play');
+
+    // Karte und Editor zeigen dasselbe an.
+    await page.click(`#library [data-id="${one}"] .card-curve`);
+    await scrolled(page);
+    await page.click('.ed-play');
+    assert.deepEqual(await running(), [one]);
+    await page.click(play(one));
+    assert.match(await text(page, '.ed-play'), /Anhören/);
+    await page.click('.ed-close');
+
+    // Löschen beendet das Anhören. Leere Bausteine haben nichts zum Anhören.
+    await page.click(play(two));
+    await page.click(`#library [data-id="${two}"] .card-bin`);
+    await press(page, 'Löschen', '.card-ask');
+    await quiet(page, 'nach dem Löschen');
+    await press(page, 'Neuer Baustein', '#library');
+    const fresh = await page.$$eval('#library .card[data-id]', (all) => all.at(-1).dataset.id);
+    const clearCells = async () => { while (await page.$('.ed-drums .cell.on')) await page.click('.ed-drums .cell.on'); };
+    await clearCells();
+    assert.ok(await page.$eval(play(fresh), (b) => b.disabled), 'ein leerer Baustein lässt sich abspielen');
+    await page.click('.ed-drums .cell');
+    assert.ok(await page.$eval(play(fresh), (b) => !b.disabled), 'mit einem Schlag muss er abspielbar sein');
+  },
+
   'Baustein auf der Karte löschen': async (page) => {
     const ids = () => page.$$eval('#library .card[data-id]', (all) => all.map((c) => c.dataset.id));
     const asking = () => page.$$eval('.card-ask', (all) => all.length);

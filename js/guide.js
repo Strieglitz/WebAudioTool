@@ -78,6 +78,7 @@ const SECTIONS = [
     { name: 'Bibliothek', rows: [
       ['Karte anklicken', 'Baustein bearbeiten'],
       ['Karte ziehen', 'In die Zeitleiste legen oder in einen offenen Baustein hinein'],
+      ['►', 'Baustein anhören, in Schleife. Noch ein Klick oder die Leertaste stoppt'],
       ['✎', 'Umbenennen'],
       ['✕', 'Löschen, mit Nachfrage. Verschwindet dann auch überall aus dem Song'],
     ] },

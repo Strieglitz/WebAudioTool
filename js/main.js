@@ -572,6 +572,7 @@ function toggleSong() {
 }
 playBtn.addEventListener('click', toggleSong);
 
+player.onStart = updateTransport;
 player.onStop = () => {
   timeline.playBeat = null;
   timeline.requestDraw();
@@ -587,6 +588,7 @@ function updateTransport() {
   playBtn.textContent = on ? '■ Stopp' : '► Abspielen';
   playBtn.classList.toggle('active', on);
   if (editor.id) editor.updatePlayButton();
+  for (const button of library.querySelectorAll('.card-play')) updateCardPlay(button);
 }
 
 function updatePosition(beat) {
@@ -801,12 +803,22 @@ function renderLibrary() {
     if (id === editor.id) card.classList.add('editing');
     card.style.setProperty('--c', b.color);
     card.dataset.id = id;
-    card.title = 'Klicken: bearbeiten · ✎: umbenennen · ✕: löschen · Ziehen: in die Zeitleiste legen';
+    card.title = 'Klicken: bearbeiten · ►: anhören · ✎: umbenennen · ✕: löschen · Ziehen: in die Zeitleiste legen';
     const title = document.createElement('div');
     title.className = 'card-title card-title-row';
     const tname = document.createElement('span');
     tname.className = 'card-name';
     tname.textContent = b.name;
+    const listen = document.createElement('button');
+    listen.type = 'button';
+    listen.className = 'card-play';
+    updateCardPlay(listen, id);
+    listen.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
+    listen.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (player.mode === 'baustein' && player.bausteinId === id) player.stop();
+      else player.playBaustein(id);
+    });
     const pen = document.createElement('button');
     pen.type = 'button';
     pen.className = 'card-pen';
@@ -822,7 +834,7 @@ function renderLibrary() {
     bin.setAttribute('aria-label', `${b.name} löschen`);
     bin.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
     bin.addEventListener('click', (e) => { e.stopPropagation(); askDeleteCard(id); });
-    title.append(tname, pen, bin);
+    title.append(tname, listen, pen, bin);
     const canvas = document.createElement('canvas');
     canvas.className = 'card-curve';
     canvas.width = 160;
@@ -857,6 +869,19 @@ function renderLibrary() {
   });
   adds.appendChild(add);
   library.appendChild(adds);
+}
+
+// ► auf der Karte: spielt den Baustein in Schleife, genau wie „Anhören“ im Editor. Noch ein Klick stoppt.
+function updateCardPlay(button, id = button.closest('.card').dataset.id) {
+  const b = song.bausteine[id];
+  if (!b) return;
+  const on = player.mode === 'baustein' && player.bausteinId === id;
+  const empty = ![b.hitsAt, b.notesAt].some((steps) => Object.values(steps).some((all) => all?.length));
+  button.textContent = on ? '■' : '►';
+  button.classList.toggle('active', on);
+  button.disabled = empty && !on;
+  button.title = on ? 'Stopp (Leertaste)' : 'Anhören (läuft in Schleife)';
+  button.setAttribute('aria-label', `${b.name} ${on ? 'stoppen' : 'anhören'}`);
 }
 
 // Name eines Bausteins direkt auf seiner Karte ändern (Stift-Knopf neben dem Namen), ohne den Editor zu öffnen.
@@ -947,6 +972,7 @@ function closeDeleteAsk() {
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.card-ask')) closeDeleteAsk(); }, true);
 
 function deleteCard(id) {
+  if (player.mode === 'baustein' && player.bausteinId === id) player.stop();
   if (editor.id === id) editor.close();
   editor.back = editor.back.filter((x) => x !== id); // „Zurück“ darf nicht mehr dorthin führen
   timeline.hover = null;

@@ -17,6 +17,7 @@ export class Player {
     this.mode = null;       // null | 'song' | 'baustein' | 'loop'
     this.bausteinId = null;
     this.queue = [];        // geplante Schritte { step, time }
+    this.onStart = () => {};
     this.onStop = () => {};
   }
 
@@ -55,6 +56,7 @@ export class Player {
     this.endTime = Infinity;
     this._tick();
     this._timer = setInterval(() => this._tick(), TICK_MS);
+    this.onStart();
   }
 
   _tick() {
