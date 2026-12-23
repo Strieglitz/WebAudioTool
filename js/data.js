@@ -4,6 +4,7 @@
 // Es gibt nur eine Sorte Baustein. Er hat Name, Farbe, Länge und Lautstärke und kann gleichzeitig enthalten:
 //   - Drum-Schläge (pattern: eine Zeile pro Sound),
 //   - Töne (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps, sound: Klangfarbe, v: Lautstärke (fehlt = 1) }]),
+//     Töne dürfen sich überlappen und über das Ende des Bausteins hinaus klingen,
 //   - soundVolumes: Lautstärke pro Klangfarbe nur in diesem Baustein ({ acid: 0.6 }, fehlt = 1),
 //   - tunes: Klang-Regler pro Sound nur in diesem Baustein ({ kick: { pitch: 3 } }, siehe tune.js),
 //   - hitTunes: dasselbe für einzelne Schläge ({ kick: { 4: { hard: 0.5 } } }, die Zahl ist der Step). Ein Ton hat seine Regler direkt dabei (tune),
@@ -617,8 +618,9 @@ export function removeInstrument(song, b, id) {
   else resolveAll(song);
 }
 
-// Töne aufräumen: nur gültige, nach Start sortiert, pro Klangfarbe ohne Überlappung (ein Ton zur Zeit).
-// Ein Ton, der in den nächsten derselben Klangfarbe hineinragt, wird dort abgeschnitten.
+// Töne aufräumen: nur gültige, nach Start sortiert. Verschiedene Töne dürfen sich überlappen und übers Ende hinaus klingen.
+// Nur derselbe Ton (gleiche Klangfarbe, gleiche Höhe) endet, wo er neu angeschlagen wird, wie eine Taste am Klavier.
+const MAX_NOTE = LENGTHS.at(-1);
 export function cleanNotes(notes, steps) {
   const byStart = new Map();
   for (const n of Array.isArray(notes) ? notes : []) {
@@ -632,12 +634,12 @@ export function cleanNotes(notes, steps) {
     if (tune) note.tune = tune;
     const fx = cleanLiveFx(n.fx);
     if (fx) note.fx = fx;
-    byStart.set(sound + '|' + s, note);
+    byStart.set(`${sound}|${p}|${s}`, note);
   }
   const out = [...byStart.values()].sort((a, b) => a.s - b.s);
   out.forEach((n, i) => {
-    const next = out.slice(i + 1).find((m) => m.sound === n.sound);
-    n.len = Math.min(n.len, (next ? next.s : steps) - n.s);
+    const next = out.slice(i + 1).find((m) => m.sound === n.sound && m.p === n.p);
+    n.len = Math.min(n.len, next ? next.s - n.s : MAX_NOTE);
   });
   return out;
 }
@@ -650,7 +652,7 @@ export function setLength(b, steps) {
   const old = b.steps;
   const notes = [];
   for (let off = 0; off < steps; off += old) {
-    for (const n of b.notes) if (off + n.s < steps) notes.push({ ...n, s: off + n.s });
+    for (const n of b.notes) if (off + n.s < steps) notes.push({ ...n, s: off + n.s, len: steps < old ? Math.min(n.len, steps - n.s) : n.len });
   }
   b.notes = notes;
   for (const inst of INSTRUMENTS) {
@@ -769,7 +771,10 @@ export function resolveAll(song) {
       }
       for (const n of inner.notes) {
         const s = off + n.s / speed;
-        if (s < b.steps) notes.push({ ...n, s, len: Math.min(n.len / speed, b.steps - s), vol: n.vol * cvol * vol, fx: combineFx(b.fx, n.fx) });
+        if (s >= b.steps) continue;
+        // Ragt der enthaltene Baustein selbst über das Ende, wird dort abgeschnitten. Sonst klingen seine Töne ganz aus.
+        const inside = Math.min(n.len, song.bausteine[c.baustein].steps - n.s) / speed;
+        notes.push({ ...n, s, len: s + inside > b.steps + 1e-9 ? b.steps - s : n.len / speed, vol: n.vol * cvol * vol, fx: combineFx(b.fx, n.fx) });
       }
     }
     stack.delete(id);

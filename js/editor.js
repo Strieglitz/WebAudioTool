@@ -63,7 +63,7 @@ export class Editor {
     this.noteCells = [];
     this.fullSec = {};    // Klangfarbe -> so viele Sekunden klingt ein neuer Ton (siehe _measure)
     this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
-    this.tuning = null;   // offene Regler „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur }
+    this.tuning = null;   // offene Regler „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur, p: nur der Ton in dieser Höhe }
     this.fxFor = null;    // offene Effekte: WHOLE = ganzer Baustein, sonst die Kennung eines Sounds. Edit und Effekte sind nie zugleich offen
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
@@ -634,9 +634,9 @@ export class Editor {
     btn.title = 'Sound verändern: höher/tiefer, kürzer/länger, weicher/härter' + (t ? `\nJetzt: ${tuneText(t)}` : '');
   }
 
-  _openTune(id, step) {
+  _openTune(id, step, p) {
     const wasOpen = !!this.tuning;
-    this.tuning = { id, step };
+    this.tuning = { id, step, p };
     this.fxFor = null;
     if (SYNTH_BY_ID[id]) this.curSound = id;
     this._renderTuned();
@@ -686,10 +686,18 @@ export class Editor {
     if (scope !== WHOLE) this._keepGridVisible(wasOpen);
   }
 
+  // Die Töne, für die eine Leiste mit einem Balken pro Step an dieser Stelle gilt: die, die hier zuletzt angefangen haben und noch klingen.
+  // Fangen mehrere zusammen an (ein Akkord), gehören sie alle dazu, der längste zuerst.
+  _group(id, s) {
+    const here = this.baustein.notes.filter((n) => n.sound === id && s >= n.s && s < n.s + n.len);
+    const start = Math.max(...here.map((n) => n.s));
+    return here.filter((n) => n.s === start).sort((x, y) => y.len - x.len);
+  }
+
   // Schlag oder Ton eines Sounds an diesem Step, auch mitten in einem langen Ton.
   _fxHitAt(id, s) {
     const b = this.baustein;
-    if (SYNTH_BY_ID[id]) return b.notes.find((n) => n.sound === id && s >= n.s && s < n.s + n.len) || null;
+    if (SYNTH_BY_ID[id]) return this._group(id, s)[0] || null;
     return b.pattern[id]?.[s] ? { s, len: 1, fx: b.hitFx[id]?.[s] } : null;
   }
 
@@ -711,8 +719,7 @@ export class Editor {
       set: (fx) => { if (fx) b.fx = fx; else delete b.fx; this._fxChanged(); },
       setHit: (s, fx) => {
         if (SYNTH_BY_ID[scope]) {
-          const n = this._fxHitAt(scope, s);
-          if (fx) n.fx = fx; else delete n.fx;
+          for (const n of this._group(scope, s)) if (fx) n.fx = { ...fx }; else delete n.fx;
         } else {
           const own = (b.hitFx[scope] ||= {});
           if (fx) own[s] = fx; else delete own[s];
@@ -764,18 +771,23 @@ export class Editor {
     const id = this.fxFor === WHOLE ? b.instruments.find((x) => instrumentUses(b, x)) : this.fxFor;
     if (!id) return;
     const hit = this._fxHitAt(id, s ?? first(id));
-    if (SYNTH_BY_ID[id]) this._previewNote(hit.p, hit.len, noteLevel(hit), noteTune(b, hit), noteFx(b, hit), id);
+    if (SYNTH_BY_ID[id]) this._previewNotes(this._group(id, hit.s));
     else this.sound.play(id, undefined, 1, hitTune(b, id, hit.s), hitFx(b, id, hit.s));
   }
 
-  // Der Ton, für den die Regler gerade gelten (nur bei Bass und Synth, wenn ein einzelner gewählt ist).
-  _tunedNote() { return this.baustein.notes.find((n) => n.sound === this.tuning.id && n.s === this.tuning.step); }
+  // Die Töne, für die die Regler gerade gelten (nur bei Bass und Synth, wenn ein Step gewählt ist).
+  // Aus der Leiste gewählt sind es alle, die dort anfangen, per Rechtsklick im Raster nur der angeklickte.
+  _tunedNotes() {
+    const { id, step, p } = this.tuning;
+    return this.baustein.notes.filter((n) => n.sound === id && n.s === step && (p === undefined || n.p === p));
+  }
 
   // Gibt es an diesem Step einen Schlag oder den Anfang eines Tons des Sounds, der gerade verändert wird?
   _tuneHitAt(s) {
     const b = this.baustein, { id } = this.tuning;
     if (!SYNTH_BY_ID[id]) return b.pattern[id][s] ? { tune: b.hitTunes[id]?.[s] } : null;
-    return b.notes.find((n) => n.sound === id && n.s === s) || null;
+    const here = b.notes.filter((n) => n.sound === id && n.s === s);
+    return here.find((n) => n.tune) || here[0] || null;
   }
 
   // Feld mit den Reglern am unteren Rand, darin die Leiste zum Auswählen (ganze Spur oder ein Schlag).
@@ -832,7 +844,7 @@ export class Editor {
   // Auswahl-Leiste an die gesetzten Schläge anpassen. Ist der gewählte Schlag weg, gelten die Regler wieder für die ganze Spur.
   _paintTuneHits() {
     if (!this.tuneStrip) return;
-    if (this.tuning.step !== null && !this._tuneHitAt(this.tuning.step)) this.tuning.step = null;
+    if (this.tuning.step !== null && !(SYNTH_BY_ID[this.tuning.id] ? this._tunedNotes().length : this._tuneHitAt(this.tuning.step))) this.tuning.step = null;
     const { step } = this.tuning;
     const [whole, ...hits] = this.tuneStrip.children;
     whole.classList.toggle('on', step === null);
@@ -854,10 +866,10 @@ export class Editor {
     const inst = synth || INSTRUMENTS.find((i) => i.id === id);
     const single = step !== null;
     this.tuneShown = step;
-    const get = () => (!single ? b.tunes[id] : synth ? this._tunedNote()?.tune : b.hitTunes[id]?.[step]);
+    const get = () => (!single ? b.tunes[id] : synth ? this._tunedNotes()[0]?.tune : b.hitTunes[id]?.[step]);
     const set = (t) => {
       if (!single) { if (t) b.tunes[id] = t; else delete b.tunes[id]; }
-      else if (synth) { const n = this._tunedNote(); if (t) n.tune = t; else delete n.tune; }
+      else if (synth) for (const n of this._tunedNotes()) if (t) n.tune = { ...t }; else delete n.tune;
       else {
         const own = (b.hitTunes[id] ||= {});
         if (t) own[step] = t; else delete own[step];
@@ -865,13 +877,14 @@ export class Editor {
       }
       this._tuneChanged();
     };
+    const chord = single && synth && this._tunedNotes().length > 1;
     const src = sourceOf(id);
     this.dock.replaceChildren(tunePanel({
       hits: this.tuneScroll,
       id, name: inst.name,
       color: this.tuneStrip.style.getPropertyValue('--tc'),
       scope: single
-        ? `nur der ${synth ? 'Ton' : 'Schlag'} auf ${posText(step / STEPS_PER_BEAT)}, zusätzlich zur ganzen Spur`
+        ? `nur ${chord ? 'die Töne' : synth ? 'der Ton' : 'der Schlag'} auf ${posText(step / STEPS_PER_BEAT)}, zusätzlich zur ganzen Spur`
         : `ganze Spur in diesem Baustein. Nur ein ${synth ? 'Ton' : 'Schlag'}: in der Leiste anklicken`,
       before: single ? b.tunes[id] : undefined,
       isFile: !!this.sound.sampleBuffers[src.id],
@@ -899,8 +912,8 @@ export class Editor {
     const b = this.baustein;
     const { id, step } = this.tuning;
     if (SYNTH_BY_ID[id]) {
-      const n = step === null ? null : this._tunedNote();
-      this._previewNote(n ? n.p : 0, n ? n.len : 4, n ? noteLevel(n) : 1, combineTunes(b.tunes[id], n?.tune), n ? noteFx(b, n) : b.fx);
+      if (step === null) this._previewNote(0, 4, 1, b.tunes[id], b.fx);
+      else this._previewNotes(this._tunedNotes());
     } else this.sound.play(id, undefined, 1, step === null ? b.tunes[id] : hitTune(b, id, step), step === null ? b.fx : hitFx(b, id, step));
   }
 
@@ -955,7 +968,7 @@ export class Editor {
   // ---------- Bass/Synth: Ton-Raster ----------
   // Eine Zeile pro Tonhöhe, oben hoch, unten tief. 0 ist der Grundton.
   // Klick auf ein leeres Feld setzt einen Ton in voller Länge, weiterziehen bestimmt die Länge selbst (oder schiebt ihn höher/tiefer).
-  // Klick auf einen Ton entfernt ihn, am rechten Rand ziehen ändert seine Länge. Es klingt immer nur ein Ton gleichzeitig.
+  // Klick auf einen Ton entfernt ihn, am rechten Rand ziehen ändert seine Länge. Mehrere Töne dürfen gleichzeitig klingen.
 
   _renderNotes() {
     const b = this.baustein;
@@ -990,7 +1003,7 @@ export class Editor {
           e.preventDefault();
           const at = b.notes.filter((n) => n.p === p && s >= n.s && s < n.s + n.len);
           const note = at.find((n) => n.sound === this.curSound) || at[0];
-          if (note) this._openTune(note.sound, note.s);
+          if (note) this._openTune(note.sound, note.s, note.p);
         });
         cell.addEventListener('pointerdown', (e) => {
           e.preventDefault();
@@ -998,7 +1011,7 @@ export class Editor {
           cell.releasePointerCapture?.(e.pointerId);
           const end = this._noteEndAt(p, s, cell, e.clientX);
           if (!end) { this._notePress(p, s); return; }
-          this.noteResize = { note: end, moved: false };
+          this.noteResize = { note: end, len: end.len, moved: false };
           g.classList.add('resizing');
         });
         cell.addEventListener('pointermove', (e) => cell.classList.toggle('at-end', !!this._noteEndAt(p, s, cell, e.clientX)));
@@ -1014,7 +1027,7 @@ export class Editor {
     this._paintNotes();
   }
 
-  // Zeile „Lautstärke“ unter dem Ton-Raster: ein Balken pro Ton der gewählten Klangfarbe.
+  // Zeile „Lautstärke“ unter dem Ton-Raster: ein Balken pro Ton der gewählten Klangfarbe. Töne, die zusammen anfangen, teilen sich einen.
   // Hoch- oder runterziehen macht den Ton lauter oder leiser, seitlich weiterziehen malt über mehrere Töne.
   _renderLevels(g) {
     const b = this.baustein;
@@ -1023,7 +1036,7 @@ export class Editor {
     const label = document.createElement('span');
     label.className = 'ed-label ed-levels-label';
     label.textContent = 'Volume pro Ton';
-    label.title = 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Doppelklick: zurück auf 100 %.';
+    label.title = 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Töne, die zusammen anfangen, gehen gemeinsam. Doppelklick: zurück auf 100 %.';
     row.appendChild(label);
     this.levelCells = [];
     for (let s = 0; s < b.steps; s++) {
@@ -1033,18 +1046,18 @@ export class Editor {
       row.appendChild(cell);
       this.levelCells.push(cell);
     }
-    let changed = null; // zuletzt veränderter Ton, während gezogen wird
-    const noteAt = (e) => {
+    let changed = null; // zuletzt veränderte Töne, während gezogen wird
+    const notesAt = (e) => {
       const s = this.levelCells.findIndex((c) => e.clientX < c.getBoundingClientRect().right);
-      return b.notes.find((n) => n.sound === this.curSound && s >= n.s && s < n.s + n.len);
+      return this._group(this.curSound, s);
     };
     const apply = (e) => {
-      const note = noteAt(e);
-      if (!note) return;
+      const notes = notesAt(e);
+      if (!notes.length) return;
       const r = this.levelCells[0].getBoundingClientRect();
       const v = Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height)) * MAX_LEVEL;
-      this._setNoteLevel(note, Math.round(v * 20) / 20); // in Schritten von 5 %
-      changed = note;
+      this._setNoteLevel(notes, Math.round(v * 20) / 20); // in Schritten von 5 %
+      changed = notes;
     };
     row.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || !e.target.classList.contains('level')) return;
@@ -1055,19 +1068,18 @@ export class Editor {
     });
     row.addEventListener('pointermove', (e) => { if (row.hasPointerCapture(e.pointerId)) apply(e); });
     row.addEventListener('pointerup', () => {
-      if (changed && !this.player.playing) this._previewNote(changed.p, changed.len, noteLevel(changed), noteTune(b, changed), noteFx(b, changed));
+      if (changed && !this.player.playing) this._previewNotes(changed);
       changed = null;
     });
     row.addEventListener('dblclick', (e) => {
-      const note = e.clientX >= this.levelCells[0].getBoundingClientRect().left && noteAt(e);
-      if (note) this._setNoteLevel(note, 1);
+      if (e.clientX >= this.levelCells[0].getBoundingClientRect().left) this._setNoteLevel(notesAt(e), 1);
     });
     g.appendChild(row);
   }
 
-  _setNoteLevel(note, v) {
-    if (noteLevel(note) === v) return;
-    if (v === 1) delete note.v; else note.v = v;
+  _setNoteLevel(notes, v) {
+    if (notes.every((n) => noteLevel(n) === v)) return;
+    for (const n of notes) if (v === 1) delete n.v; else n.v = v;
     resolveAll(this.song);
     this._paintNotes();
     this.onChange();
@@ -1189,7 +1201,7 @@ export class Editor {
     this.noteGrid.style.setProperty('--sc', cur.color);
     for (const c of this.noteCells.flat()) {
       if (!c.title) continue;
-      c.classList.remove('on', 'tie', 'end', 'ghost', 'tuned', 'picked', 'fx');
+      c.classList.remove('on', 'tie', 'end', 'over', 'ghost', 'tuned', 'picked', 'fx');
       c.style.removeProperty('--level');
       c.style.removeProperty('--ghost');
       c.title = '';
@@ -1202,7 +1214,7 @@ export class Editor {
     for (const n of b.notes) {
       const r = this.pitches.indexOf(n.p);
       if (r < 0) continue;
-      for (let s = n.s; s < n.s + n.len; s++) {
+      for (let s = n.s; s < Math.min(b.steps, n.s + n.len); s++) {
         const c = this.noteCells[r][s];
         if (!cells.has(c)) cells.set(c, { s, notes: [] });
         cells.get(c).notes.push(n);
@@ -1217,8 +1229,9 @@ export class Editor {
       if (mine) {
         c.classList.add('on');
         shape(c, mine, s);
+        c.classList.toggle('over', s === b.steps - 1 && s < mine.s + mine.len - 1);
         c.classList.toggle('tuned', !!mine.tune && s === mine.s);
-        c.classList.toggle('picked', this.tuning?.id === mine.sound && this.tuning.step === mine.s);
+        c.classList.toggle('picked', this.tuning?.id === mine.sound && this.tuning.step === mine.s && (this.tuning.p ?? mine.p) === mine.p);
         this._paintFxMark(c, mine.fx);
         c.style.setProperty('--level', String(Math.min(1, noteLevel(mine))));
       } else {
@@ -1230,38 +1243,45 @@ export class Editor {
       }
       c.title = notes.map((n) => `${SYNTH_BY_ID[n.sound].name} · ${pitchText(n.p)} · ${percent(noteLevel(n))}${n.tune ? ' · ' + tuneText(n.tune) : ''}${n.fx ? ' · ' + fxText(n.fx) : ''}`).join('\n');
     }
-    for (const n of b.notes) {
-      if (n.sound !== this.curSound) continue;
-      for (let s = n.s; s < n.s + n.len; s++) {
-        const c = this.levelCells[s];
-        if (!c) continue;
-        c.classList.add('on');
-        shape(c, n, s);
-        c.style.setProperty('--h', (noteLevel(n) / MAX_LEVEL) * 100 + '%');
-        c.title = `Lautstärke dieses Tons: ${percent(noteLevel(n))}`;
-      }
-    }
+    this.levelCells.forEach((c, s) => {
+      const [n, more] = this._group(this.curSound, s);
+      if (!n) return;
+      c.classList.add('on');
+      shape(c, n, s);
+      c.style.setProperty('--h', (noteLevel(n) / MAX_LEVEL) * 100 + '%');
+      c.title = `Lautstärke ${more ? 'dieser Töne' : 'dieses Tons'}: ${percent(noteLevel(n))}`;
+    });
   }
 
   // Der Ton der gewählten Klangfarbe, wenn die Maus an seinem rechten Rand ist.
   _noteEndAt(p, s, cell, x) {
-    const note = this.baustein.notes.find((n) => n.sound === this.curSound && n.p === p && s === n.s + n.len - 1);
+    const note = this.baustein.notes.find((n) => n.sound === this.curSound && n.p === p && s === Math.min(this.baustein.steps, n.s + n.len) - 1);
     if (!note) return null;
     const { right, width } = cell.getBoundingClientRect();
     return right - x <= Math.min(12, width * 0.35) ? note : null;
   }
 
-  // Das Ende des Tons springt auf die Step-Grenze, die der Maus am nächsten ist. Beim nächsten Ton derselben Klangfarbe ist Schluss.
+  // Bis zu welchem Step kann dieser Ton klingen? Schluss ist, wo dieselbe Tonhöhe neu angeschlagen wird.
+  _roomFor(note, p = note.p) {
+    return this.baustein.notes.reduce((m, n) => (n !== note && n.sound === note.sound && n.p === p && n.s > note.s ? Math.min(m, n.s) : m), Infinity);
+  }
+
+  // Das Ende des Tons springt auf die Step-Grenze, die der Maus am nächsten ist. Rechts neben dem Raster geht es in gleich breiten Steps weiter.
   _resizeTo(x) {
     const d = this.noteResize, b = this.baustein;
     if (!b?.notes.includes(d.note)) { this.noteResize = null; return; }
     const { note } = d;
-    const next = b.notes.reduce((m, n) => (n.sound === note.sound && n.s > note.s ? Math.min(m, n.s) : m), b.steps);
     const cells = this.noteCells[0];
     const off = (s) => Math.abs(cells[s].getBoundingClientRect().right - x);
     let last = note.s;
-    for (let s = note.s + 1; s < next; s++) if (off(s) < off(last)) last = s;
-    const len = last - note.s + 1;
+    for (let s = note.s + 1; s < b.steps; s++) if (off(s) < off(last)) last = s;
+    if (last === b.steps - 1) {
+      const { right, width } = cells[last].getBoundingClientRect();
+      last += Math.max(0, Math.round((x - right) / width));
+      // Ragte der Ton schon übers Ende, bleibt das so, bis man ihn wirklich kürzer zieht.
+      if (last === b.steps - 1 && d.len > b.steps - note.s) last = note.s + d.len - 1;
+    }
+    const len = Math.min(last + 1, this._roomFor(note)) - note.s;
     if (len === note.len) return;
     note.len = len;
     d.moved = true;
@@ -1277,7 +1297,7 @@ export class Editor {
     if (!d || !done || !b?.notes.includes(d.note)) return;
     const { note } = d;
     if (!d.moved) this._notePress(note.p, note.s);
-    else if (!this.player.playing) this._previewNote(note.p, note.len, noteLevel(note), noteTune(b, note), noteFx(b, note), note.sound);
+    else if (!this.player.playing) this._previewNotes([note]);
   }
 
   // Wie lange klingt ein Ton dieser Klangfarbe von allein? Kurze Sounds enden früher, gehaltene bekommen die Länge vom Vorhören.
@@ -1295,18 +1315,16 @@ export class Editor {
   _notePress(p, s) {
     const b = this.baustein;
     const snd = this.curSound;
-    const hit = b.notes.find((n) => n.sound === snd && s >= n.s && s < n.s + n.len);
-    if (hit && hit.p === p) {
+    const hit = b.notes.find((n) => n.sound === snd && n.p === p && s >= n.s && s < n.s + n.len);
+    if (hit) {
       b.notes.splice(b.notes.indexOf(hit), 1);
       this._notesChanged();
       return;
     }
-    // Neuer Ton: was in dieser Klangfarbe an dieser Stelle schon klingt, wird hier abgeschnitten.
-    b.notes = b.notes.filter((n) => n.sound !== snd || n.s !== s);
-    for (const n of b.notes) if (n.sound === snd && n.s < s && n.s + n.len > s) n.len = s - n.s;
-    const note = { s, p, len: this._fullLen(), sound: snd };
+    const len = this._fullLen();
+    const note = { s, p, len, sound: snd };
     b.notes.push(note);
-    this.noteDrag = { note, sized: false };
+    this.noteDrag = { note, len };
     this._notesChanged();
     if (!this.player.playing) this._previewNote(p, note.len);
   }
@@ -1316,10 +1334,12 @@ export class Editor {
     if (!d) return;
     const b = this.baustein;
     const note = d.note;
-    const next = b.notes.filter((n) => n !== note && n.sound === note.sound && n.s > note.s).reduce((m, n) => Math.min(m, n.s), b.steps);
     // Volle Länge, bis man zur Seite zieht. Ab dann bestimmt die Maus.
     if (s !== note.s) d.sized = true;
-    const len = d.sized ? Math.max(1, Math.min(s, next - 1) - note.s + 1) : note.len;
+    if (d.sized) d.len = Math.max(1, s - note.s + 1);
+    // Klingt in dieser Höhe hier schon ein Ton, bleibt der gezogene in seiner Zeile.
+    if (b.notes.some((n) => n !== note && n.sound === note.sound && n.p === p && note.s >= n.s && note.s < n.s + n.len)) p = note.p;
+    const len = Math.min(d.len, this._roomFor(note, p) - note.s);
     if (len === note.len && p === note.p) return;
     const newPitch = p !== note.p;
     note.len = len;
@@ -1334,7 +1354,7 @@ export class Editor {
     b.notes = cleanNotes(b.notes, b.steps);
     // Das Objekt des gerade gezogenen Tons beibehalten, damit das Weiterziehen klappt.
     if (keep) {
-      const same = b.notes.find((n) => n.s === keep.s && n.sound === keep.sound);
+      const same = b.notes.find((n) => n.s === keep.s && n.p === keep.p && n.sound === keep.sound);
       if (same) { Object.assign(keep, same); b.notes[b.notes.indexOf(same)] = keep; }
     }
     resolveAll(this.song);
@@ -1342,6 +1362,12 @@ export class Editor {
     for (const btn of this.root.querySelectorAll('.ed-sound')) btn.classList.toggle('used', b.notes.some((n) => n.sound === btn.dataset.sound));
     this._renderHeader();
     this.onChange();
+  }
+
+  // Gesetzte Töne zusammen anspielen, so wie sie im Baustein klingen.
+  _previewNotes(notes) {
+    const b = this.baustein;
+    for (const n of notes) this._previewNote(n.p, n.len, noteLevel(n), noteTune(b, n), noteFx(b, n), n.sound);
   }
 
   _previewNote(p, steps, level = 1, tune = this.baustein.tunes[this.curSound], fx = this.baustein.fx, id = this.curSound) {
