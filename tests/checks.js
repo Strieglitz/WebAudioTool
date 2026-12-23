@@ -60,7 +60,8 @@ const waveHeight = (page, sel) => page.$eval(sel, (canvas) => {
 const seconds = async (page) => Number((await text(page, '.rec-out .rec-label')).match(/([\d,]+) s/)[1].replace(',', '.'));
 
 async function record(page, ms = 1500) {
-  await page.click('#sound-rec');
+  await press(page, 'Eigene Sounds', '#sound-tabs');
+  await press(page, 'Sounds aufnehmen', '#sound-list');
   await page.click('.rec-btn');
   await page.waitForSelector('#rec.recording');
   await wait(ms);
@@ -388,6 +389,14 @@ export const CHECKS = {
     await page.click('.ed-notes .cell');
     await hears(page, 'Baustein mit eigenem Bass', () => page.click('.ed-play'));
     await page.click('.ed-play');
+  },
+
+  'Aufnehmen und Hochladen stehen nur bei den eigenen Sounds': async (page) => {
+    const labels = () => page.$$eval('#sounds button', (all) => all.map((b) => b.textContent).filter((t) => /aufnehmen|hochladen/i.test(t)));
+    await press(page, 'Kicks', '#sound-tabs');
+    assert.deepEqual(await labels(), [], 'Bei den Kicks steht noch ein Knopf');
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    assert.equal((await labels()).length, 2, 'Bei den eigenen Sounds fehlt ein Knopf');
   },
 
   'Aufnehmen und anhören': async (page) => {
