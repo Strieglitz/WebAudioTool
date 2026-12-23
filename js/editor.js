@@ -16,9 +16,9 @@ import { drawPreview } from './preview.js';
 import { tunePanel } from './tune-panel.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
 import { fxStripes, fxText } from './live-fx.js';
-import { combineTunes, tuneText } from './tune.js';
+import { combineTunes, lengthFactor, tuneText } from './tune.js';
 import { listLibrary } from './samples.js';
-import { ringSec } from './sounds.js';
+import { NOTE_SEC, Sound } from './sounds.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, speedOf, volumeOf } from './placement.js';
 
 export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
@@ -61,6 +61,7 @@ export class Editor {
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
+    this.fullSec = {};    // Klangfarbe -> so viele Sekunden klingt ein neuer Ton (siehe _measure)
     this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
     this.tuning = null;   // offene Regler „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur }
     this.fxFor = null;    // offene Effekte: WHOLE = ganzer Baustein, sonst die Kennung eines Sounds. Edit und Effekte sind nie zugleich offen
@@ -141,7 +142,7 @@ export class Editor {
       </div>
       <div class="ed-sec ed-sec-notes">
         <div class="ed-sec-head">
-          <span class="ed-sec-title" title="Klick: Ton setzen oder wegnehmen&#10;Nach rechts ziehen: länger&#10;Am rechten Rand eines Tons ziehen: länger oder kürzer&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
+          <span class="ed-sec-title" title="Klick: Ton in voller Länge setzen oder wegnehmen&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
           <div class="ed-sounds"></div>
           <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
@@ -953,7 +954,7 @@ export class Editor {
 
   // ---------- Bass/Synth: Ton-Raster ----------
   // Eine Zeile pro Tonhöhe, oben hoch, unten tief. 0 ist der Grundton.
-  // Klick auf ein leeres Feld setzt einen Ton, weiterziehen macht ihn länger (oder höher/tiefer).
+  // Klick auf ein leeres Feld setzt einen Ton in voller Länge, weiterziehen bestimmt die Länge selbst (oder schiebt ihn höher/tiefer).
   // Klick auf einen Ton entfernt ihn, am rechten Rand ziehen ändert seine Länge. Es klingt immer nur ein Ton gleichzeitig.
 
   _renderNotes() {
@@ -963,6 +964,7 @@ export class Editor {
     this.noteCells = [];
     this._numbers(g);
     this._renderSoundTabs();
+    this._measure(this.curSound);
     const used = new Set(b.notes.map((n) => n.p));
     this.pitches = [];
     for (let p = PITCH_MAX; p >= PITCH_MIN; p--) if (!this.onlyGood || isGoodPitch(p) || used.has(p)) this.pitches.push(p);
@@ -975,7 +977,7 @@ export class Editor {
       label.className = 'ed-label';
       label.textContent = p === 0 ? '● Grundton' : p === 12 ? '+12 Grundton ↑' : p === -12 ? '−12 Grundton ↓' : (p > 0 ? '+' + p : '−' + -p);
       label.title = 'Klicken zum Anhören. Je weiter oben, desto höher.';
-      label.addEventListener('click', () => this._previewNote(p, 2));
+      label.addEventListener('click', () => this._previewNote(p, this._fullLen()));
       row.appendChild(label);
       const rowCells = [];
       for (let s = 0; s < b.steps; s++) {
@@ -1109,27 +1111,8 @@ export class Editor {
     const tools = document.createElement('span');
     tools.className = 'ed-sound-tools';
     tools.style.setProperty('--sc', syn.color);
-    tools.append(this._soundLevel(syn), this._tuneButton(syn), this._ringButton(syn), clear, this._removeButton(syn));
+    tools.append(this._soundLevel(syn), this._tuneButton(syn), clear, this._removeButton(syn));
     this.soundTabs.appendChild(tools);
-  }
-
-  // Schalter „Ausklingen“: kurze Töne dieser Klangfarbe klingen aus, statt mit ihrem Balken zu enden. Nur in diesem Baustein.
-  _ringButton(syn) {
-    const b = this.baustein;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'mini-btn ed-ring';
-    btn.textContent = 'Ausklingen';
-    btn.title = `An: Auch kurze Töne von ${syn.name} klingen ganz aus, höchstens bis zum nächsten Ton.\nAus: Der Ton endet mit seinem Balken.\nGilt nur in diesem Baustein.`;
-    btn.setAttribute('aria-pressed', String(!!b.ring[syn.id]));
-    btn.addEventListener('click', () => {
-      if (b.ring[syn.id]) delete b.ring[syn.id]; else b.ring[syn.id] = true;
-      btn.setAttribute('aria-pressed', String(!!b.ring[syn.id]));
-      resolveAll(this.song);
-      this.onChange();
-      if (!this.player.playing) this._previewNote(0, 1);
-    });
-    return btn;
   }
 
   // Clear-Knopf: löscht nach einer Rückfrage alle Töne, für die match(n) gilt.
@@ -1297,6 +1280,18 @@ export class Editor {
     else if (!this.player.playing) this._previewNote(note.p, note.len, noteLevel(note), noteTune(b, note), noteFx(b, note), note.sound);
   }
 
+  // Wie lange klingt ein Ton dieser Klangfarbe von allein? Kurze Sounds enden früher, gehaltene bekommen die Länge vom Vorhören.
+  async _measure(id) {
+    const { seconds } = await Sound.wave(id, undefined, this.sound.sampleBuffers);
+    this.fullSec[id] = Math.min(NOTE_SEC, seconds / lengthFactor(sourceOf(id).tune));
+  }
+
+  // Volle Länge eines neuen Tons in Steps, aufgerundet, damit nichts abgeschnitten wird.
+  _fullLen() {
+    const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
+    return Math.max(1, Math.ceil((this.fullSec[this.curSound] ?? NOTE_SEC) / sec - 0.05));
+  }
+
   _notePress(p, s) {
     const b = this.baustein;
     const snd = this.curSound;
@@ -1309,11 +1304,11 @@ export class Editor {
     // Neuer Ton: was in dieser Klangfarbe an dieser Stelle schon klingt, wird hier abgeschnitten.
     b.notes = b.notes.filter((n) => n.sound !== snd || n.s !== s);
     for (const n of b.notes) if (n.sound === snd && n.s < s && n.s + n.len > s) n.len = s - n.s;
-    const note = { s, p, len: 1, sound: snd };
+    const note = { s, p, len: this._fullLen(), sound: snd };
     b.notes.push(note);
-    this.noteDrag = { note };
+    this.noteDrag = { note, sized: false };
     this._notesChanged();
-    if (!this.player.playing) this._previewNote(p, 1);
+    if (!this.player.playing) this._previewNote(p, note.len);
   }
 
   _noteDragTo(p, s) {
@@ -1322,13 +1317,15 @@ export class Editor {
     const b = this.baustein;
     const note = d.note;
     const next = b.notes.filter((n) => n !== note && n.sound === note.sound && n.s > note.s).reduce((m, n) => Math.min(m, n.s), b.steps);
-    const len = Math.max(1, Math.min(s, next - 1) - note.s + 1);
+    // Volle Länge, bis man zur Seite zieht. Ab dann bestimmt die Maus.
+    if (s !== note.s) d.sized = true;
+    const len = d.sized ? Math.max(1, Math.min(s, next - 1) - note.s + 1) : note.len;
     if (len === note.len && p === note.p) return;
     const newPitch = p !== note.p;
     note.len = len;
     note.p = p;
     this._notesChanged();
-    if (newPitch && !this.player.playing) this._previewNote(p, 1);
+    if (newPitch && !this.player.playing) this._previewNote(p, note.len);
   }
 
   _notesChanged() {
@@ -1349,8 +1346,7 @@ export class Editor {
 
   _previewNote(p, steps, level = 1, tune = this.baustein.tunes[this.curSound], fx = this.baustein.fx, id = this.curSound) {
     const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
-    const dur = this.baustein.ring[id] ? ringSec(id, tune, steps * sec) : steps * sec;
-    this.sound.playNote(id, p, dur, undefined, level * soundLevel(this.baustein, id), tune, fx);
+    this.sound.playNote(id, p, steps * sec, undefined, level * soundLevel(this.baustein, id), tune, fx);
   }
 
   _set(inst, s, v, cell, audible) {

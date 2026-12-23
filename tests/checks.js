@@ -539,8 +539,15 @@ export const CHECKS = {
       await page.mouse.move(b.x + b.width - 4, b.y + 60, { steps: 6 }); // schräg gezogen: die Höhe bleibt trotzdem
       await page.mouse.up();
     };
-    await click(2);
-    await click(10);
+    // Beim Setzen zur Seite und zurück gezogen: genau ein Step.
+    for (const s of [2, 10]) {
+      const a = await cell(s), next = await cell(s + 1);
+      await page.mouse.move(a.x + 10, a.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(next.x + 10, a.y + 8, { steps: 3 });
+      await page.mouse.move(a.x + 10, a.y + 8, { steps: 3 });
+      await page.mouse.up();
+    }
     assert.deepEqual(await lengths(), [[2, 1], [10, 1]]);
     const { p } = (await savedBaustein(page)).notes[0];
     await hears(page, 'Ton nach dem Ziehen', () => drag(2, 6));
@@ -559,62 +566,42 @@ export const CHECKS = {
     assert.deepEqual(await lengths(), [], 'Klick auf den Rand entfernt den Ton nicht');
   },
 
-  '„Ausklingen“ lässt kurze Töne ausklingen, bis der nächste kommt': async (page) => {
+  'Neue Töne haben gleich die volle Länge des Sounds': async (page) => {
     await synthBaustein(page, 'Sub-Bass');
     const click = (row, s) => page.click(`.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`);
-    await click(4, 0);
-    // Mitschreiben, wie lang jeder Ton gespielt wird.
-    await page.evaluate(async () => {
-      const { Sound } = await import('./js/sounds.js');
-      const play = Sound.prototype.playNote;
-      window.played = [];
-      Sound.prototype.playNote = function (id, p, dur, ...rest) { window.played.push(dur); return play.call(this, id, p, dur, ...rest); };
-    });
+    const lengths = async () => (await savedBaustein(page)).notes.map((n) => [n.s, n.len]);
     const step = 60 / (await saved(page)).tempo / 4;
-    const near = (a, b) => Math.abs(a - b) < 0.002;
-    // Baustein abspielen und die Dauer der ersten Töne zurückgeben.
-    const lengths = async (n) => {
-      await page.evaluate(() => { window.played = []; });
-      await page.click('.ed-play');
-      await page.waitForFunction((k) => window.played.length >= k, {}, n);
-      await page.click('.ed-play');
-      return page.evaluate(() => window.played);
-    };
-    const pressed = () => page.$eval('.ed-ring', (el) => el.getAttribute('aria-pressed'));
-    assert.equal(await pressed(), 'false', 'der Schalter ist von allein an');
-    assert.equal((await savedBaustein(page)).ring, undefined);
-    let [a, b] = await lengths(1);
-    assert.ok(near(a, step), `aus: ${a} s statt ein Step`);
-
-    await page.click('.ed-ring');
-    assert.equal(await pressed(), 'true');
-    [a] = await lengths(1);
-    assert.ok(near(a, 0.5), `an: ${a} s statt 0,5`);
-    // Ein Ton zwei Steps weiter beendet den ersten.
-    await click(6, 2);
-    [a, b] = await lengths(2);
-    assert.ok(near(a, 2 * step) && near(b, 0.5), `mit nächstem Ton: ${a} und ${b} s`);
-    // Der Ton auf dem letzten Step klingt über das Ende hinaus, bis die Schleife wieder vorn anfängt.
-    await click(6, 2);
+    const full = Math.ceil(0.5 / step - 0.05); // ein gehaltener Ton klingt beim Vorhören eine halbe Sekunde
+    assert.ok(full > 3, 'der Test braucht einen Song, in dem ein Ton mehrere Steps lang ist');
     await click(4, 0);
-    await click(4, 2);
-    await click(4, 15);
-    [a, b] = await lengths(2);
-    assert.ok(near(b, 3 * step), `letzter Step: ${b} s statt 3 Steps bis zum ersten Ton`);
+    assert.deepEqual(await lengths(), [[0, full]], 'der neue Ton ist nicht voll lang');
+    assert.equal((await page.$$('.ed-notes .cell.on')).length, full, 'die Länge ist im Raster nicht zu sehen');
+    // Der nächste Ton schneidet ihn ab. Am Ende des Bausteins ist Schluss.
+    await click(6, 2);
+    await click(4, 14);
+    assert.deepEqual(await lengths(), [[0, 2], [2, full], [14, 2]]);
+    // Ein Ton davor geht nur bis zum nächsten.
+    await click(4, 12);
+    assert.deepEqual(await lengths(), [[0, 2], [2, full], [12, 2], [14, 2]]);
 
-    // Bleibt gespeichert, gilt auch für eine Kopie und lässt sich wieder ausschalten.
-    assert.equal(Object.keys((await savedBaustein(page)).ring).length, 1);
-    await page.click('.ed-dup');
-    assert.equal(await pressed(), 'true', 'die Kopie klingt anders');
-    await wait(500);
-    await page.reload();
-    await page.waitForSelector('#library .card');
-    await (await page.$$('#library .card:not(.add-card)')).at(-1).click();
-    await page.waitForSelector('.ed-ring', { visible: true });
-    assert.equal(await pressed(), 'true', 'nach dem Neuladen ist der Schalter aus');
-    await scrolled(page);
-    await page.click('.ed-ring');
-    assert.equal((await savedBaustein(page)).ring, undefined);
+    // Beim Setzen nach oben gezogen bleibt er voll lang.
+    await synthBaustein(page, 'Sub-Bass');
+    const from = await (await page.$('.ed-notes .ed-row:nth-child(6) .cell:nth-child(2)')).boundingBox();
+    await page.mouse.move(from.x + 10, from.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 10, from.y - 14, { steps: 4 });
+    await page.mouse.up();
+    assert.deepEqual(await lengths(), [[0, full]], 'höher schieben verändert die Länge');
+
+    // Ein kurzer, gezupfter Synth bekommt einen kürzeren Balken als ein gehaltener.
+    const seconds = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      return (await Sound.wave('stab', undefined, {})).seconds;
+    });
+    await synthBaustein(page, 'Rave-Stab');
+    await wait(500); // die Länge wird beim Öffnen gemessen
+    await click(4, 0);
+    assert.deepEqual(await lengths(), [[0, Math.ceil(Math.min(0.5, seconds) / step - 0.05)]]);
   },
 
   'Selbst gebauter Bass im Baustein': async (page) => {
@@ -777,7 +764,7 @@ export const CHECKS = {
     assert.ok(Math.abs(b.hitFx[kick][4].echo - 0.8) < 0.06);
     assert.ok(b.notes[0].fx.filter < -0.5, 'nach unten muss dumpf sein');
     assert.equal((await page.$$('.ed-drums .cell.fx')).length, 1, 'der Schlag ist im Raster nicht markiert');
-    assert.equal((await page.$$('.ed-notes .cell.fx')).length, 1, 'der Ton ist im Raster nicht markiert');
+    assert.equal((await page.$$('.ed-notes .cell.fx')).length, b.notes[0].len, 'der Ton ist im Raster nicht markiert');
     await quiet(page, 'nach dem Einstellen');
     await hears(page, 'Baustein mit Effekten', () => page.click('.fx-play'));
     await page.click('.fx-play');
