@@ -710,14 +710,19 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 /* Umbenennen direkt auf der Karte */
 .card-title-row { display: flex; align-items: center; gap: 0.3rem; }
 .card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-pen { flex: none; font: inherit; font-size: 13px; line-height: 1; color: #9aa3b8; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0.1rem 0.3rem; cursor: pointer; opacity: 0.55; }
-.card:hover .card-pen { opacity: 1; }
-.card-pen:hover { color: #ffffff; border-color: #3a4152; background: #1f2330; }
+:is(.card-pen, .card-play) { flex: none; font: inherit; font-size: 13px; line-height: 1; color: #9aa3b8; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0.1rem 0.3rem; cursor: pointer; opacity: 0.55; }
+.card:hover :is(.card-pen, .card-play) { opacity: 1; }
+:is(.card-pen, .card-play):hover { color: #ffffff; border-color: #3a4152; background: #1f2330; }
 /* Kopf in der Farbe des Bausteins, genau wie in der Zeitleiste. */
 .card-title-row { margin: -0.6rem -0.7rem 0.4rem; padding: 0.25rem 0.4rem 0.25rem 0.7rem; color: #10121a; background: color-mix(in srgb, var(--c) 85%, transparent); border-radius: 7px 7px 0 0; }
-.card-title-row .card-pen { color: #10121a; }
-.card-title-row .card-pen:hover { color: #ffffff; }
+.card-title-row :is(.card-pen, .card-play) { color: #10121a; }
+.card-title-row :is(.card-pen, .card-play):hover { color: #ffffff; }
 .card-rename { margin-bottom: 0.4rem; }
+.card-play { min-width: 1.5em; text-align: center; }
+.card-play + .card-pen { margin-left: -0.2rem; }
+.card-title-row .card-play.active { opacity: 1; color: #ffffff; background: #10121a; }
+/* Noch leer: nichts zu hören. Ein Klick öffnet dann wie überall auf der Karte den Editor. */
+.card-play:disabled { opacity: 0.25 !important; pointer-events: none; }
 .card-bin { margin-left: -0.2rem; }
 .card-bin:hover { border-color: #ff4d6d; }
 
