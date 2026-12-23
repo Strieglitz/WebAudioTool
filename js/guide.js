@@ -117,6 +117,7 @@ const SECTIONS = [
     ] },
     { name: 'Effekte', rows: [
       ['„Effekte“ oben im Baustein', 'Verzerrung, Filter, Echo und Hall. „Ganzer Baustein“ legt sie über alles darin'],
+      ['„Kurve“ neben dem Regler', 'Der Effekt nimmt im Verlauf des Bausteins zu und ab. Malen oder klicken für einen Punkt, Punkte ziehen, Doppelklick löscht einen. Töne, die übers Ende hinaus klingen, behalten den letzten Wert'],
       ['Einen Sound auswählen, z. B. Kick', 'Effekte für einzelne Schläge oder Töne: Balken hochziehen, seitlich weiterziehen malt über mehrere'],
       ['Doppelklick auf Balken oder Regler', 'Effekt aus'],
       ['Bunter Streifen im Kästchen', 'Dieser Schlag oder Ton hat eigene Effekte'],

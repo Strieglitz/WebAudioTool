@@ -4,6 +4,10 @@
 // Ein „fx“ ist ein kleines Objekt mit nur den benutzten Effekten, z. B. { room: 0.4, filter: -0.5 }. Fehlt es, klingt alles wie immer.
 // Effekte gibt es am ganzen Baustein (b.fx) und am einzelnen Schlag oder Ton. Liegen mehrere übereinander, verstärken sie sich (combineFx).
 //
+// Am ganzen Baustein kann ein Effekt statt eines festen Werts eine Kurve haben (b.fxCurves): { filter: [[Step, Wert], …] }, dazwischen gerade Linien.
+// Fertig zusammengerechnet hängt sie als „curves“ am fx eines Schlags oder Tons: [{ key, points, at, rate }].
+// at: an welcher Stelle der Kurve er anfängt, rate: Steps der Kurve pro Step (nach paceFx(fx, Steps pro Sekunde): pro Sekunde).
+//
 // Gespeicherte Songs benutzen die Schlüssel: nie ändern.
 
 import { EFFECTS, filter, roomSound } from './fx.js';
@@ -29,14 +33,86 @@ export function cleanLiveFx(fx) {
 
 export function combineFx(a, b) {
   if (!a || !b) return a || b;
-  return cleanLiveFx(Object.fromEntries(LIVE_FX.map(({ key, both }) => {
-    const x = a[key] || 0, y = b[key] || 0;
-    return [key, both ? x + y : 1 - (1 - x) * (1 - y)];
-  })));
+  const fx = cleanLiveFx(Object.fromEntries(LIVE_FX.map((e) => [e.key, stack(e, a[e.key] || 0, b[e.key] || 0)])));
+  const curves = [...(a.curves || []), ...(b.curves || [])];
+  return curves.length ? { ...fx, curves } : fx;
+}
+
+const stack = ({ both }, x, y) => (both ? x + y : 1 - (1 - x) * (1 - y));
+
+// ---------- Kurven ----------
+
+// Aufräumen: sortiert, im erlaubten Bereich, und immer mit einem Punkt ganz am Anfang und ganz am Ende.
+export function cleanCurves(curves, steps) {
+  const out = {};
+  for (const { key, both } of LIVE_FX) {
+    const at = new Map();
+    for (const p of Array.isArray(curves?.[key]) ? curves[key] : []) {
+      if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+      const round = (v, lo, hi) => Math.round(Math.max(lo, Math.min(hi, v)) * 100) / 100;
+      at.set(round(p[0], 0, steps), round(p[1], both ? -1 : 0, 1));
+    }
+    if (!at.size) continue;
+    const points = [...at].sort((a, b) => a[0] - b[0]);
+    if (points[0][0] > 0) points.unshift([0, points[0][1]]);
+    if (points.at(-1)[0] < steps) points.push([steps, points.at(-1)[1]]);
+    out[key] = points;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+// Wert einer Kurve an einer Stelle. Davor und dahinter bleibt sie stehen: Was übers Ende hinaus klingt, behält den letzten Wert.
+export function curveAt(points, x) {
+  const i = points.findIndex((p) => p[0] >= x);
+  if (i < 0) return points.at(-1)[1];
+  if (!i) return points[0][1];
+  const [x0, v0] = points[i - 1], [x1, v1] = points[i];
+  return v0 + (v1 - v0) * ((x - x0) / (x1 - x0));
+}
+
+// Effekte des ganzen Bausteins für etwas, das an Step s anfängt. Eine Kurve ersetzt den festen Wert ihres Effekts.
+export function blockFx(b, s) {
+  if (!b.fxCurves) return b.fx;
+  const fx = { ...b.fx }, curves = [];
+  for (const [key, points] of Object.entries(b.fxCurves)) {
+    fx[key] = 0;
+    if (points.every((p) => p[1] === points[0][1])) fx[key] = points[0][1];
+    else curves.push({ key, points, at: s, rate: 1 });
+  }
+  return curves.length ? { ...cleanLiveFx(fx), curves } : cleanLiveFx(fx);
+}
+
+// Kurven schneller oder langsamer ablaufen lassen.
+export function paceFx(fx, by) {
+  return fx?.curves && by !== 1 ? { ...fx, curves: fx.curves.map((c) => ({ ...c, rate: c.rate * by })) } : fx;
+}
+
+// Verlauf aller Effekte während eines Klangs von `sec` Sekunden: [{ at: Sekunden, drive, filter, echo, room }].
+// Zwischen zwei Einträgen ändert sich keine Kurve um mehr als SMOOTH. Ohne Kurven ist es genau ein Eintrag.
+const SMOOTH = 0.05;
+export function fxPath(fx, sec) {
+  const curves = fx.curves || [];
+  const values = (t) => Object.fromEntries(LIVE_FX.map((e) => {
+    let v = fx[e.key] || 0;
+    for (const c of curves) if (c.key === e.key) v = stack(e, v, curveAt(c.points, c.at + t * c.rate));
+    return [e.key, Math.max(-1, Math.min(1, v))];
+  }));
+  if (!curves.length) return [{ at: 0, ...values(0) }];
+  const corners = curves.flatMap((c) => c.points.map(([x]) => (x - c.at) / c.rate)).filter((t) => t > 0 && t < sec);
+  const times = [...new Set([0, ...corners, sec])].sort((a, b) => a - b);
+  const path = [{ at: 0, ...values(0) }];
+  for (let i = 1; i < times.length; i++) {
+    const from = times[i - 1], len = times[i] - from;
+    const most = Math.max(...curves.map((c) => Math.abs(curveAt(c.points, c.at + times[i] * c.rate) - curveAt(c.points, c.at + from * c.rate))));
+    const n = Math.max(1, Math.ceil(most / SMOOTH - 1e-9));
+    for (let k = 1; k <= n; k++) path.push({ at: from + (len * k) / n, ...values(from + (len * k) / n) });
+  }
+  return path;
 }
 
 // Gleiche Effekte haben denselben Text, ohne Effekte ist er ''.
-export const fxKey = (fx) => (fx ? LIVE_FX.map(({ key }) => fx[key] || 0).join('/') : '');
+export const fxKey = (fx) => (fx ? LIVE_FX.map(({ key }) => fx[key] || 0).join('/')
+  + (fx.curves || []).map((c) => `/${c.key}@${c.at}*${c.rate}:${c.points.join(' ')}`).join('') : '');
 
 export function fxValue({ both }, v) {
   if (!v) return 'aus';
@@ -59,6 +135,17 @@ const ECHO_AGAIN = 0.5;   // so laut kommt jede Wiederholung im Vergleich zur vo
 const ROOM_SECONDS = 1.8;
 
 export { filter };
+
+// Die Regler als Zahlen für Filter und Verzerrung, wenn sie sich während des Klangs bewegen. Bei 0 ist nichts davon zu hören,
+// und auf dem ersten kleinen Stück (EASE) geht es weich dorthin, damit es beim Ein- und Ausblenden nicht springt.
+// Danach gelten dieselben Werte wie bei festen Reglern.
+const EASE = 0.1;
+const ease = (v, off, value) => (v >= EASE ? value(v) : off * Math.pow(value(EASE) / off, Math.max(0, v) / EASE));
+const OPEN = 20000;
+export const driveAmount = (v, max) => ease(v, 0.05, (x) => Math.pow(max, x));
+export const dullHz = (v, top, dull) => ease(-v, OPEN, (x) => top * Math.pow(dull / top, x));
+export const thinHz = (v) => ease(v, 10, (x) => 80 * Math.pow(12, x));       // wie filter() in fx.js
+export const thinTopHz = (v) => ease(v, OPEN, (x) => 16000 * Math.pow(0.22, x));
 
 export const echoSeconds = (tempo) => (60 / tempo / 4) * ECHO_STEPS;
 

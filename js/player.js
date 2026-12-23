@@ -5,7 +5,7 @@ import { INSTRUMENTS } from './instruments.js';
 import { STEPS_PER_BEAT } from './data.js';
 import { speedOf, volumeOf } from './placement.js';
 import { tuneKey } from './tune.js';
-import { fxKey } from './live-fx.js';
+import { fxKey, paceFx } from './live-fx.js';
 
 const LOOKAHEAD = 0.12; // Sekunden im Voraus planen
 const TICK_MS = 25;
@@ -93,11 +93,11 @@ export class Player {
       if (from < 0) return;
       for (let i = Math.floor(from); i < to && i < b.steps; i++) {
         for (const h of b.hitsAt[i] || []) {
-          if (h.s >= from && h.s < to) hitAt(h.id, (h.s - from) / speed, h.v * vol, h.tune, h.fx);
+          if (h.s >= from && h.s < to) hitAt(h.id, (h.s - from) / speed, h.v * vol, h.tune, paceFx(h.fx, speed));
         }
         for (const n of b.notesAt[i] || []) {
           if (n.s < from || n.s >= to) continue;
-          const note = { sound: n.sound, p: n.p, len: n.len / speed, vol: n.vol * vol, at: (n.s - from) / speed, tune: n.tune, fx: n.fx };
+          const note = { sound: n.sound, p: n.p, len: n.len / speed, vol: n.vol * vol, at: (n.s - from) / speed, tune: n.tune, fx: paceFx(n.fx, speed) };
           if (note.vol > 0) notes.set(`${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`, note);
         }
       }
@@ -111,8 +111,8 @@ export class Player {
       for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
     }
     const sec = this.secPerStep;
-    for (const h of hits.values()) this.sound.play(h.id, time + h.at * sec, h.v, h.tune, h.fx);
-    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, n.fx);
+    for (const h of hits.values()) this.sound.play(h.id, time + h.at * sec, h.v, h.tune, paceFx(h.fx, 1 / sec));
+    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, paceFx(n.fx, 1 / sec));
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.

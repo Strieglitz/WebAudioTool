@@ -848,6 +848,161 @@ export const CHECKS = {
     assert.ok(!b.fx && b.hitFx[kick], '„Effekte aus“ gilt nur für den ganzen Baustein');
   },
 
+  'Effekt-Kurve zeichnen, ändern und löschen': async (page) => {
+    const saved = async () => {
+      await wait(500); // gespeichert wird kurz danach
+      return page.evaluate(() => {
+        const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+        return Object.values(JSON.parse(localStorage.getItem(`webaudiotool.song.${current}`)).bausteine).at(-1);
+      });
+    };
+    await press(page, 'Neuer Baustein', '#library');
+    for (const name of ['Kick', 'Acid']) {
+      await page.click('.ed-add-btn');
+      await press(page, name, '.ed-adds');
+      await scrolled(page);
+    }
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    await page.click('.ed-notes .ed-row:nth-child(5) .cell:nth-child(10)');
+    await page.click('.ed-fx');
+    await page.click('[data-fx="room"] .fx-curve-btn');
+    await scrolled(page);
+    assert.ok(!('fxCurves' in await saved()), 'nur Öffnen darf noch nichts ändern');
+
+    // Die Spalten der Kurve stehen genau unter dem Raster.
+    for (const n of [2, 17]) {
+      const a = await (await page.$(`.ed-drums .ed-row:nth-child(2) .cell:nth-child(${n})`)).boundingBox();
+      const b = await (await page.$(`.fx-curve-cell:nth-child(${n})`)).boundingBox();
+      assert.ok(Math.abs(a.x - b.x) < 1.5 && Math.abs(a.width - b.width) < 1.5, 'die Kurve steht nicht unter den Kästchen');
+    }
+    // Stelle in der Zeichenfläche: Step (linker Rand) und Höhe von 0 (unten) bis 1 (oben).
+    const spot = async ([step, part]) => {
+      const box = await (await page.$(`.fx-curve-cell:nth-child(${Math.min(step, 15) + 2})`)).boundingBox();
+      return [box.x + (step === 16 ? box.width - 1 : 1), box.y + box.height - 7 - part * (box.height - 14)];
+    };
+    const drag = async (from, ...to) => {
+      await page.mouse.move(...await spot(from));
+      await page.mouse.down();
+      for (const p of to) await page.mouse.move(...await spot(p), { steps: 8 });
+      await page.mouse.up();
+    };
+    const room = async () => (await saved()).fxCurves.room;
+    const same = (points, want, what) => assert.ok(points.length === want.length
+      && points.every(([s, v], i) => s === want[i][0] && Math.abs(v - want[i][1]) < 0.04), `${what}: ${JSON.stringify(points)}`);
+
+    // Ein Klick setzt einen Punkt, der sich ziehen und mit Doppelklick löschen lässt.
+    await hears(page, 'Punkt setzen', async () => page.mouse.click(...await spot([8, 0.6])));
+    same(await room(), [[0, 0], [8, 0.6], [16, 0]], 'Punkt setzen');
+    await drag([8, 0.6], [12, 0.8]);
+    same(await room(), [[0, 0], [12, 0.8], [16, 0]], 'Punkt ziehen');
+    await drag([0, 0], [3, 0.5]);
+    same(await room(), [[0, 0.5], [12, 0.8], [16, 0]], 'der Anfang bleibt am Rand');
+    await page.mouse.click(...await spot([12, 0.8]), { count: 2 });
+    same(await room(), [[0, 0.5], [16, 0]], 'Punkt löschen');
+
+    // Malen: gerade Linien werden zu wenigen Punkten, und daneben bleibt alles, wie es war.
+    await drag([4, 0.8], [8, 0.2], [12, 0.8]);
+    const points = await room();
+    assert.ok(points.length <= 9, `zu viele Punkte: ${JSON.stringify(points)}`);
+    const want = [[2, 0.44], [4, 0.8], [6, 0.5], [8, 0.2], [12, 0.8], [14, 0.06]];
+    const got = await page.evaluate(async (list, steps) => {
+      const { curveAt } = await import('./js/live-fx.js');
+      return steps.map((s) => curveAt(list, s));
+    }, points, want.map(([s]) => s));
+    want.forEach(([s, v], i) => assert.ok(Math.abs(got[i] - v) < 0.08, `gemalt, Step ${s}: ${got[i]} statt ${v}`));
+
+    // Der Filter geht in beide Richtungen, „Rauf“ öffnet ihn. Es ist immer nur eine Kurve groß zu sehen.
+    await page.click('[data-fx="filter"] .fx-curve-btn');
+    assert.equal((await page.$$('.fx-curve')).length, 1);
+    await press(page, 'Rauf', '.fx-curve-side');
+    let b = await saved();
+    assert.deepEqual(b.fxCurves.filter, [[0, -0.9], [16, 0]]);
+    assert.ok(await page.$eval('[data-fx="filter"] input', (el) => !el.offsetParent), 'der feste Regler ist noch zu sehen');
+    assert.ok(await page.$('[data-fx="filter"] .fx-mini svg'), 'die kleine Kurve fehlt');
+    await quiet(page, 'vor dem Abspielen');
+    await hears(page, 'Baustein mit Kurven', () => page.click('.fx-play'));
+    await page.waitForSelector('.fx-curve-cell.now');
+    await page.click('.fx-play');
+
+    // Kopie, Neuladen und eine andere Länge behalten den Verlauf.
+    await page.click('.ed-dup');
+    assert.deepEqual((await saved()).fxCurves, b.fxCurves, 'die Kopie hat andere Kurven');
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id]');
+    await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
+    await scrolled(page);
+    await page.select('.ed-len select', '32');
+    b = await saved();
+    assert.equal(b.steps, 32);
+    assert.deepEqual(b.fxCurves.filter, [[0, -0.9], [32, 0]], 'die Kurve geht nicht über den längeren Baustein');
+
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await page.click('[data-fx="filter"] .fx-mini');
+    await press(page, 'Kurve löschen', '.fx-curve-side');
+    b = await saved();
+    assert.ok(!b.fxCurves.filter && b.fxCurves.room, 'gelöscht wird nur die offene Kurve');
+    await page.click('.fx-reset');
+    assert.ok(!('fxCurves' in await saved()), '„Effekte aus“ lässt Kurven übrig');
+  },
+
+  'Effekt-Kurven klingen gleitend, auch in langen Tönen und in Bausteinen im Baustein': async (page) => {
+    const { bad, tones, nested, after } = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const { loudest } = await import('./js/dsp.js');
+      const { isSynth } = await import('./js/instruments.js');
+      const { blockFx, combineFx, curveAt, fxPath, paceFx } = await import('./js/live-fx.js');
+      const RATE = 44100;
+      const render = async (id, fx, dur = 0.3) => {
+        const s = new Sound();
+        s._setup(new OfflineAudioContext(2, RATE * 5, RATE));
+        // Der allererste Klang kommt leiser, weil der Kompressor noch einregelt. Gemessen wird der zweite.
+        for (const [t, x, len] of [[0, undefined, 0.3], [2, fx, dur]]) {
+          if (isSynth(id)) s.playNote(id, 0, len, t, 1, undefined, x); else s.play(id, t, 1, undefined, x);
+        }
+        return (await s.ctx.startRendering()).getChannelData(0).slice(RATE * 2);
+      };
+      const curve = (key, points, rate = 8) => ({ curves: [{ key, points, at: 0, rate }] });
+      const bad = [];
+      for (const id of ['kick', 'clap', 'hat', 'acid', 'hardbass', 'hoover']) {
+        const dry = loudest(await render(id), RATE);
+        for (const [key, v] of [['drive', 0.5], ['filter', -0.5], ['filter', 0.5], ['echo', 0.7], ['room', 0.6]]) {
+          // Clap und Hi-Hat sind Rauschen und klingen jedes Mal etwas anders laut.
+          const near = (d, to, what) => {
+            const ratio = loudest(d, RATE) / to;
+            if (Math.abs(ratio - 1) > (id === 'clap' || id === 'hat' ? 0.3 : 0.1)) bad.push(`${id} ${key} ${v}: ${ratio.toFixed(2)}× so laut wie ${what}`);
+          };
+          const fixed = loudest(await render(id, { [key]: v }), RATE);
+          near(await render(id, curve(key, [[0, v], [16, v * 1.001]])), fixed, 'der feste Regler');
+          near(await render(id, curve(key, [[0, 0], [15.9, 0], [16, v]], 0.5)), dry, 'ohne Effekt');
+          // Unterwegs wird es nirgends plötzlich laut.
+          const sweep = await render(id, curve(key, [[0, 0], [1, Math.sign(v)], [2, 0]]));
+          const top = sweep.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+          if (!(top < 1.2)) bad.push(`${id} ${key} unterwegs: Ausschlag ${top}`);
+        }
+      }
+      // Ein langer Ton, bei dem der Filter aufgeht, wird während des Klangs heller.
+      const bright = (d, t) => {
+        const part = d.slice(t * RATE, (t + 0.2) * RATE);
+        let hi = 0, all = 0;
+        for (let i = 1; i < part.length; i++) { hi += (part[i] - part[i - 1]) ** 2; all += part[i] ** 2; }
+        return hi / all;
+      };
+      const d = await render('hoover', curve('filter', [[0, -0.9], [16, 0]]), 3);
+      const tones = [0.1, 0.9, 2.2].map((t) => bright(d, t));
+      // Doppelt so schnell in einem anderen Baustein: die innere Kurve läuft mit, und beide zusammen verstärken sich.
+      const inner = blockFx({ fxCurves: { room: [[0, 0], [16, 1]] } }, 4);
+      const outer = blockFx({ fx: { echo: 0.3 }, fxCurves: { room: [[0, 0.5], [16, 0.5]] } }, 0);
+      const path = fxPath(paceFx(combineFx(outer, paceFx(inner, 2)), 8), 5);
+      const full = path.find((p) => p.room > 0.9999).at; // 12 Steps mit 16 Steps pro Sekunde
+      return { bad, tones, nested: [path[0].room, path[0].echo, full], after: curveAt([[0, 0.2], [16, 0.7]], 99) };
+    });
+    assert.deepEqual(bad, []);
+    assert.ok(tones[1] > tones[0] * 1.5 && tones[2] > tones[1] * 1.2, `der Filter geht nicht auf: ${tones}`);
+    assert.deepEqual(nested, [0.625, 0.3, 0.75]);
+    assert.equal(after, 0.7, 'hinter dem Ende muss der letzte Wert bleiben');
+  },
+
   'Jeder Effekt verändert jede Sorte Sound und bleibt gut laut': async (page) => {
     const { bad, tails, merged } = await page.evaluate(async () => {
       const { Sound } = await import('./js/sounds.js');

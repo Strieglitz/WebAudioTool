@@ -863,9 +863,37 @@ body:has(#selbar:not([hidden])) .ed-dock { bottom: 4.4rem; }
 .fx-tools { display: flex; align-items: center; gap: 0.4rem; }
 .fx-panel .tune-scroll { display: grid; gap: 4px; margin-bottom: 0; }
 .fx-label, .fx-label:hover { color: var(--fc); background: none; font-weight: 600; cursor: help; }
-.fx-row { display: grid; grid-template-columns: var(--ed-label-w) minmax(6rem, 26rem) 6rem; align-items: center; gap: 0.6rem; }
+.fx-row { display: grid; grid-template-columns: var(--ed-label-w) minmax(6rem, 26rem) 6rem auto; justify-content: start; align-items: center; gap: 0.6rem; }
 .fx-row input { width: 100%; accent-color: var(--fc); cursor: pointer; }
 .fx-row output { font-size: 12px; font-variant-numeric: tabular-nums; }
+.fx-rows { display: grid; gap: 4px; }
+.fx-panel [hidden] { display: none; }
+.fx-mini { height: 22px; padding: 0; background: #12151c; border: 1px solid color-mix(in srgb, var(--fc) 45%, transparent); border-radius: 4px; cursor: pointer; line-height: 0; }
+.fx-mini svg { width: 100%; height: 100%; }
+.fx-curve-btn.changed { border-color: var(--fc); background: color-mix(in srgb, var(--fc) 30%, transparent); }
+.fx-curve-btn[aria-expanded="true"] { border-color: #e6e9f0; }
+/* Große Kurve: dieselben Spalten wie das Raster, die Zeichenfläche liegt darüber */
+.fx-panel .tune-scroll:has(.fx-curve) { margin-top: 0.5rem; overflow-x: auto; }
+.fx-curve { position: relative; min-width: max-content; align-items: stretch; }
+.fx-curve-side { position: sticky; left: 0; z-index: 2; display: flex; flex-wrap: wrap; align-content: start; gap: 0.35rem; background: #1c2029; }
+.fx-curve-del:disabled { visibility: hidden; }
+.fx-curve-cell { height: 150px; background: #171a22; border-radius: 4px; }
+.fx-curve-cell.alt { background: #1f2430; }
+.fx-curve-cell.bar-start { margin-left: 6px; }
+.fx-curve-cell.now { background: #3a4152; }
+.fx-curve-plot { position: absolute; top: 0; bottom: 0; z-index: 1; cursor: crosshair; touch-action: none; user-select: none; }
+.fx-curve-plot.grab { cursor: grab; }
+.fx-curve-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.fx-curve-fill { fill: var(--fc); opacity: 0.28; }
+.fx-curve-line { fill: none; stroke: var(--fc); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fx-mini .fx-curve-line { stroke-width: 1.5; }
+.fx-curve-dot { fill: #ffffff; stroke: var(--fc); stroke-width: 2.5; }
+.fx-curve.none .fx-curve-line { stroke-dasharray: 6 6; opacity: 0.7; }
+.fx-curve.none .fx-curve-dot { display: none; }
+.fx-curve-mark { position: absolute; left: 8px; transform: translateY(-50%); font-size: 11px; color: #8a93a8; pointer-events: none; }
+.fx-curve-mark:first-child { transform: none; }
+.fx-curve-mark:nth-last-child(3) { transform: translateY(-100%); }
+.fx-curve-tip { position: absolute; transform: translateX(-50%); padding: 1px 6px; font-size: 12px; white-space: nowrap; color: #10121a; background: #e6e9f0; border-radius: 4px; pointer-events: none; }
 .fx-lane { min-width: max-content; }
 .fx-lane .fx-label { position: sticky; left: 0; z-index: 1; background: #1c2029; }
 .fx-cell { position: relative; height: 32px; border-radius: 4px; background: #171a22; }
