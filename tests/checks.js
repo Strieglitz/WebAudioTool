@@ -555,7 +555,7 @@ export const CHECKS = {
     await drag(6, 3);
     assert.deepEqual(await lengths(), [[2, 2], [10, 1]], 'der Ton wird nicht kürzer');
     await drag(3, 13);
-    assert.deepEqual(await lengths(), [[2, 8], [10, 1]], 'der Ton hört nicht beim nächsten auf');
+    assert.deepEqual(await lengths(), [[2, 8], [10, 1]], 'derselbe Ton endet nicht, wo er neu angeschlagen wird');
     await drag(10, 15);
     assert.deepEqual(await lengths(), [[2, 8], [10, 6]], 'der Ton geht nicht bis zum Ende');
     assert.ok((await savedBaustein(page)).notes.every((n) => n.p === p), 'die Tonhöhe hat sich verändert');
@@ -576,13 +576,17 @@ export const CHECKS = {
     await click(4, 0);
     assert.deepEqual(await lengths(), [[0, full]], 'der neue Ton ist nicht voll lang');
     assert.equal((await page.$$('.ed-notes .cell.on')).length, full, 'die Länge ist im Raster nicht zu sehen');
-    // Der nächste Ton schneidet ihn ab. Am Ende des Bausteins ist Schluss.
+    // Andere Töne kürzen ihn nicht, egal ob sie später, gleichzeitig oder davor anfangen. Am Ende klingen Töne über den Baustein hinaus.
     await click(6, 2);
-    await click(4, 14);
-    assert.deepEqual(await lengths(), [[0, 2], [2, full], [14, 2]]);
-    // Ein Ton davor geht nur bis zum nächsten.
-    await click(4, 12);
-    assert.deepEqual(await lengths(), [[0, 2], [2, full], [12, 2], [14, 2]]);
+    await click(8, 0);
+    await click(6, 14);
+    await click(8, 12);
+    assert.deepEqual(await lengths(), [[0, full], [0, full], [2, full], [12, full], [14, full]]);
+    assert.equal((await page.$$('.ed-notes .cell.over')).length, 2, 'man sieht nicht, dass Töne übers Ende klingen');
+    // Nur derselbe Ton hört auf, wo er neu angeschlagen wird.
+    await click(4, 9);
+    await click(4, 8);
+    assert.deepEqual((await lengths()).filter(([s]) => s === 8 || s === 9), [[8, 1], [9, full]], 'derselbe Ton überdeckt sich selbst');
 
     // Beim Setzen nach oben gezogen bleibt er voll lang.
     await synthBaustein(page, 'Sub-Bass');
@@ -602,6 +606,63 @@ export const CHECKS = {
     await wait(500); // die Länge wird beim Öffnen gemessen
     await click(4, 0);
     assert.deepEqual(await lengths(), [[0, Math.ceil(Math.min(0.5, seconds) / step - 0.05)]]);
+  },
+
+  'Töne klingen gleichzeitig, und Volume, Effekte und Edit gelten für die richtigen': async (page) => {
+    await synthBaustein(page, 'Sub-Bass');
+    const at = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    const notes = async () => (await savedBaustein(page)).notes;
+    // Ein Akkord auf Step 0 und ein Ton, der anfängt, während der Akkord noch klingt.
+    await page.click(at(4, 0));
+    await page.click(at(8, 0));
+    await page.click(at(6, 2));
+    const [, , late] = await notes();
+    await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const play = Sound.prototype.playNote;
+      window.played = [];
+      Sound.prototype.playNote = function (id, p, dur, time, ...rest) { window.played.push({ dur, time }); return play.call(this, id, p, dur, time, ...rest); };
+    });
+    await page.click('.ed-play');
+    await page.waitForFunction(() => window.played.length >= 3);
+    await page.click('.ed-play');
+    const [a, b, c] = await page.evaluate(() => window.played);
+    assert.equal(a.time, b.time, 'der Akkord beginnt nicht gleichzeitig');
+    assert.ok(a.time + a.dur > c.time + 0.1, 'der Akkord endet, wenn der nächste Ton kommt');
+
+    // Volume und Effekte: der Balken auf Step 0 gilt für den Akkord, der auf Step 2 für den späteren Ton.
+    const pull = async (lane, s, part) => {
+      const box = await (await page.$(`${lane} > :nth-child(${s + 2})`)).boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height * (1 - part));
+    };
+    await pull('.ed-levels', 0, 0.2);
+    assert.deepEqual((await notes()).map((n) => n.v), [0.3, 0.3, undefined]);
+    await pull('.ed-levels', 2, 0.4);
+    assert.deepEqual((await notes()).map((n) => n.v), [0.3, 0.3, 0.6]);
+    await page.click('.ed-fx');
+    await page.click('.fx-scopes [data-scope="sub"]');
+    await scrolled(page);
+    await pull('[data-fx="drive"]', 0, 0.8);
+    assert.deepEqual((await notes()).map((n) => !!n.fx), [true, true, false]);
+    await page.keyboard.press('Escape');
+    await scrolled(page);
+
+    // Edit per Rechtsklick gilt nur für den angeklickten Ton, aus der Leiste für alle, die dort anfangen.
+    const harder = (v) => page.$eval('.ed-dock [data-key="hard"]', (el, x) => { el.value = x; el.dispatchEvent(new Event('input')); }, v);
+    await page.click(at(8, 0), { button: 'right' });
+    await scrolled(page);
+    assert.equal((await page.$$('.ed-notes .cell.picked')).length, late.len);
+    await harder('0.5');
+    assert.equal((await notes()).filter((n) => n.tune).length, 1, 'Edit trifft mehr als den angeklickten Ton');
+    await page.click('.tune-hit:nth-child(2)');
+    await harder('0.3');
+    assert.deepEqual((await notes()).map((n) => n.tune?.hard), [0.3, 0.3, undefined]);
+    await page.keyboard.press('Escape');
+    await scrolled(page);
+
+    // Ein Klick entfernt nur den angeklickten Ton.
+    await page.click(at(4, 1));
+    assert.equal((await notes()).length, 2);
   },
 
   'Selbst gebauter Bass im Baustein': async (page) => {

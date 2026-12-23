@@ -392,6 +392,8 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 /* Griff am rechten Rand eines Tons: ein dunkler Strich */
 .ed-grid.ed-notes .cell.on:not(.end) { --grip: rgba(16, 18, 26, 0.45); background-image: linear-gradient(to left, transparent 2px, var(--grip) 2px 4px, transparent 4px); }
 .ed-grid.ed-notes .cell.on.at-end:not(.end) { --grip: #10121a; }
+/* Klingt über das Ende des Bausteins hinaus: läuft rechts aus */
+.ed-grid.ed-notes .cell.on.over { background: linear-gradient(to right, var(--fill) 35%, transparent) border-box; border-color: transparent; }
 .ed-notes .cell.at-end, .ed-notes.resizing .cell { cursor: ew-resize; }
 .cell.on.end { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 
