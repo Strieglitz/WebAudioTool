@@ -39,11 +39,11 @@ export function placeBeats(song, p) { return placeSteps(song, p) / STEPS_PER_BEA
 
 export function speedText(speed) { return speed === 0.5 ? '½×' : `${speed}×`; }
 
-// Zeichen für veränderte Stellen, z. B. ['2×', '🔊 60 %']. Leer, wenn alles normal ist.
+// Zeichen für veränderte Stellen, z. B. ['2×', '60 %']. Leer, wenn alles normal ist.
 export function badgesOf(p) {
   const out = [];
   if (speedOf(p) !== 1) out.push(speedText(speedOf(p)));
-  if (volumeOf(p) !== 1) out.push(`🔊 ${Math.round(volumeOf(p) * 100)} %`);
+  if (volumeOf(p) !== 1) out.push(`${Math.round(volumeOf(p) * 100)} %`);
   return out;
 }
 
@@ -75,7 +75,7 @@ export function placementControls({ getSong, getPlaces, onChange }) {
   const el = document.createElement('div');
   el.className = 'place-props';
   el.innerHTML = `
-    <label class="place-vol" title="Lautstärke nur an den ausgewählten Stellen. Doppelklick: zurück auf 100 %.">🔊
+    <label class="place-vol" title="Lautstärke nur an den ausgewählten Stellen. Doppelklick: zurück auf 100 %.">Volume
       <input type="range" min="0" max="150" step="1" aria-label="Lautstärke an dieser Stelle">
       <span class="place-vol-val"></span>
     </label>

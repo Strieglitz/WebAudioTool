@@ -1,7 +1,7 @@
 // Der Song: Bausteine, Ebenen, Abschnitte und Clips. Wird im Browser gespeichert.
 //
 // Zeit wird in Schlägen gemessen. 4 Schläge sind 1 Takt, ein Schlag hat 4 Schritte im Raster.
-// Es gibt nur eine Sorte Baustein. Er hat Name, Farbe, Symbol, Länge und Lautstärke und kann gleichzeitig enthalten:
+// Es gibt nur eine Sorte Baustein. Er hat Name, Farbe, Länge und Lautstärke und kann gleichzeitig enthalten:
 //   - Drum-Schläge (pattern: eine Zeile pro Sound),
 //   - Töne (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps, sound: Klangfarbe, v: Lautstärke (fehlt = 1) }]),
 //   - soundVolumes: Lautstärke pro Klangfarbe nur in diesem Baustein ({ acid: 0.6 }, fehlt = 1),
@@ -80,7 +80,6 @@ export function distText(beats) {
 }
 
 export const COLORS = ['#ff4d6d', '#f78c6b', '#ffd166', '#ffe8a3', '#06d6a0', '#4cc9f0', '#4895ef', '#9b8cff', '#c77dff', '#f15bb5', '#e6e9f0'];
-export const SYMBOLS = ['🥁', '👊', '💥', '✨', '🔥', '⚡', '🌀', '💣', '🔨', '🚀', '🌋', '☁️', '🎤', '⭐', '🖤', '🎯'];
 
 // ---------- Beispiel-Song ----------
 
@@ -98,35 +97,35 @@ function rows(spec, bars = 1) {
 
 function demoSong() {
   const bausteine = {
-    bumm:   { name: 'Bumm',    symbol: '🥁', color: '#ff4d6d', ...rows({ kick: 'x... x... x... x...' }) },
-    hihat:  { name: 'Hi-Hat',  symbol: '✨', color: '#ffd166', ...rows({ hat: '..x. ..x. ..x. ..xx', openhat: '' }) },
-    groove: { name: 'Groove',  symbol: '👊', color: '#f78c6b', ...rows({
+    bumm:   { name: 'Bumm',    color: '#ff4d6d', ...rows({ kick: 'x... x... x... x...' }) },
+    hihat:  { name: 'Hi-Hat',  color: '#ffd166', ...rows({ hat: '..x. ..x. ..x. ..xx', openhat: '' }) },
+    groove: { name: 'Groove',  color: '#f78c6b', ...rows({
       kick:    'x... x... x... x...',
       clap:    '.... x... .... x...',
       hat:     '..x. ..x. ..x. ..x.',
       openhat: '.... .... .... ...x',
     }) },
-    gabber: { name: 'Gabber',  symbol: '🔨', color: '#06d6a0', ...rows({
+    gabber: { name: 'Gabber',  color: '#06d6a0', ...rows({
       gabber:  'x... x... x... x.x.',
       hat:     '..x. ..x. ..x. ..x.',
     }) },
-    wirbel: { name: 'Wirbel',  symbol: '🌀', color: '#c77dff', ...rows({
+    wirbel: { name: 'Wirbel',  color: '#c77dff', ...rows({
       snare: 'x.x. x.x. x.x. x.x. xxxx xxxx xxxx xxxx',
       kick:  'x... .... x... .... x... .... x... ....',
     }, 2) },
-    crash:  { name: 'Anlauf',  symbol: '🚀', color: '#4cc9f0', ...rows({
+    crash:  { name: 'Anlauf',  color: '#4cc9f0', ...rows({
       kick:    'x... .... .... ....',
       openhat: 'x... .... x... ....',
       clap:    '.... .... .... x.xx',
     }) },
-    rumble: { name: 'Rumble', symbol: '🌋', color: '#f15bb5', kind: 'synth', sound: 'rumble', steps: 16, notes: [
+    rumble: { name: 'Rumble', color: '#f15bb5', kind: 'synth', sound: 'rumble', steps: 16, notes: [
       { s: 1, p: 0, len: 3 }, { s: 5, p: 0, len: 3 }, { s: 9, p: 0, len: 3 }, { s: 13, p: 3, len: 3 },
     ] },
-    acid:   { name: 'Acid-Linie', symbol: '🧪', color: '#ffe8a3', kind: 'synth', sound: 'acid', steps: 16, notes: [
+    acid:   { name: 'Acid-Linie', color: '#ffe8a3', kind: 'synth', sound: 'acid', steps: 16, notes: [
       { s: 0, p: 0, len: 1 }, { s: 2, p: 12, len: 1 }, { s: 3, p: 0, len: 1 }, { s: 6, p: 3, len: 1 },
       { s: 8, p: 0, len: 2 }, { s: 10, p: 7, len: 1 }, { s: 11, p: 0, len: 1 }, { s: 14, p: 10, len: 1 }, { s: 15, p: 12, len: 1 },
     ] },
-    drop:   { name: 'Drop-Paket', symbol: '💣', color: '#9b8cff', steps: 64, children: [
+    drop:   { name: 'Drop-Paket', color: '#9b8cff', steps: 64, children: [
       { baustein: 'gabber', start: 0, lane: 0 }, { baustein: 'gabber', start: 4, lane: 0 },
       { baustein: 'gabber', start: 8, lane: 0 }, { baustein: 'gabber', start: 12, lane: 0 },
       { baustein: 'groove', start: 0, lane: 1 }, { baustein: 'groove', start: 4, lane: 1 },
@@ -396,6 +395,7 @@ export function inSong(song, id) {
 function serialize(song) {
   const bausteine = {};
   for (const [id, b] of Object.entries(song.bausteine)) {
+    // symbol: Emoji aus alten Songs. Wird nicht mehr angezeigt, bleibt aber in den Daten.
     const base = { name: b.name, symbol: b.symbol, color: b.color };
     if (b.volume !== 1) base.volume = b.volume;
     bausteine[id] = { ...base, steps: b.steps, instruments: b.instruments };
@@ -664,17 +664,23 @@ export function removeTrack(song, id) {
   song.clips = song.clips.filter((c) => c.track !== id);
 }
 
+// Die Farbe, die im Song am seltensten vorkommt, damit man neue Bausteine gut unterscheiden kann.
+function freshColor(song) {
+  const used = (color) => Object.values(song.bausteine).filter((b) => b.color === color).length;
+  return COLORS.reduce((best, c) => (used(c) < used(best) ? c : best));
+}
+
 export function newBaustein(song, from) {
   let id;
   do { id = 'b' + song.nextId++; } while (song.bausteine[id]);
   const count = Object.keys(song.bausteine).length + 1;
   let b;
   if (from) {
-    b = { name: from.name + ' Kopie', symbol: from.symbol, color: from.color, steps: from.steps,
+    b = { name: from.name + ' Kopie', color: from.color, steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
       notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), volume: from.volume };
   } else {
-    b = { name: 'Baustein ' + count, symbol: SYMBOLS[count % SYMBOLS.length], color: COLORS[count % COLORS.length], steps: 16, pattern: {} };
+    b = { name: 'Baustein ' + count, color: freshColor(song), steps: 16, pattern: {} };
   }
   song.bausteine[id] = normalize(b);
   resolveAll(song);
