@@ -6,6 +6,8 @@
 //
 // Die ersten, fest eingebauten Sounds (Kick, Clap, Acid …) stehen in instruments.js und haben eigene Funktionen in sounds.js.
 
+import { AAAH, cleanParams } from './kits.js';
+
 // Fächer der Bibliothek. Bass und Synth haben pro Klangfarbe eine eigene Farbe.
 export const CATEGORIES = [
   { id: 'kick',  name: 'Kicks', color: '#ff6b85' },
@@ -84,6 +86,7 @@ export const DRUM_VARIANTS = [
 
 // osc: [Wellenform, Tonhöhe mal, Verstimmung, Lautstärke]. drive: Härte. lp: Filter von, bis, in Sekunden, q: wie sehr er pfeift.
 // glide: rutscht in Sekunden aus dieser Tonhöhe (mal) in den Ton. wobble: Filter wackelt [mal pro Sekunde, wie stark].
+// kit: statt mit einem Bauplan im Baukasten gemacht (kits.js), params sind dann dessen Regler.
 // max: länger klingt ein Ton nie (für kurze Schläge). sub: sauberer tiefer Sinus dazu.
 export const SYNTH_VARIANTS = [
   { id: 'bass_reese', type: 'bass', name: 'Reese-Bass', symbol: '🐍', color: '#2fd6c3', root: 55, tip: 'Breit und schwebend, brummt in sich. Gut mit langen Tönen.',
@@ -103,4 +106,6 @@ export const SYNTH_VARIANTS = [
     engine: 'synth', params: { osc: [['sawtooth', 1, -24, 0.2], ['sawtooth', 1, -13, 0.2], ['sawtooth', 1, 0, 0.25], ['sawtooth', 1, 12, 0.2], ['sawtooth', 1, 25, 0.2], ['sawtooth', 2, 6, 0.1]], lp: [6500, 5000, 0.4], q: 0.7, attack: 0.02, release: 0.09, gain: 0.65 } },
   { id: 'syn_pluck', type: 'synth', name: 'Pluck', symbol: '💧', color: '#7fd0ff', root: 220, tip: 'Kurz gezupft und klar. Für schnelle kleine Melodien.',
     engine: 'synth', params: { osc: [['sawtooth', 1, -5, 0.5], ['sawtooth', 1, 6, 0.5]], lp: [5200, 420, 0.16], q: 3, attack: 0.002, release: 0.05, max: 0.32, fade: true, gain: 0.50 } },
+  { id: 'syn_aaah', type: 'synth', name: 'Aaah-Stimmen', symbol: '👼', color: '#ff8fd0', root: 220, tip: 'Hohe Stimmen wie im Happy Hardcore. Lange Töne in den Hintergrund legen.',
+    kit: 'synth', params: cleanParams('synth', AAAH) },
 ];

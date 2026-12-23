@@ -29,7 +29,7 @@ function vary(kitId, params, spread) {
       const from = toPos(k, params[k.key]);
       let pos = from + (toPos(k, other[k.key]) - from) * pull;
       // Seltene Regler, die nichts tun, bleiben meistens so. Sonst wird alles nur noch Krach.
-      const idle = k.more && params[k.key] === k.def;
+      const idle = (k.more || k.rare) && params[k.key] === k.def;
       if (Math.random() < spread.knobs * (idle ? 0.4 : 1)) {
         const step = (0.35 + 0.65 * Math.random()) * spread.far * (Math.random() < 0.5 ? -1 : 1);
         // Am Anschlag geht es nur in die andere Richtung.
