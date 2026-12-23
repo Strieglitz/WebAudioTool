@@ -1,4 +1,4 @@
-import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
@@ -607,7 +607,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && selectedType()) {
     openEditor(selectedType());
   } else if (e.key === 'Escape' && songPanel.hidden && mixerPanel.hidden) {
-    if (guide.open) guide.toggle(false);
+    if (closeDeleteAsk()) { /* nur die Nachfrage zu */ }
+    else if (guide.open) guide.toggle(false);
     else if (editor.closeTune()) { /* erst die Klang-Regler zu, dann der Rest */ }
     else if (timeline.selection.size) timeline.clearSelection();
     else if (editor.id) editor.close();
@@ -737,7 +738,7 @@ function renderLibrary() {
     if (id === editor.id) card.classList.add('editing');
     card.style.setProperty('--c', b.color);
     card.dataset.id = id;
-    card.title = 'Klicken: bearbeiten · ✎: umbenennen · Ziehen: in die Zeitleiste legen';
+    card.title = 'Klicken: bearbeiten · ✎: umbenennen · 🗑: löschen · Ziehen: in die Zeitleiste legen';
     const title = document.createElement('div');
     title.className = 'card-title card-title-row';
     const tname = document.createElement('span');
@@ -750,7 +751,15 @@ function renderLibrary() {
     pen.title = 'Umbenennen';
     pen.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
     pen.addEventListener('click', (e) => { e.stopPropagation(); renameCard(id); });
-    title.append(tname, pen);
+    const bin = document.createElement('button');
+    bin.type = 'button';
+    bin.className = 'card-pen card-bin';
+    bin.textContent = '🗑';
+    bin.title = 'Löschen (mit Nachfrage)';
+    bin.setAttribute('aria-label', `${b.name} löschen`);
+    bin.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
+    bin.addEventListener('click', (e) => { e.stopPropagation(); askDeleteCard(id); });
+    title.append(tname, pen, bin);
     const canvas = document.createElement('canvas');
     canvas.className = 'card-curve';
     canvas.width = 160;
@@ -786,6 +795,7 @@ function renderLibrary() {
 
 // Name eines Bausteins direkt auf seiner Karte ändern (Stift-Knopf neben dem Namen), ohne den Editor zu öffnen.
 function renameCard(id) {
+  finishRename();
   const b = song.bausteine[id];
   const card = library.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
   const title = card && card.querySelector('.card-title-row');
@@ -813,6 +823,69 @@ function renameCard(id) {
     else if (e.key === 'Escape') finish(false);
   });
   input.addEventListener('blur', () => finish(true));
+}
+
+// Läuft auf einer Karte noch ein Umbenennen, erst speichern. Das zeichnet alle Karten neu.
+function finishRename() {
+  const input = library.querySelector('.card-rename');
+  if (input) input.blur();
+}
+
+// Mülltonne auf der Karte: die Nachfrage legt sich über die Karte, gelöscht wird erst mit „Löschen“.
+function askDeleteCard(id) {
+  finishRename();
+  closeDeleteAsk();
+  const b = song.bausteine[id];
+  const card = library.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+  if (!b || !card) return;
+  const uses = timeline.useCount[id] || 0;
+  const inside = kombiUses(song, id);
+  const places = [];
+  if (uses) places.push(`${uses}× im Song`);
+  if (inside) places.push(`in ${inside} ${inside === 1 ? 'anderem Baustein' : 'anderen Bausteinen'}`);
+  const ask = document.createElement('div');
+  ask.className = 'card-ask';
+  ask.setAttribute('role', 'alertdialog');
+  ask.setAttribute('aria-label', `${b.name} wirklich löschen?`);
+  const question = document.createElement('strong');
+  question.textContent = 'Wirklich löschen?';
+  const info = document.createElement('div');
+  info.className = 'card-ask-info';
+  info.textContent = places.length ? `Auch weg: ${places.join(', ')}` : 'Wird nirgends benutzt';
+  const buttons = document.createElement('div');
+  buttons.className = 'card-ask-btns';
+  const yes = document.createElement('button');
+  yes.type = 'button';
+  yes.className = 'btn small danger';
+  yes.textContent = 'Löschen';
+  yes.addEventListener('click', () => deleteCard(id));
+  const no = document.createElement('button');
+  no.type = 'button';
+  no.className = 'btn small';
+  no.textContent = 'Abbrechen';
+  no.addEventListener('click', closeDeleteAsk);
+  buttons.append(yes, no);
+  ask.append(question, info, buttons);
+  // Die Karte darunter soll weder aufgehen noch sich ziehen lassen.
+  for (const ev of ['pointerdown', 'click']) ask.addEventListener(ev, (e) => e.stopPropagation());
+  card.appendChild(ask);
+  no.focus({ preventScroll: true });
+}
+
+// Nachfrage schließen, ohne zu löschen. Gibt zurück, ob eine offen war.
+function closeDeleteAsk() {
+  const ask = library.querySelector('.card-ask');
+  if (ask) ask.remove();
+  return !!ask;
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.card-ask')) closeDeleteAsk(); }, true);
+
+function deleteCard(id) {
+  if (editor.id === id) editor.close();
+  editor.back = editor.back.filter((x) => x !== id); // „Zurück“ darf nicht mehr dorthin führen
+  timeline.hover = null;
+  deleteBaustein(song, id);
+  changed();
 }
 
 // Karte in die Zeitleiste ziehen. Ein Klick ohne Ziehen öffnet den Editor.

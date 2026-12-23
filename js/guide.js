@@ -71,6 +71,7 @@ const SECTIONS = [
       ['Karte anklicken', 'Baustein bearbeiten'],
       ['Karte ziehen', 'In die Zeitleiste legen oder in einen offenen Baustein hinein'],
       ['✎', 'Umbenennen'],
+      ['🗑', 'Löschen, mit Nachfrage. Verschwindet dann auch überall aus dem Song'],
     ] },
     { name: 'Farbe und Symbol', rows: [
       ['Symbol neben dem Namen anklicken', 'Farbe und Emoji aussuchen. Klick daneben oder `Esc` klappt die Auswahl wieder zu'],
