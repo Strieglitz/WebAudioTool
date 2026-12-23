@@ -133,6 +133,7 @@ const SECTIONS = [
       ['„🎤 Aufnehmen“ bei den Sounds', 'Einsprechen oder reinsingen. Steht auch im Baustein unter „＋ Hinzufügen“'],
       ['`Leertaste`', 'Aufnahme starten und stoppen, danach Loop an / aus'],
       ['Grüne Griffe', 'Anfang und Ende zuschneiden. Doppelklick: zurück. Genauer mit `←` `→`'],
+      ['„Happy Hardcore“', 'Macht aus deiner Stimme die hohen, schnellen Rave-Stimmen. Am besten langsam und lang gezogen singen'],
       ['Schalter am Effekt', 'Effekt an / aus. Seine Regler erscheinen, wenn er an ist'],
       ['Beim Anhören an den Reglern drehen', 'Du hörst die Änderung sofort'],
       ['„🗑 Verwerfen“', 'Weg damit. „↶ Letzte Aufnahme zurückholen“ holt sie wieder'],
