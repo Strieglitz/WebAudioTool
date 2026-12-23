@@ -254,6 +254,38 @@ export const CHECKS = {
     await hears(page, 'Song nach dem Löschen', () => page.click('#play'));
   },
 
+  'Synths sind sortiert, und jeder passt zu kurzen und langen Tönen': async (page) => {
+    await press(page, 'Synths', '#sound-tabs');
+    const heads = await page.$$eval('#sound-list .sound-group', (all) => all.map((h) => {
+      let cards = 0;
+      for (let el = h.nextElementSibling; el?.matches('.sound-card'); el = el.nextElementSibling) cards++;
+      return cards;
+    }));
+    assert.equal(heads.length, 4, 'es fehlen Überschriften');
+    assert.ok(heads.every((n) => n >= 3), `Karten pro Überschrift: ${heads}`);
+
+    // Jeden Synth ohne Lautsprecher ausrechnen: hörbar, nicht viel zu laut, und nach dem Loslassen wieder still.
+    const { missing, bad } = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const { SYNTHS } = await import('./js/instruments.js');
+      const { loudest } = await import('./js/dsp.js');
+      const all = SYNTHS.filter((s) => s.type === 'synth'), bad = [];
+      for (const { id } of all) {
+        for (const [p, dur] of [[0, 0.09], [-12, 0.4], [12, 0.4], [0, 1.5]]) {
+          const s = new Sound();
+          s._setup(new OfflineAudioContext(1, 44100 * 5, 44100));
+          s.playNote(id, p, dur, 0);
+          const d = (await s.ctx.startRendering()).getChannelData(0);
+          const loud = loudest(d, 44100), rest = loudest(d.slice(-4410), 44100);
+          if (!(loud > 0.04 && loud < 0.36 && rest < 0.002)) bad.push(`${id} ${p}/${dur}: ${loud.toFixed(3)}, danach ${rest.toFixed(4)}`);
+        }
+      }
+      return { bad, missing: all.filter((s) => !document.querySelector(`#sound-list [data-id="${s.id}"]`)).map((s) => s.id) };
+    });
+    assert.deepEqual(missing, [], 'diese Synths fehlen in der Bibliothek');
+    assert.deepEqual(bad, [], 'zu leise, zu laut oder hört nicht auf');
+  },
+
   'Baukästen klingen und speichern': async (page) => {
     for (const tab of ['Kicks', 'Snares', 'Claps', 'Bässe', 'Synths']) {
       await press(page, tab, '#sound-tabs');

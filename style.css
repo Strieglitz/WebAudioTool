@@ -659,6 +659,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .sound-card { cursor: pointer; display: flex; flex-direction: column; }
 .sound-card:not(.in-song) { border-style: dashed; }
 .sound-tip { flex: 1; margin-top: 0.4rem; font-size: 12px; line-height: 1.35; color: #aab2c5; }
+.sound-group { flex: 0 0 100%; margin: 0.4rem 0 -0.2rem; font-size: 13px; font-weight: 600; color: #9aa3b8; }
 .sound-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.6rem; }
 .sound-card .card-title { color: var(--c); }
 .sound-foot { display: flex; align-items: center; gap: 0.3rem; }
