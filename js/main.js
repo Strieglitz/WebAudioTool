@@ -19,6 +19,7 @@ import { SectionPanel } from './section-panel.js';
 import { addSectionAt, removeSection, sectionColor, sectionText } from './sections.js';
 import { Player } from './player.js';
 import { Guide } from './guide.js';
+import { Reference } from './reference.js';
 import { KitPanel } from './kit-panel.js';
 import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
@@ -637,17 +638,27 @@ function localStepInSong(id, step) {
 
 const guide = new Guide({ button: document.getElementById('guide-btn'), panel: document.getElementById('guide') });
 
+// ---------- Referenz: wie die Stile gebaut sind ----------
+
+const reference = new Reference({
+  button: document.getElementById('ref-btn'),
+  dialog: document.getElementById('ref'),
+  onOpen: () => player.stop(),
+});
+
 // ---------- Tasten ----------
 
 const zoomCenter = (f) => timeline.zoomAt(f, timeline.width / 2);
 window.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+  if (reference.open) { reference.key(e); return; } // sonst würde hinter dem Fenster der Song bedient
   if (e.key === ' ') {
     e.preventDefault();
     if (player.mode === 'baustein' || player.mode === 'loop') { player.stop(); updateTransport(); } else toggleSong();
   } else if (e.key === '+' || e.key === '=') zoomCenter(1.6);
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '?') guide.toggle();
+  else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) reference.toggle();
   else if (e.key === '0') timeline.fit();
   else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) setMixer(mixerPanel.hidden);
   else if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey && timeline.selection.size) repeatSelection();

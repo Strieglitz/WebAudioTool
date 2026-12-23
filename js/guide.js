@@ -13,6 +13,7 @@ const SECTIONS = [
       ['`←` `→`', 'Ansicht nach links / rechts schieben'],
       ['`V`', 'Kurve oder Raster in den Bausteinen'],
       ['`M`', 'Mixer auf / zu'],
+      ['`R`', 'Referenz auf / zu: wie Techno, Hardtech, Gabber und Happy Hardcore gebaut sind'],
       ['`?`', 'Diesen Guide auf / zu'],
     ] },
     { name: 'Auswahl in der Zeitleiste', rows: [

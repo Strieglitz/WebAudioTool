@@ -754,7 +754,8 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .kb-props-name { font-weight: 600; }
 
 /* ---------- Guide: Anleitung als Spalte rechts, nur wenn man sie öffnet ---------- */
-.guide-btn { margin-left: auto; white-space: nowrap; }
+.ref-btn { margin-left: auto; white-space: nowrap; }
+.guide-btn { white-space: nowrap; }
 .guide {
   position: fixed;
   top: 3.6rem;
@@ -980,3 +981,58 @@ label.kit-group-head { cursor: pointer; }
 .rec-fx .kit-group.on { border-top-color: var(--kc); background: #202532; }
 .rec-fx .kit-group:not(.on) .kit-group-head { color: #c7cddb; }
 @media (min-width: 52rem) { .rec-fx { grid-template-columns: repeat(4, 1fr); } }
+
+/* ---------- Referenz: wie Techno, Hardtech, Gabber und Happy Hardcore gebaut sind ---------- */
+.ref h3 { margin: 0; font-size: 15px; color: var(--c); }
+.ref p { margin-top: 0; line-height: 1.45; }
+.ref-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.4rem; }
+.ref-tab { font: inherit; text-align: left; color: #c7cddb; background: #1c2029; border: 1px solid #3a4152; border-top: 3px solid var(--c); border-radius: 6px; padding: 0.5rem 0.7rem; cursor: pointer; }
+.ref-tab:hover { background: #262b38; }
+.ref-tab strong { display: block; font-size: 16px; color: var(--c); }
+.ref-tab span { font-size: 12px; }
+.ref-tab.on { background: var(--c); color: #10121a; border-color: var(--c); }
+.ref-tab.on strong { color: #10121a; }
+.ref-text { font-size: 15px; }
+.ref-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.ref-now { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ref .ref-hint { margin: 0.2rem 0 0.6rem; font-size: 12px; }
+.ref-row { display: grid; grid-template-columns: 9.5rem minmax(17rem, 1.5fr) minmax(12rem, 1fr); align-items: center; gap: 0 0.8rem; margin-bottom: 4px; }
+.ref-name { display: flex; align-items: center; gap: 0.3rem; }
+.ref-listen { flex: none; font: inherit; font-size: 12px; line-height: 1; color: #c7cddb; background: #1c2029; border: 1px solid #3a4152; border-radius: 4px; padding: 0.35rem 0.4rem; cursor: pointer; }
+.ref-listen:hover { background: #303747; }
+.ref-toggle { flex: 1; min-width: 0; font: inherit; font-weight: 600; text-align: left; color: var(--rc); background: none; border: none; padding: 0.3rem 0.2rem; cursor: pointer; }
+.ref-toggle:hover { text-decoration: underline; }
+.ref-cells { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; }
+.ref-cells i { position: relative; height: 30px; background: #232836; border-radius: 3px; font-style: normal; }
+.ref-cells i:nth-child(8n+1), .ref-cells i:nth-child(8n+2), .ref-cells i:nth-child(8n+3), .ref-cells i:nth-child(8n+4) { background: #2b3142; }
+.ref-cells i.hit { background: var(--rc); }
+.ref-cells i.tone { background: color-mix(in srgb, var(--rc) 30%, #1a1e27); }
+.ref-cells i.tone::after { content: ''; position: absolute; left: 0; right: 0; top: calc(var(--y) * 23px); height: 7px; background: var(--rc); border-radius: 2px; }
+.ref-cells i.hold::after { left: -2px; }
+.ref-cells i.now { box-shadow: inset 0 0 0 2px #ffffff; }
+.ref-count .ref-cells i { height: auto; background: none; font-size: 12px; color: #9aa3b8; }
+.ref .ref-tip { margin: 0; font-size: 12px; line-height: 1.35; color: #aab2c5; }
+.ref-row.off .ref-cells, .ref-row.off .ref-tip { opacity: 0.25; }
+.ref-row.off .ref-toggle { opacity: 0.5; text-decoration: line-through; }
+.ref-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.ref-blocks { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
+.ref-block { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; font: inherit; font-size: 12px; text-align: left; color: #e6e9f0; background: color-mix(in srgb, var(--sc) 28%, #151820); border: none; border-top: 3px solid var(--sc); border-radius: 4px 4px 0 0; padding: 0.3rem 0.35rem; overflow: hidden; cursor: pointer; }
+.ref-block:hover { background: color-mix(in srgb, var(--sc) 45%, #151820); }
+.ref-block.on { color: #10121a; background: var(--sc); }
+.ref-block > * { overflow: hidden; text-overflow: ellipsis; }
+.ref .ref-section { min-height: 2.9em; margin: 0.6rem 0 0; font-size: 15px; }
+.ref-infos { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem 2rem; font-size: 13px; line-height: 1.45; }
+.ref-infos dl { display: grid; grid-template-columns: 7rem 1fr; gap: 0.4rem 0.8rem; margin: 0.5rem 0 0; }
+.ref-infos dt { font-weight: 600; }
+.ref-infos dd { margin: 0; color: #c7cddb; }
+.ref-infos a { display: block; width: fit-content; margin-top: 0.45rem; color: #9cc9ff; }
+@media (max-width: 52rem) {
+  .ref-row { grid-template-columns: 8rem minmax(0, 1fr); }
+  .ref-tip { grid-column: 1 / -1; }
+  .ref .ref-tip { margin-bottom: 0.5rem; }
+}
+@media (max-width: 34rem) {
+  .ref-row { grid-template-columns: 1fr; }
+  .ref-blocks { overflow-x: auto; }
+  .ref-block { min-width: 4.6rem; }
+}
