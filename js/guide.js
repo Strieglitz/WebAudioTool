@@ -115,6 +115,7 @@ const SECTIONS = [
   { id: 'sounds', title: 'Sounds & Mixer', groups: [
     { name: 'Sound-Bibliothek', rows: [
       ['Kicks, Snares, Claps …', 'Unter „Sounds“ gibt es von jeder Sorte mehrere Varianten'],
+      ['Synths', 'Sortiert nach Melodien, Stabs & Akkorden, langen Tönen und Effekten. Eine Glocke braucht nur einen kurzen Ton, ein Pad einen langen'],
       ['Klick auf eine Karte', 'Anhören'],
       ['„＋ in Baustein“', 'In den offenen Baustein nehmen. Du kannst die Karte auch hineinziehen'],
       ['„＋ in Song“', 'Wenn kein Baustein offen ist: als Zeile in die Sound-Ebene der Zeitleiste nehmen'],

@@ -699,31 +699,46 @@ export class Sound {
   _engine_synth(ctx, t, f, dur, p) {
     const len = p.max ? Math.min(p.max, dur) : dur;
     const stop = t + len + p.release * 6;
+    const attack = Math.min(p.attack, len * 0.8); // kurze Töne müssen vor dem Loslassen da sein
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0, t);
-    amp.gain.linearRampToValueAtTime(p.gain, t + p.attack);
+    amp.gain.linearRampToValueAtTime(p.gain, t + attack);
+    if (p.decay) amp.gain.setTargetAtTime(0, t + attack, p.decay);
     // fade: klingt schon während des Tons ab, wie gezupft.
-    if (p.fade) amp.gain.exponentialRampToValueAtTime(p.gain * 0.15, t + Math.max(len, p.attack + 0.01));
+    else if (p.fade) amp.gain.exponentialRampToValueAtTime(p.gain * 0.15, t + Math.max(len, attack + 0.01));
     else amp.gain.setValueAtTime(p.gain, t + len);
     amp.gain.setTargetAtTime(0, t + len, p.release);
     amp.connect(this.dest);
     const mix = ctx.createGain();
     const lp = sweepFilter(ctx, t, p.lp, p.q);
     chain(mix, ...(p.drive ? [this._shaper(ctx, p.drive)] : []), lp, amp);
-    if (p.wobble) {
+    // Bewegt einen Wert hin und her: hz mal pro Sekunde, um depth nach oben und unten.
+    const swing = (hz, depth, param) => {
       const lfo = ctx.createOscillator();
-      const depth = ctx.createGain();
-      [lfo.frequency.value, depth.gain.value] = p.wobble;
-      lfo.connect(depth).connect(lp.frequency);
+      const g = ctx.createGain();
+      lfo.frequency.value = hz;
+      g.gain.setValueAtTime(depth, t);
+      lfo.connect(g).connect(param);
       lfo.start(t);
       lfo.stop(stop);
-    }
+      return g;
+    };
+    if (p.wobble) swing(...p.wobble, lp.frequency);
     const osc = (type, mul, detune, level, to) => {
       const o = ctx.createOscillator();
       o.type = type;
       o.detune.value = detune;
       o.frequency.setValueAtTime(f * mul * (p.glide ? p.glide[0] : 1), t);
       if (p.glide) o.frequency.exponentialRampToValueAtTime(f * mul, t + p.glide[1]);
+      if (p.arp) {
+        const [semis, sec] = p.arp;
+        for (let i = 1; i * sec < len; i++) o.frequency.setValueAtTime(f * mul * Math.pow(2, semis[i % semis.length] / 12), t + i * sec);
+      }
+      if (p.siren) swing(p.siren[0], p.siren[1], o.detune);
+      if (p.fm) {
+        const [ratio, strength, sec] = p.fm;
+        swing(f * mul * ratio, f * mul * strength, o.frequency).gain.setTargetAtTime(0, t, sec / 3);
+      }
       const g = ctx.createGain();
       g.gain.value = level;
       o.connect(g).connect(to);
@@ -830,7 +845,7 @@ function tuneParams(engine, p, pitch, len) {
     }
     case 'clap': return { ...p, freq: p.freq * pitch, len: p.len * len, ...(p.tail && { tail: [p.tail[0], p.tail[1] * Math.min(1, len)] }) };
     case 'hat': return { ...p, hp: brighter(p.hp, pitch), ...(p.bp && { bp: brighter(p.bp, pitch) }), ...(p.base && { base: p.base * pitch }), len: p.len * len };
-    case 'synth': return { ...p, lp: [p.lp[0], p.lp[1], p.lp[2] * len], ...(p.max && { max: p.max * len }) };
+    case 'synth': return { ...p, lp: [p.lp[0], p.lp[1], p.lp[2] * len], ...(p.max && { max: p.max * len }), ...(p.decay && { decay: p.decay * len }), ...(p.fm && { fm: [p.fm[0], p.fm[1], p.fm[2] * len] }) };
   }
   return p;
 }

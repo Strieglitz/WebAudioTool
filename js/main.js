@@ -2,7 +2,7 @@ import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, impo
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
-import { CATEGORIES } from './library.js';
+import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 
 // Kurzer Hinweis, was im Baustein steckt: 🥁 Drums, 🎹 Töne, 📦 andere Bausteine.
 const kindText = (b) => {
@@ -1379,7 +1379,17 @@ function renderSounds() {
     return;
   }
   const { color } = CATEGORIES.find((c) => c.id === soundTab);
-  for (const def of inTab(soundTab)) {
+  const defs = inTab(soundTab);
+  const sorted = soundTab === 'synth' ? SYNTH_GROUPS.flatMap((g) => defs.filter((d) => d.group === g.id)) : defs;
+  let group;
+  for (const def of sorted) {
+    if (def.group !== group) {
+      group = def.group;
+      const head = document.createElement('h3');
+      head.className = 'sound-group';
+      head.textContent = SYNTH_GROUPS.find((g) => g.id === group).name;
+      soundList.appendChild(head);
+    }
     const { card, title, foot } = soundCard({
       id: def.id,
       name: def.symbol ? `${def.symbol} ${def.name}` : def.name,
