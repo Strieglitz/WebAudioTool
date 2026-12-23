@@ -218,6 +218,8 @@ body {
   background: #13161d;
   border-bottom: 1px solid #232733;
 }
+.play-group { display: flex; gap: 0.4rem; }
+#rewind:disabled { opacity: 0.4; cursor: default; }
 .btn.play { min-width: 8.5rem; font-weight: 600; background: #1f6f4a; border-color: #2e9a68; }
 .btn.play:hover { background: #24805a; }
 .btn.play.active { background: #e6e9f0; color: #10121a; border-color: #e6e9f0; }

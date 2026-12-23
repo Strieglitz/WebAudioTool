@@ -31,7 +31,10 @@
         <div id="song-msg" class="song-msg" hidden></div>
       </div>
     </div>
-    <button id="play" class="btn play" type="button" title="Abspielen ab dem grünen Startpunkt (Leertaste)">► Abspielen</button>
+    <div class="play-group">
+      <button id="rewind" class="btn" type="button" title="Startpunkt zurück an den Anfang vom Song (Taste Pos1)" disabled>|◄ Anfang</button>
+      <button id="play" class="btn play" type="button" title="Abspielen ab der grünen Start-Linie (Leertaste). Woanders starten: oben auf die Taktzahlen oder unten in die Übersicht klicken.">► Abspielen</button>
+    </div>
     <span id="position" class="position">Takt 1</span>
     <label class="tempo" title="Tempo in Beats per Minute. Techno ca. 130, Hardtech ca. 150, Gabber ab 170.">
       <input id="tempo" type="number" min="60" max="260" step="1"> <span class="muted">BPM</span>
