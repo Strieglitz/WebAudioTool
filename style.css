@@ -691,6 +691,17 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .card:hover .card-pen { opacity: 1; }
 .card-pen:hover { color: #ffffff; border-color: #3a4152; background: #1f2330; }
 .card-rename { margin-bottom: 0.4rem; }
+.card-bin { margin-left: -0.2rem; }
+.card-bin:hover { border-color: #ff4d6d; }
+
+/* Nachfrage vor dem Löschen: liegt über der ganzen Karte, damit nichts verrutscht. */
+.library-list .card { position: relative; }
+.card-ask {
+  position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; justify-content: center; gap: 0.3rem;
+  padding: 0.4rem 0.7rem; border-radius: 7px; background: #1c1a24; box-shadow: 0 0 0 1px #ff4d6d; cursor: default; font-size: 13px;
+}
+.card-ask-info { font-size: 11px; line-height: 1.25; color: #9aa3b8; }
+.card-ask-btns { display: flex; gap: 0.35rem; }
 
 /* ---------- Eigenschaften einer Stelle: Lautstärke und Tempo ---------- */
 .place-props { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; font-size: 13px; color: #c7cddb; }

@@ -17,6 +17,15 @@ async function press(page, label, within = 'body') {
   await handle.click();
 }
 
+// Wartet, bis das sanfte Scrollen fertig ist. Vorher treffen Klicks daneben.
+async function scrolled(page) {
+  for (let last = -1, now; ; last = now) {
+    now = await page.evaluate(() => window.scrollY);
+    if (now === last) return;
+    await wait(150);
+  }
+}
+
 async function hears(page, what, action) {
   await quiet(page, `vor ${what}`);
   await action();
@@ -99,6 +108,52 @@ export const CHECKS = {
     await page.click('.ed-notes .cell');
     await hears(page, 'Baustein mit Ton', () => page.click('.ed-play'));
     await page.click('.ed-play');
+  },
+
+  'Baustein auf der Karte löschen': async (page) => {
+    const ids = () => page.$$eval('#library .card[data-id]', (all) => all.map((c) => c.dataset.id));
+    const asking = () => page.$$eval('.card-ask', (all) => all.length);
+    const bin = (id) => page.click(`#library [data-id="${id}"] .card-bin`);
+    const before = await ids();
+    const used = await page.$$eval('#library .card[data-id]', (all) => all
+      .findLast((c) => /[1-9]\d*× im Song/.test(c.querySelector('.card-meta').textContent)).dataset.id);
+
+    // Abbrechen, Esc und ein Klick daneben löschen nichts. Der Editor bleibt dabei zu.
+    await bin(used);
+    assert.match(await text(page, '.card-ask'), /Wirklich löschen\?.*× im Song/);
+    await press(page, 'Abbrechen', '.card-ask');
+    assert.equal(await asking(), 0, 'Abbrechen schließt die Nachfrage nicht');
+    await bin(used);
+    await page.keyboard.press('Escape');
+    assert.equal(await asking(), 0, 'Esc schließt die Nachfrage nicht');
+    await bin(used);
+    await page.click('.library-head h2');
+    assert.equal(await asking(), 0, 'Klick daneben schließt die Nachfrage nicht');
+    // Doppelklick auf die Mülltonne darf nicht schon löschen.
+    await page.click(`#library [data-id="${used}"] .card-bin`, { count: 2 });
+    assert.deepEqual(await ids(), before, 'ohne Bestätigung gelöscht');
+    assert.ok(await page.$eval('#editor', (el) => el.hidden), 'der Editor ist aufgegangen');
+
+    await press(page, 'Löschen', '.card-ask');
+    assert.deepEqual(await ids(), before.filter((id) => id !== used));
+
+    // Mitten im Umbenennen einer anderen Karte, und der gelöschte Baustein ist gerade offen.
+    const [other, open] = (await ids()).slice(-2); // der Anfang des Songs bleibt hörbar
+    await page.click(`#library [data-id="${open}"] .card-curve`);
+    await page.waitForFunction(() => !document.querySelector('#editor').hidden);
+    await scrolled(page);
+    await page.click(`#library [data-id="${other}"] .card-pen`);
+    await page.keyboard.type('Neuer Name');
+    await bin(open);
+    await press(page, 'Löschen', '.card-ask');
+    assert.ok(await page.$eval('#editor', (el) => el.hidden), 'der Editor zeigt noch den gelöschten Baustein');
+    assert.match(await text(page, `#library [data-id="${other}"] .card-name`), /Neuer Name/);
+
+    await wait(500); // gespeichert wird kurz danach
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id]');
+    assert.deepEqual(await ids(), before.filter((id) => id !== used && id !== open), 'nach dem Neuladen wieder da');
+    await hears(page, 'Song nach dem Löschen', () => page.click('#play'));
   },
 
   'Baukästen klingen und speichern': async (page) => {
