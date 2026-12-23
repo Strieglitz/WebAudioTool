@@ -727,6 +727,83 @@ export const CHECKS = {
     assert.deepEqual(merged, [{ filter: -0.4, room: 0.75 }, null]);
   },
 
+  'Referenz zeigt und spielt alle Stile, ohne den Song zu ändern': async (page) => {
+    const stored = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
+    // Im Song ist der Kick stumm. In der Referenz muss man ihn trotzdem hören.
+    await page.click('#mixer-btn');
+    await page.click('#mixer-panel .mix-row:not(.master) .mix-mute');
+    await page.click('#mixer-btn');
+    await wait(500);
+    const before = await stored(), bpm = await page.$eval('#tempo', (i) => i.value);
+    await page.click('#play');
+    await page.click('#ref-btn');
+    await page.waitForSelector('#ref[open]');
+    assert.match(await text(page, '#play'), /Abspielen/, 'der Song läuft hinter der Referenz weiter');
+    const styles = await page.$$eval('.ref-tab strong', (all) => all.map((x) => x.textContent));
+    assert.deepEqual(styles, ['Techno', 'Hardtech', 'Gabber', 'Happy Hardcore']);
+    for (const [i, name] of styles.entries()) {
+      await page.click(`.ref-tab:nth-child(${i + 1})`);
+      await press(page, 'Nur Kick', '#ref');
+      assert.equal(await page.$$eval('.ref-row[data-id]:not(.off)', (all) => all.length), 1);
+      await hears(page, `${name}, nur Kick`, () => page.keyboard.press('Space'));
+      await page.waitForSelector('.ref-cells i.now');
+      await page.keyboard.press('Space');
+      for (const row of await page.$$('.ref-listen')) {
+        await hears(page, `${name}: ${await row.evaluate((b) => b.title)}`, () => row.click());
+      }
+      // Ein Teil vom Aufbau schaltet genau seine Sounds ein und spielt los.
+      await hears(page, `${name}, Pause`, async () => {
+        const at = await page.$$eval('.ref-block', (all) => all.findIndex((b) => b.textContent.startsWith('Pause')));
+        await (await page.$$('.ref-block'))[at].click();
+      });
+      assert.match(await text(page, '.ref-section'), /^Pause: /);
+      assert.ok(await page.$('.ref-row[data-id].off'), 'in der Pause spielt noch alles');
+      await page.keyboard.press('Space');
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#ref').open);
+    await quiet(page, 'nach dem Schließen');
+    await page.keyboard.press('r');
+    await page.waitForSelector('#ref[open]');
+    await page.keyboard.press('r');
+    await page.waitForFunction(() => !document.querySelector('#ref').open);
+    await wait(500);
+    assert.equal(await stored(), before, 'der gespeicherte Song hat sich geändert');
+    assert.equal(await page.$eval('#tempo', (i) => i.value), bpm);
+  },
+
+  'Referenz: Schnelldurchlauf geht durch den ganzen Aufbau': async (page) => {
+    const bad = await page.evaluate(async () => {
+      const { STYLES } = await import('./js/reference-data.js');
+      const { notesOf } = await import('./js/reference.js');
+      const { DRUM_BY_ID, SYNTH_BY_ID } = await import('./js/instruments.js');
+      const out = [];
+      for (const s of STYLES) {
+        const ids = s.rows.map((r) => r.id);
+        for (const id of ids) if (!DRUM_BY_ID[id] && !SYNTH_BY_ID[id]) out.push(`${s.name}: ${id} gibt es nicht`);
+        for (const r of s.rows) {
+          for (const p of [r.p].flat()) if (!/^[x.-]{16}$/.test(p)) out.push(`${s.name} ${r.id}: ${p}`);
+          for (let bar = 0; bar < 4; bar++) for (const n of notesOf(r, bar)) if (!(n.p >= -12 && n.p <= 12)) out.push(`${s.name} ${r.id}: Ton ${n.p}`);
+        }
+        for (const sec of s.sections) {
+          for (const id of [...sec.rows, ...Object.keys(sec.fill || {})]) if (!ids.includes(id)) out.push(`${s.name} ${sec.name}: ${id} fehlt oben`);
+          for (const p of Object.values(sec.fill || {}).flat()) if (!/^[x.-]{16}$/.test(p)) out.push(`${s.name} ${sec.name}: ${p}`);
+        }
+      }
+      return out;
+    });
+    assert.deepEqual(bad, []);
+    await page.click('#ref-btn');
+    await page.click('.ref-tab:nth-child(3)'); // Gabber, das schnellste
+    await press(page, 'Schnelldurchlauf', '#ref');
+    const now = () => page.$eval('.ref-block.on strong', (b) => b.textContent);
+    assert.equal(await now(), 'Intro');
+    await page.waitForFunction(() => document.querySelector('.ref-block.on strong').textContent === 'Drop 1', { timeout: 9000 });
+    await page.waitForFunction(() => document.querySelector('.ref-block.on strong').textContent === 'Pause', { timeout: 9000 });
+    await page.keyboard.press('Escape');
+    await quiet(page, 'nach dem Schließen');
+  },
+
   'Nirgends Emojis': async (page) => {
     // Alles, was die Seite geladen hat, also auch Texte, die erst später erscheinen.
     const found = await page.evaluate(async () => {
