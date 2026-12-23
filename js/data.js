@@ -20,6 +20,7 @@
 //   b.resolvedNotes: alle Töne, b.hitsAt und b.notesAt: dieselben, sortiert nach ganzem Step.
 // Durch das Tempo können Positionen zwischen zwei Steps liegen (z. B. s = 2.5).
 
+import { cleanSections } from './sections.js';
 import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
 import { isNewer, listLibrary, soundMeta } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
@@ -260,7 +261,7 @@ function hydrate(raw) {
   song.tempo = Number.isFinite(song.tempo) ? song.tempo : 150;
   song.songBars = Number.isFinite(song.songBars) && song.songBars > 0 ? song.songBars : 128;
   song.nextId = Number.isFinite(song.nextId) ? song.nextId : 1;
-  song.sections = Array.isArray(song.sections) ? song.sections : [];
+  song.sections = cleanSections(song.sections, song.songBars);
   song.BEATS_PER_BAR = BEATS_PER_BAR;
   // Sounds aus der Bibliothek und eigene Samples zuerst, damit ihre Zeilen in allen Rastern ergänzt werden.
   song.sounds = usedVariants(song);

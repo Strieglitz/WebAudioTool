@@ -2,14 +2,18 @@
 // Zoom mit Mausrad oder Touchpad, Verschieben mit Ziehen, seitlichem Scrollen oder der Übersicht unten.
 // Clips lassen sich auswählen (Klick, Kästchen ziehen, Doppelklick = alle vom selben Baustein),
 // ziehen (verschieben, auch mehrere auf einmal) und per Rechtsklick oder Entf entfernen.
+// Oben: im Lineal mit gedrückter Maus durch den Song wandern, darüber Abschnitte aufziehen und benennen.
 
 import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
 import { drawSteps } from './preview.js';
+import { addSectionAt, gapAt, insertSection, moveEdge, moveSection, sectionAt, sectionColor } from './sections.js';
 import { badgesOf, placeBeats, propsOf, sameProps, speedOf, volumeOf } from './placement.js';
 
-const RULER_H = 46;       // Höhe von Abschnitten + Takt-Lineal
-const SECTION_H = 20;
+const RULER_H = 50;       // Höhe von Abschnitten + Takt-Lineal
+const SECTION_H = 24;    // Streifen ganz oben mit Intro, Aufbau, Drop …
+const EDGE_PX = 7;       // so breit ist der Rand eines Abschnitts zum Anfassen
+const SCROLL_PX = 16;    // so nah am Rand läuft die Ansicht beim Ziehen mit
 const MIN_PX_PER_BEAT_LIMIT = 0.5;
 const MAX_PX_PER_BEAT = 480; // so nah, dass man einzelne Sechzehntel sieht
 const MIN_CELL_PX = 7;       // ab dieser Breite pro Schritt kann man in der Sound-Ebene klicken
@@ -17,7 +21,7 @@ const SOUND_PAD = 5;
 export const ADD_ROW_H = 30; // Streifen unter der letzten Ebene, links steht dort „+ Ebene“
 
 export class Timeline {
-  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect }) {
+  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect, onSeekEnd, onSection, onSectionHover }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.minimap = minimap;
@@ -27,6 +31,9 @@ export class Timeline {
     this.onViewChange = onViewChange || (() => {});
     this.onHover = onHover || (() => {});
     this.onSeek = onSeek || (() => {});
+    this.onSeekEnd = onSeekEnd || (() => {});
+    this.onSection = onSection || (() => {});           // Abschnitt angeklickt oder neu angelegt
+    this.onSectionHover = onSectionHover || (() => {}); // { section (oder null), clientX, clientY, dragging }
     this.onOpen = onOpen || (() => {});
     this.onChange = onChange || (() => {});
     this.onPreview = onPreview || (() => {});
@@ -40,6 +47,7 @@ export class Timeline {
     this.hover = null;      // Clip unter der Maus
     this.ghost = null;      // Vorschau beim Hineinziehen { baustein, track, start }
     this.playBeat = null;   // Abspielposition
+    this.top = null;        // Ziehen oben im Lineal oder bei den Abschnitten
     this.view = 'curve';    // 'curve' = Lautstärke-Kurve, 'steps' = Mini-Raster in den Bausteinen
     this.cursorBeat = 0;    // Startpunkt fürs Abspielen
     this.trackIndex = new Map(song.tracks.map((t, i) => [t.id, i]));
@@ -248,6 +256,7 @@ export class Timeline {
     let paint = null; // Malen in der Sound-Ebene { value, pointerId }
     let boxing = null; // Auswahl-Kästchen { pointerId, add, base }
     c.addEventListener('pointerdown', (e) => {
+      if (this.top) return;
       const isMouse = e.pointerType === 'mouse';
       if (isMouse && e.button !== 0 && e.button !== 1) return;
       if (isMouse && e.button === 1) e.preventDefault(); // mittlere Taste: verschieben
@@ -267,12 +276,10 @@ export class Timeline {
         this.requestDraw();
         return;
       }
-      // Klick ins Lineal: Startpunkt setzen.
-      if (e.offsetY < RULER_H && !pointers.size) {
-        const beat = Math.floor((this.startBeat + e.offsetX / this.pxPerBeat) / BEATS_PER_BAR) * BEATS_PER_BAR;
-        this.cursorBeat = clamp(beat, 0, this.songBeats - BEATS_PER_BAR);
-        this.onSeek(this.cursorBeat);
-        this.requestDraw();
+      // Lineal und Abschnitte: klicken oder mit gedrückter Maus ziehen.
+      if (e.offsetY < RULER_H && !pointers.size && e.button === 0) {
+        c.setPointerCapture(e.pointerId);
+        this._startTop(e);
         return;
       }
       c.setPointerCapture(e.pointerId);
@@ -312,6 +319,10 @@ export class Timeline {
       }
     });
     c.addEventListener('pointermove', (e) => {
+      if (this.top) {
+        if (this.top.pointerId === e.pointerId) this._moveTop(e);
+        return;
+      }
       if (paint) {
         const cell = this.soundCell(e.offsetX, clamp(e.offsetY, this.soundTop, this.soundTop + this.soundH - 1));
         if (cell && this.song.free[cell.inst.id][cell.step] !== paint.value) {
@@ -387,6 +398,10 @@ export class Timeline {
       }
     });
     const end = (e) => {
+      if (this.top) {
+        if (this.top.pointerId === e.pointerId) this._endTop(e.type === 'pointerup');
+        return;
+      }
       if (paint && paint.pointerId === e.pointerId) {
         paint = null;
         this.onChange();
@@ -430,8 +445,10 @@ export class Timeline {
       else if (e.offsetY >= RULER_H && !this.inSound(e.offsetY)) this.zoomAt(2.5, e.offsetX);
     });
 
-    // Rechtsklick auf einen Clip: entfernen.
+    // Rechtsklick auf einen Clip: entfernen. Auf einen Abschnitt: sein Fenster öffnen.
     c.addEventListener('contextmenu', (e) => {
+      const hit = e.offsetY < SECTION_H && this.sectionHit(e.offsetX);
+      if (hit) { e.preventDefault(); this.onSection(hit.section); return; }
       const clip = this.clipAt(e.offsetX, e.offsetY);
       if (!clip) return;
       e.preventDefault();
@@ -451,6 +468,110 @@ export class Timeline {
     }, { passive: false });
 
     window.addEventListener('resize', () => this.resize());
+  }
+
+  // ---------- Lineal und Abschnitte ----------
+
+  // Welcher Abschnitt liegt hier, und wo hat man ihn angefasst? { section, part: 'from' | 'to' | 'move' } oder null.
+  sectionHit(x) {
+    const section = sectionAt(this.song, (this.startBeat + x / this.pxPerBeat) / BEATS_PER_BAR);
+    if (!section) {
+      // Knapp daneben gegriffen zählt auch als Rand.
+      const near = (bar) => Math.abs(this._x(bar * BEATS_PER_BAR) - x) <= EDGE_PX / 2;
+      for (const s of this.song.sections) {
+        if (near(s.to)) return { section: s, part: 'to' };
+        if (near(s.from)) return { section: s, part: 'from' };
+      }
+      return null;
+    }
+    const x0 = this._x(section.from * BEATS_PER_BAR), x1 = this._x(section.to * BEATS_PER_BAR);
+    const edge = Math.min(EDGE_PX, (x1 - x0) / 4);
+    return { section, part: x - x0 < edge ? 'from' : x1 - x < edge ? 'to' : 'move' };
+  }
+
+  _startTop(e) {
+    const bar = (this.startBeat + e.offsetX / this.pxPerBeat) / BEATS_PER_BAR;
+    const top = { pointerId: e.pointerId, x0: e.offsetX, moved: false, changed: false };
+    if (e.offsetY >= SECTION_H) top.kind = 'seek';
+    else {
+      const hit = this.sectionHit(e.offsetX);
+      if (hit) Object.assign(top, { kind: hit.part, section: hit.section, offset: bar - hit.section.from });
+      else Object.assign(top, { kind: 'new', bar: Math.floor(bar), gap: gapAt(this.song, bar) });
+    }
+    this.top = top;
+    this._setHover(null);
+    if (top.kind === 'seek') this._seekTo(e, false);
+  }
+
+  _moveTop(e) {
+    const { top } = this;
+    if (!top.moved && Math.abs(e.offsetX - top.x0) <= 3) return;
+    top.moved = true;
+    top.last = { offsetX: e.offsetX, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey };
+    this._applyTop();
+    this._scrollTop();
+  }
+
+  // Den gezogenen Startpunkt oder Abschnitt dorthin setzen, wo die Maus gerade steht.
+  _applyTop() {
+    const { top } = this;
+    const e = top.last;
+    if (top.kind === 'seek') { this._seekTo(e, true); return; }
+    const bar = (this.startBeat + e.offsetX / this.pxPerBeat) / BEATS_PER_BAR;
+    if (top.kind === 'new') {
+      const at = clamp(Math.floor(bar), top.gap.from, top.gap.to - 1);
+      top.section ||= insertSection(this.song, top.bar, top.bar + 1);
+      top.section.from = Math.min(at, top.bar);
+      top.section.to = Math.max(at, top.bar) + 1;
+    } else if (top.kind === 'move') moveSection(this.song, top.section, Math.round(bar - top.offset));
+    else moveEdge(this.song, top.section, top.kind, Math.round(bar));
+    top.changed = true;
+    this.onSectionHover({ section: top.section, clientX: e.clientX, clientY: e.clientY, dragging: true });
+    this.requestDraw();
+  }
+
+  // Am linken oder rechten Rand läuft die Ansicht weiter, solange die Maus dort gedrückt bleibt.
+  _scrollTop() {
+    const { top } = this;
+    if (!top || top.scrolling) return;
+    const x = top.last.offsetX;
+    const past = x < SCROLL_PX ? x - SCROLL_PX : Math.max(0, x - (this.width - SCROLL_PX));
+    if (!past) return;
+    top.scrolling = true;
+    requestAnimationFrame(() => {
+      top.scrolling = false;
+      if (this.top !== top) return;
+      const before = this.startBeat;
+      this.panBy(clamp(past * 0.4, -24, 24) / this.pxPerBeat);
+      if (this.startBeat === before) return; // Anfang oder Ende vom Song
+      this._applyTop();
+      this._scrollTop();
+    });
+  }
+
+  _endTop(released) {
+    const { top } = this;
+    this.top = null;
+    if (top.kind === 'seek') { this.onSeekEnd(); return; }
+    this.onSectionHover(null);
+    if (!released) { if (top.changed) this.onChange(); return; }
+    // Nur geklickt: vorhandenen Abschnitt öffnen oder einen neuen anlegen.
+    const isNew = top.kind === 'new';
+    if (isNew && !top.section) { top.section = addSectionAt(this.song, top.bar); top.changed = true; }
+    if (top.changed) this.onChange();
+    this.requestDraw();
+    if (isNew || !top.moved) this.onSection(top.section);
+  }
+
+  // Startpunkt unter die Maus setzen. Er rastet auf Takte ein, weit hineingezoomt auf Beats.
+  _seekTo(e, dragging) {
+    const snap = Math.min(snapOf(e), this.pxPerBeat >= 40 ? 1 : BEATS_PER_BAR);
+    const beat = Math.floor((this.startBeat + e.offsetX / this.pxPerBeat) / snap) * snap;
+    const next = clamp(beat, 0, this.songBeats - snap);
+    if (dragging && next === this.cursorBeat) return;
+    this.cursorBeat = next;
+    this.onSeek(next, dragging);
+    this.requestDraw();
   }
 
   // Wo steht die Maus gerade über den Ebenen? { beat (auf Takte eingerastet), row } oder null.
@@ -509,9 +630,12 @@ export class Timeline {
   _updateHover(x, y, clientX, clientY) {
     const clip = this.clipAt(x, y);
     const sound = this.inSound(y);
-    this.canvas.style.cursor = y < RULER_H ? 'pointer' : clip ? (this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
+    const strip = y < SECTION_H;
+    const hit = strip ? this.sectionHit(x) : null;
+    this.canvas.style.cursor = hit ? (hit.part === 'move' ? 'pointer' : 'ew-resize') : strip ? 'copy' : y < RULER_H ? 'pointer' : clip ? (this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
     this.canvas.title = sound && this.stepPx < MIN_CELL_PX ? 'Klicken zum Hineinzoomen, dann kannst du einzelne Kästchen setzen' : '';
     this._setHover(clip, clientX, clientY);
+    if (strip) this.onSectionHover({ section: hit?.section || null, clientX, clientY, dragging: false });
   }
 
   _setHover(clip, clientX, clientY) {
@@ -541,6 +665,7 @@ export class Timeline {
       ctx.fillRect(0, this.trackY(i), w, this.rowHeight);
     });
 
+    this._drawSectionTint(w);
     this._drawSound(w);
     this._drawGrid(w, h);
     this._drawClips(w);
@@ -696,26 +821,47 @@ export class Timeline {
     }
   }
 
+  // Abschnitte zart hinter den Ebenen, damit man sieht, was zu welchem gehört.
+  _drawSectionTint(w) {
+    const { ctx } = this;
+    const h = this.song.tracks.length * this.rowHeight;
+    for (const s of this.song.sections) {
+      const x0 = this._x(s.from * BEATS_PER_BAR), x1 = this._x(s.to * BEATS_PER_BAR);
+      if (x1 < 0 || x0 > w) continue;
+      const color = sectionColor(s);
+      ctx.fillStyle = withAlpha(color, 0.06);
+      ctx.fillRect(x0, this.tracksTop, x1 - x0, h);
+      ctx.fillStyle = withAlpha(color, 0.45);
+      ctx.fillRect(Math.round(x0), this.tracksTop, 1, h);
+    }
+  }
+
   _drawSections(w) {
     const { ctx } = this;
     ctx.save();
+    ctx.fillStyle = '#171a22';
+    ctx.fillRect(0, 0, w, SECTION_H);
     ctx.font = '600 12px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
-    this.song.sections.forEach((s, i) => {
+    if (!this.song.sections.length) {
+      ctx.fillStyle = '#8a93a8';
+      ctx.fillText('Hier ziehen, um Intro, Aufbau oder Drop zu markieren', 8, SECTION_H / 2 + 1);
+    }
+    for (const s of this.song.sections) {
       const x0 = this._x(s.from * BEATS_PER_BAR);
       const x1 = this._x(s.to * BEATS_PER_BAR);
-      if (x1 < 0 || x0 > w) return;
-      ctx.fillStyle = i % 2 ? '#2a2f3b' : '#323847';
-      ctx.fillRect(x0, 0, x1 - x0, SECTION_H);
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.fillRect(Math.round(x0), 0, 1, SECTION_H);
-      const label = s.name;
-      const textX = Math.max(x0, 0) + 6;
-      if (x1 - textX > ctx.measureText(label).width + 4) {
-        ctx.fillStyle = '#dfe3ec';
-        ctx.fillText(label, textX, SECTION_H / 2 + 1);
+      if (x1 < 0 || x0 > w) continue;
+      const color = sectionColor(s);
+      ctx.fillStyle = withAlpha(color, 0.4);
+      ctx.fillRect(x0, 0, x1 - x0 - 1, SECTION_H - 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(x0, 0, Math.min(3, x1 - x0), SECTION_H - 1);
+      const textX = Math.max(x0, 0) + 8;
+      if (x1 - textX > ctx.measureText(s.name).width + 4) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(s.name, textX, SECTION_H / 2 + 1);
       }
-    });
+    }
     ctx.restore();
   }
 
@@ -900,13 +1046,26 @@ export class Timeline {
     ctx.fillStyle = '#12141a';
     ctx.fillRect(0, 0, w, h);
     const scale = w / this.songBeats;
-    const rowH = (h - 4) / this.song.tracks.length;
+    // Abschnitte als farbiger Streifen oben, mit Namen, wo Platz ist
+    const band = this.song.sections.length ? 13 : 0;
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    for (const s of this.song.sections) {
+      const x0 = s.from * BEATS_PER_BAR * scale, sw = (s.to - s.from) * BEATS_PER_BAR * scale;
+      ctx.fillStyle = withAlpha(sectionColor(s), 0.55);
+      ctx.fillRect(x0, 0, sw - 1, band - 1);
+      if (sw > ctx.measureText(s.name).width + 8) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(s.name, x0 + 4, band / 2);
+      }
+    }
+    const rowH = (h - 4 - band) / this.song.tracks.length;
     const hoverId = this.hover && this.hover.baustein;
     for (const clip of this.song.clips) {
       const b = this.song.bausteine[clip.baustein];
       const row = this.trackIndex.get(clip.track);
       ctx.fillStyle = hoverId && hoverId !== clip.baustein ? withAlpha(b.color, 0.25) : b.color;
-      ctx.fillRect(clip.start * scale, 2 + row * rowH, Math.max(1, placeBeats(this.song, clip) * scale - 0.5), rowH - 1);
+      ctx.fillRect(clip.start * scale, 2 + band + row * rowH, Math.max(1, placeBeats(this.song, clip) * scale - 0.5), rowH - 1);
     }
     // sichtbarer Bereich
     const vx = this.startBeat * scale;

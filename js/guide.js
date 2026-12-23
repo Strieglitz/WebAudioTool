@@ -37,9 +37,17 @@ const SECTIONS = [
       ['Mausrad', 'Zoomen, dort wo die Maus steht'],
       ['`Shift` + Mausrad', 'Seitlich verschieben (oder mit dem Touchpad seitlich wischen)'],
       ['Mittlere Maustaste ziehen', 'Seitlich verschieben'],
-      ['Klick ins Lineal', 'Startpunkt setzen (grünes Dreieck)'],
+      ['Klick ins Lineal', 'Startpunkt setzen (grünes Dreieck). Läuft der Song, springt er dorthin'],
+      ['Im Lineal ziehen', 'Mit gedrückter Maus durch den Song wandern. Am Rand läuft die Ansicht mit'],
       ['Klick in die Übersicht', 'An diese Stelle im Song springen'],
       ['Doppelklick auf freie Fläche', 'Hineinzoomen'],
+    ] },
+    { name: 'Abschnitte (Intro, Aufbau, Drop …)', rows: [
+      ['Im Streifen über dem Lineal ziehen', 'Neuen Abschnitt anlegen, dann Namen tippen oder anklicken'],
+      ['„+ Abschnitt“', 'Dasselbe ab dem grünen Startpunkt. Liegt dort schon einer, wird er geteilt'],
+      ['Klick auf einen Abschnitt', 'Name, Farbe, ab hier abspielen, löschen'],
+      ['Rand ziehen', 'Länger oder kürzer machen. Liegt der nächste direkt an, geht er mit'],
+      ['Mitte ziehen', 'Verschieben, wenn daneben Platz ist. Die Bausteine bleiben, wo sie sind'],
     ] },
     { name: 'Auswählen', rows: [
       ['Klick', 'Einen Baustein auswählen'],
