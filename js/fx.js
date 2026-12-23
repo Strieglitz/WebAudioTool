@@ -21,8 +21,9 @@ const signed = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
 
 // Regler wie in kits.js. start: Wert, wenn man den Effekt zum ersten Mal einschaltet. text: Anzeige statt „Zahl Einheit“.
 export const EFFECTS = [
-  { id: 'pitch', name: 'Höher / tiefer', color: '#5ad1ff', tip: 'Von Monster bis Helium. Das Tempo bleibt gleich.', knobs: [
+  { id: 'pitch', name: 'Höher / tiefer', color: '#5ad1ff', tip: 'Von Monster bis Helium.', knobs: [
     { key: 'pitch', name: 'Stimme', tip: 'Links Monster, rechts Helium.', min: -12, max: 12, step: 1, start: -5, text: (v) => (v ? signed(v) : 'normal') },
+    { key: 'speed', name: 'Tempo', tip: 'Links bleibt es gleich. Rechts wird höher auch schneller und tiefer auch langsamer, wie bei einer Schallplatte.', min: 0, max: 1, step: 1, start: 0, text: (v) => (v ? 'läuft mit' : 'bleibt gleich') },
   ] },
   { id: 'drive', name: 'Verzerrung', color: '#ff6b85', tip: 'Hart und dreckig, der Gabber-Klassiker.', knobs: [
     { key: 'drive', name: 'Stärke', tip: 'Links angeraut, rechts zerlegt.', min: 0, max: 100, step: 1, start: 50, unit: '%' },
@@ -54,11 +55,13 @@ const START = Object.fromEntries(KNOBS.map((k) => [k.key, k.start]));
 
 export const FX_PRESETS = [
   { name: 'Ohne', fx: { on: [] } },
-  { name: 'Gabber-Shout', fx: { on: ['drive', 'pitch', 'room'], drive: 80, pitch: -2, room: 25, size: 45 } },
+  { name: 'Gabber-Shout', fx: { on: ['drive', 'pitch', 'room'], drive: 80, pitch: -2, speed: 0, room: 25, size: 45 } },
   { name: 'Halle', fx: { on: ['room', 'echo'], room: 60, size: 75, echo: 35, gap: 3 } },
   { name: 'Megafon', fx: { on: ['filter', 'drive'], filter: 65, drive: 60 } },
-  { name: 'Monster', fx: { on: ['pitch', 'drive', 'room'], pitch: -9, drive: 35, room: 30, size: 60 } },
-  { name: 'Helium', fx: { on: ['pitch'], pitch: 8 } },
+  { name: 'Monster', fx: { on: ['pitch', 'drive', 'room'], pitch: -9, speed: 0, drive: 35, room: 30, size: 60 } },
+  { name: 'Helium', fx: { on: ['pitch'], pitch: 8, speed: 0 } },
+  // Schneller abgespielter Gesang, ohne Tiefen und mit viel Raum, damit er hinter Kick und Bass Platz hat.
+  { name: 'Happy Hardcore', fx: { on: ['pitch', 'filter', 'echo', 'room'], pitch: 10, speed: 1, filter: 30, echo: 30, gap: 3, room: 40, size: 55 } },
   { name: 'Roboter', fx: { on: ['robot', 'drive'], robot: 90, buzz: 35, drive: 25 } },
   { name: 'Stotter-Rave', fx: { on: ['stutter', 'echo', 'drive'], times: 3, chop: 2, echo: 40, gap: 2, drive: 40 } },
 ];
@@ -125,7 +128,10 @@ function prepare(raw, fx, secPerStep) {
   if (fx.on.includes('drive') || fx.on.includes('robot')) quietGaps(d, rate);
   fade(d, rate, 0.002, 0.008);
   if (fx.on.includes('reverse')) d.reverse();
-  if (fx.on.includes('pitch') && fx.pitch) d = shiftPitch(d, Math.pow(2, fx.pitch / 12), rate);
+  if (fx.on.includes('pitch') && fx.pitch) {
+    const factor = Math.pow(2, fx.pitch / 12);
+    d = playFaster(fx.speed ? d : stretch(d, factor, rate), factor, rate);
+  }
   if (fx.on.includes('stutter')) d = stutter(d, fx.times, Math.round(fx.chop * secPerStep * rate), rate);
   return d;
 }
@@ -148,17 +154,17 @@ function quietGaps(d, rate) {
   }
 }
 
-// Höher oder tiefer bei gleicher Länge: erst in die Länge ziehen (oder stauchen), dann entsprechend schneller (oder langsamer) abspielen.
-function shiftPitch(d, factor, rate) {
-  const long = stretch(d, factor, rate);
+// Schneller abspielen macht höher und kürzer, langsamer (factor < 1) tiefer und länger, wie bei einer Schallplatte.
+// Soll die Länge gleich bleiben, wird die Aufnahme vorher passend in die Länge gezogen (stretch).
+function playFaster(d, factor, rate) {
   if (factor > 1) {
     const lp = biquad('lowpass', (rate / 2 / factor) * 0.9, 0.7, rate);
-    for (let i = 0; i < long.length; i++) long[i] = lp(long[i]);
+    d = d.map((v) => lp(v));
   }
-  const out = new Float32Array(d.length);
+  const out = new Float32Array(Math.max(1, Math.round(d.length / factor)));
   for (let i = 0; i < out.length; i++) {
     const x = i * factor, a = Math.floor(x), f = x - a;
-    out[i] = (long[a] || 0) * (1 - f) + (long[a + 1] || 0) * f;
+    out[i] = (d[a] || 0) * (1 - f) + (d[a + 1] || 0) * f;
   }
   return out;
 }

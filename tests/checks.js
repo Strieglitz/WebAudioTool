@@ -135,6 +135,29 @@ export const CHECKS = {
     }
   },
 
+  'Happy-Hardcore-Stimme ist höher und schneller': async (page) => {
+    await record(page, 3000);
+    const before = await seconds(page);
+    const mix = async (name, on) => {
+      await press(page, name, '#rec .kit-starts');
+      await page.waitForFunction((n) => document.querySelectorAll('.rec-fx .kit-group.on').length === n, {}, on);
+      await hears(page, name, () => page.click('.rec-once'));
+    };
+    await mix('Happy Hardcore', 4);
+    await resultOk(page, 'Happy Hardcore');
+    // Echo und Hall klingen nach. Für den Vergleich der Länge müssen sie aus sein.
+    for (const effect of ['Echo', 'Hall']) {
+      await page.evaluate((name) => [...document.querySelectorAll('.rec-fx .kit-group-head')]
+        .find((h) => h.querySelector('strong').textContent === name).querySelector('input').click(), effect);
+    }
+    const short = before / 2 ** (10 / 12);
+    await page.waitForFunction((want) => Math.abs(parseFloat(document.querySelector('.rec-out .rec-label').textContent
+      .match(/([\d,]+) s/)[1].replace(',', '.')) - want) < 0.25, { timeout: 5000 }, short)
+      .catch(async () => assert.fail(`${await seconds(page)} s statt ${short.toFixed(1)} s`));
+    await mix('Helium', 1);
+    assert.ok(Math.abs(await seconds(page) - before) < 0.25, 'Helium darf die Länge nicht ändern');
+  },
+
   'Aufnahme speichern, neu laden, wieder anhören': async (page) => {
     await record(page);
     await press(page, 'Monster', '#rec');
