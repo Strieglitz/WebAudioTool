@@ -268,9 +268,11 @@ export const CHECKS = {
     await quiet(page, 'nach dem Löschen');
     await press(page, 'Neuer Baustein', '#library');
     const fresh = await page.$$eval('#library .card[data-id]', (all) => all.at(-1).dataset.id);
-    const clearCells = async () => { while (await page.$('.ed-drums .cell.on')) await page.click('.ed-drums .cell.on'); };
-    await clearCells();
     assert.ok(await page.$eval(play(fresh), (b) => b.disabled), 'ein leerer Baustein lässt sich abspielen');
+    await scrolled(page);
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
     await page.click('.ed-drums .cell');
     assert.ok(await page.$eval(play(fresh), (b) => !b.disabled), 'mit einem Schlag muss er abspielbar sein');
   },
