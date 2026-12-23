@@ -1,6 +1,6 @@
 // Fenster „Baukasten“: einen Sound aus Zutaten selbst bauen (welche, steht in kits.js).
 // Oben Startpunkte, dann die Varianten (ausklappbar): Abwandlungen zum Durchklicken. In der Mitte die Welle mit Punkten zum Anfassen, darunter eine Karte pro Zutat.
-// Alles klingt sofort. Läuft eine Schleife (🔁), hört man jede Änderung ab dem nächsten Schlag.
+// Alles klingt sofort. Läuft eine Schleife, hört man jede Änderung ab dem nächsten Schlag.
 
 import { registerCustom } from './instruments.js';
 import { KITS, cleanParams, cutOf, fromPos, playsNotes, randomParams, renderKit, renderWhole, toPos } from './kits.js';
@@ -97,7 +97,7 @@ export class KitPanel {
         </div>
         <div class="kit-tiles"></div>
         <div class="kit-starts">
-          <button class="btn small kit-more" type="button">🧬 Neue Varianten vom gewählten Sound</button>
+          <button class="btn small kit-more" type="button">Neue Varianten vom gewählten Sound</button>
           <button class="btn small ghost kit-older" type="button" title="Vorige Runde" aria-label="Vorige Runde">‹</button>
           <span class="muted kit-round" role="status"></span>
           <button class="btn small ghost kit-newer" type="button" title="Nächste Runde" aria-label="Nächste Runde">›</button>
@@ -108,7 +108,7 @@ export class KitPanel {
         <div class="sound-playhead" hidden></div>
       </div>
       <div class="kit-listen">
-        <button class="btn kit-once" type="button">▶ Anhören</button>
+        <button class="btn kit-once" type="button">► Anhören</button>
         <button class="btn kit-loop" type="button" title="Läuft durch, bis du stoppst. Jede Änderung hörst du beim nächsten Schlag. (Leertaste)"></button>
         <button class="btn kit-beat" type="button" ></button>
         <span class="muted kit-bpm"></span>
@@ -123,7 +123,7 @@ export class KitPanel {
         <button class="btn ghost kit-copy" type="button">Als neuen Sound speichern</button>
       </form>`;
     const $ = (sel) => dialog.querySelector(sel);
-    $('h2').textContent = this.meta ? `🛠️ „${this.meta.name}“ umbauen` : `🛠️ ${kit.name} selbst bauen`;
+    $('h2').textContent = this.meta ? `„${this.meta.name}“ umbauen` : `${kit.name} selbst bauen`;
     $('.kit-close').addEventListener('click', () => dialog.close());
 
     const button = (to, text, title, onClick) => {
@@ -137,9 +137,9 @@ export class KitPanel {
       return b;
     };
     for (const p of kit.presets) button(p.hard ? '.kit-hard' : '.kit-soft', p.name, `Alle Regler auf „${p.name}“ stellen`, () => this._jump(p.params));
-    this.varyBtn = button('.kit-find', '🧬 Varianten', `${COUNT} Abwandlungen von diesem Sound zum Durchklicken, statt an den Reglern zu drehen`, () => this._toggleVariants());
+    this.varyBtn = button('.kit-find', 'Varianten', `${COUNT} Abwandlungen von diesem Sound zum Durchklicken, statt an den Reglern zu drehen`, () => this._toggleVariants());
     this.varyBtn.classList.add('kit-vary-btn');
-    button('.kit-find', '🎲 Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', () => this._jump(randomParams(this.kitId)));
+    button('.kit-find', 'Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', () => this._jump(randomParams(this.kitId)));
     this.undoBtn = button('.kit-find', '↶ Zurück', 'Letzte Änderung zurücknehmen', () => this._undo());
 
     this._buildVariants($);
@@ -148,15 +148,15 @@ export class KitPanel {
     this.canvas.addEventListener('click', () => this._listen(true));
     $('.kit-once').addEventListener('click', () => this._listen(true));
     this.loopBtns = [
-      { btn: $('.kit-loop'), text: `🔁 ${kit.name} loopen`, withBeat: false },
-      { btn: $('.kit-beat'), text: '🔁 Mit Beat loopen', withBeat: true },
+      { btn: $('.kit-loop'), text: `⟳ ${kit.name} loopen`, withBeat: false },
+      { btn: $('.kit-beat'), text: '⟳ Mit Beat loopen', withBeat: true },
     ];
     for (const { btn, withBeat } of this.loopBtns) btn.addEventListener('click', () => this._toggleLoop(withBeat));
     $('.kit-beat').title = `Dasselbe mit ${kit.loop.withText} dazu`;
     this._paintLoops();
     $('.kit-bpm').textContent = `${this.getTempo()} BPM`;
     // Eine veränderte Kopie eines gebauten Sounds bringt ihre einfachen Klang-Regler mit.
-    if (this.tune) $('.kit-tune').textContent = `dazu 🎛️ ${tuneText(this.tune)}`;
+    if (this.tune) $('.kit-tune').textContent = `dazu ${tuneText(this.tune)}`;
 
     this.knobs = [];
     this.switches = [];
@@ -175,7 +175,7 @@ export class KitPanel {
     $('.kit-use').hidden = !offer;
     if (offer) $('.kit-use span').textContent = `gleich in den Baustein „${b.name}“`;
     const use = () => offer && $('.kit-use input').checked;
-    $('.kit-store').textContent = this.meta ? '💾 Änderungen speichern' : '💾 Speichern';
+    $('.kit-store').textContent = this.meta ? 'Änderungen speichern' : 'Speichern';
     $('.kit-store').title = this.meta ? 'Gilt überall, wo du den Sound benutzt, auch in anderen Songs' : 'Kommt in die Bibliothek unter „Eigene Sounds“';
     $('.kit-copy').hidden = !this.meta;
     $('.kit-copy').title = `„${this.meta?.name}“ bleibt, wie er ist`;
@@ -531,7 +531,7 @@ export class KitPanel {
     this.grips[0].place(a, cut.from * 1000);
     this.grips[1].place(b, (cut.to * 1000) / stretch);
     this.uncutBtn.hidden = !cut.from && cut.to === seconds;
-    this.uncutBtn.textContent = `✂ ${Math.round(cut.from * 1000)} bis ${Math.round(cut.to * 1000)} ms · ↺ Ganzer Sound`;
+    this.uncutBtn.textContent = `Nur ${Math.round(cut.from * 1000)} bis ${Math.round(cut.to * 1000)} ms · ↺ Ganzer Sound`;
   }
 
   _pitchLine(ctx, pitch, stretch) {

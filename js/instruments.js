@@ -31,12 +31,12 @@ export const INSTRUMENTS = DRUMS.filter((d) => d.core);
 // core = steht immer in der Auswahl „Hinzufügen“ und im Mixer. Varianten aus der Bibliothek nur, wenn der Song sie benutzt.
 // Hinter den eingebauten stehen die selbst gespeicherten (custom) des offenen Songs (siehe setSongSounds).
 export const SYNTHS = [
-  { id: 'rumble', type: 'bass', core: true,  name: 'Rumble-Bass', symbol: '🌋', color: '#ff8c42', root: 55,  tip: 'Tiefes, verzerrtes Grollen zwischen den Kicks. Typisch für Hardtechno.' },
-  { id: 'hardbass', type: 'bass', core: true, name: 'Hard-Bass',  symbol: '💥', color: '#ff3d6e', root: 55,  tip: 'Voll auf die Zwölf: harter Schlag am Anfang, dann brutal verzerrter Bass mit viel Druck.' },
-  { id: 'sub',    type: 'bass', core: true,  name: 'Sub-Bass',    symbol: '🌊', color: '#4aa8ff', root: 55,  tip: 'Ganz weicher, tiefer Bass. Man spürt ihn mehr, als man ihn hört.' },
-  { id: 'acid',   type: 'bass', core: true,  name: 'Acid',        symbol: '🧪', color: '#a4e22e', root: 110, tip: 'Quietschender, zwitschernder Synth-Bass. Klingt am besten mit vielen kurzen Tönen.' },
-  { id: 'hoover', type: 'synth', group: 'long', core: true, name: 'Hoover',      symbol: '🌀', color: '#b48cff', root: 220, tip: 'Der fette, schräge Rave-Sound aus Gabber und Hardcore. Gut mit langen Tönen.' },
-  { id: 'stab',   type: 'synth', group: 'chord', core: true, name: 'Rave-Stab',   symbol: '⚡', color: '#ffe14d', root: 220, tip: 'Kurzer, harter Akkord-Schlag. Ein Klick klingt gleich nach mehreren Tönen.' },
+  { id: 'rumble', type: 'bass', core: true,  name: 'Rumble-Bass', color: '#ff8c42', root: 55,  tip: 'Tiefes, verzerrtes Grollen zwischen den Kicks. Typisch für Hardtechno.' },
+  { id: 'hardbass', type: 'bass', core: true, name: 'Hard-Bass',  color: '#ff3d6e', root: 55,  tip: 'Voll auf die Zwölf: harter Schlag am Anfang, dann brutal verzerrter Bass mit viel Druck.' },
+  { id: 'sub',    type: 'bass', core: true,  name: 'Sub-Bass',    color: '#4aa8ff', root: 55,  tip: 'Ganz weicher, tiefer Bass. Man spürt ihn mehr, als man ihn hört.' },
+  { id: 'acid',   type: 'bass', core: true,  name: 'Acid',        color: '#a4e22e', root: 110, tip: 'Quietschender, zwitschernder Synth-Bass. Klingt am besten mit vielen kurzen Tönen.' },
+  { id: 'hoover', type: 'synth', group: 'long', core: true, name: 'Hoover',      color: '#b48cff', root: 220, tip: 'Der fette, schräge Rave-Sound aus Gabber und Hardcore. Gut mit langen Tönen.' },
+  { id: 'stab',   type: 'synth', group: 'chord', core: true, name: 'Rave-Stab',   color: '#ffe14d', root: 220, tip: 'Kurzer, harter Akkord-Schlag. Ein Klick klingt gleich nach mehreren Tönen.' },
   ...SYNTH_VARIANTS,
 ];
 export const SYNTH_BY_ID = Object.fromEntries(SYNTHS.map((s) => [s.id, s]));
@@ -66,7 +66,7 @@ export function kitSynth(id, kit) {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const bass = KITS[kit]?.cat === 'bass';
-  return { type: bass ? 'bass' : 'synth', symbol: bass ? '🔊' : '🎹', color: KIT_COLORS[h % KIT_COLORS.length], root: bass ? 55 : 220, tip: 'Selbst gebaut.' };
+  return { type: bass ? 'bass' : 'synth', color: KIT_COLORS[h % KIT_COLORS.length], root: bass ? 55 : 220, tip: 'Selbst gebaut.' };
 }
 
 export const PITCH_MIN = -12;

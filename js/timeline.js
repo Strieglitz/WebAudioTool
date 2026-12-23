@@ -927,7 +927,7 @@ export class Timeline {
         if (b.children.length) this._drawKombiParts(b, x0, y, bw, h);
       }
 
-      // Kopfzeile mit Symbol und Name, nur wenn Platz ist
+      // Kopfzeile mit dem Namen, nur wenn Platz ist
       if (bw > 18) {
         ctx.fillStyle = withAlpha(b.color, 0.85);
         ctx.fillRect(x0, y, bw, 18);
@@ -939,8 +939,7 @@ export class Timeline {
         ctx.textBaseline = 'middle';
         // Name bleibt am linken Rand sichtbar, auch wenn der Anfang des Clips außerhalb liegt.
         const visibleW = Math.min(x0 + bw, w) - Math.max(x0, 0) - used;
-        const text = visibleW > 70 ? `${b.symbol} ${b.name}` : b.symbol;
-        if (!used || visibleW > 18) ctx.fillText(text, Math.max(x0, 0) + used + 5, y + 9.5);
+        if (visibleW > 30) ctx.fillText(b.name, Math.max(x0, 0) + used + 5, y + 9.5);
       }
       ctx.restore();
 
@@ -962,7 +961,7 @@ export class Timeline {
     }
   }
 
-  // Zeichen für veränderte Stellen vorn in der Kopfzeile, z. B. "2×  🔊 60 %".
+  // Zeichen für veränderte Stellen vorn in der Kopfzeile, z. B. "2×  60 %".
   // Wird es eng, bleibt erst nur das erste Zeichen, dann eine weiße Ecke.
   // Gibt zurück, wie viel Platz (in Pixeln) links belegt ist.
   _drawBadges(clip, x0, y, bw, w) {

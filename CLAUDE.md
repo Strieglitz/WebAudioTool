@@ -2,6 +2,11 @@
 
 Web-Tool zum Musikmachen, ohne Build-Schritt: `index.html`, `style.css` und Module in `js/`. GitHub Pages veröffentlicht `main` direkt auf https://strieglitz.github.io/WebAudioTool/.
 
+## Oberfläche
+
+- **Keine Emojis**, auch nicht in neuen Funktionen. Wiedererkennen läuft über Farben: Jeder Baustein, jeder Bass und Synth hat seine eigene und behält sie überall. Knöpfe bekommen Text oder schlichte Zeichen, die auch Windows nicht bunt zeichnet (► ✕ ✎ ● ⟳, nicht ▶ oder ⬇). Der Test „Nirgends Emojis“ prüft das.
+- Englische Fachbegriffe (BPM, Kick, Pattern, Volume, Edit) sind erwünscht.
+
 ## Testen
 
 Gabor benutzt **Firefox** unter Windows. Die Tests bedienen das Tool in echtem Firefox und in Chrome und messen, ob wirklich Ton herauskommt. Mikrofon und Soundkarte sind simuliert.

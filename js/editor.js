@@ -1,14 +1,14 @@
-// Baustein bearbeiten: Name, Farbe, Symbol, Länge, Lautstärke und drei Bereiche, die man nach Bedarf zeigt:
-//   🥁 Drums: das Drum-Raster, eine Zeile pro Instrument,
-//   🎹 Bass & Synth: das Ton-Raster (höher/tiefer statt Noten) mit Klangfarben wie Rumble oder Acid,
-//   📦 Bausteine darin: eine kleine Zeitleiste mit anderen Bausteinen.
+// Baustein bearbeiten: Name, Farbe, Länge, Lautstärke und drei Bereiche, die man nach Bedarf zeigt:
+//   Drums: das Drum-Raster, eine Zeile pro Instrument,
+//   Bass & Synth: das Ton-Raster (höher/tiefer statt Noten) mit Klangfarben wie Rumble oder Acid,
+//   Bausteine darin: eine kleine Zeitleiste mit anderen Bausteinen.
 // Darüber steht der Knopf „Hinzufügen“. Er klappt eine Auswahl mit allen Instrumenten auf, die noch nicht im Baustein sind.
-// Die Regler zum Verändern eines Sounds (🎛️) liegen am unteren Bildschirmrand, damit die Raster zusammenhängend bleiben.
+// Die Regler zum Verändern eines Sounds („Edit“) liegen am unteren Bildschirmrand, damit die Raster zusammenhängend bleiben.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
 import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
 import {
-  COLORS, SYMBOLS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
+  COLORS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune,
 } from './data.js';
@@ -43,6 +43,13 @@ function popup(btn, panel) {
     show(false);
   }, true);
   return show;
+}
+
+// Eintrag für einen Baustein in einer Auswahlliste, in seiner Farbe.
+export function coloredOption(b, id) {
+  const option = new Option(b.name, id);
+  option.style.color = b.color;
+  return option;
 }
 
 export class Editor {
@@ -95,21 +102,20 @@ export class Editor {
       <div class="ed-head">
         <button class="ed-back btn ghost small" type="button" hidden></button>
         <div class="ed-look">
-          <button class="ed-badge" type="button" title="Farbe und Symbol ändern" aria-label="Farbe und Symbol ändern" aria-expanded="false"></button>
+          <button class="ed-badge" type="button" title="Farbe ändern" aria-label="Farbe ändern" aria-expanded="false"></button>
           <div class="ed-looks" hidden>
             <div class="ed-colors"></div>
-            <div class="ed-symbols"></div>
           </div>
         </div>
         <input class="ed-name" maxlength="40" aria-label="Name" title="Name des Bausteins">
         <label class="ed-len" title="1 Kästchen im Raster = 1 Step · 4 Steps = 1 Beat · 4 Beats = 1 Takt (16 Steps)">Länge
           <select></select>
         </label>
-        <label class="ed-vol" title="Lautstärke dieses Bausteins, an jeder Stelle, an der er vorkommt. Nur an einer Stelle leiser oder lauter: dort anklicken und die Lautstärke der Stelle ändern. Doppelklick: zurück auf 100 %.">🔊
+        <label class="ed-vol" title="Lautstärke dieses Bausteins, an jeder Stelle, an der er vorkommt. Nur an einer Stelle leiser oder lauter: dort anklicken und die Lautstärke der Stelle ändern. Doppelklick: zurück auf 100 %.">Volume
           <input type="range" min="0" max="150" step="1">
           <span class="ed-vol-val"></span>
         </label>
-        <button class="ed-play btn" type="button">▶ Anhören</button>
+        <button class="ed-play btn" type="button">► Anhören</button>
         <span class="ed-spacer"></span>
         <select class="ed-replace btn ghost" title="Jedes Vorkommen dieses Bausteins (im Song und in allen anderen Bausteinen) durch einen anderen ersetzen"></select>
         <button class="ed-dup btn ghost" type="button" title="Eigenständige Kopie anlegen, die man getrennt ändern kann">Kopie anlegen</button>
@@ -124,12 +130,12 @@ export class Editor {
         <span class="muted ed-sample-msg" role="status"></span>
       </div>
       <div class="ed-sec ed-sec-drums">
-        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Schlag an oder aus&#10;🎛️: Sound verändern (höher, kürzer, härter …)&#10;Rechtsklick auf einen Schlag: nur diesen verändern">🥁 Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button></div>
+        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Schlag an oder aus&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Rechtsklick auf einen Schlag: nur diesen verändern">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button></div>
         <div class="ed-grid-wrap"><div class="ed-grid ed-drums"></div></div>
       </div>
       <div class="ed-sec ed-sec-notes">
         <div class="ed-sec-head">
-          <span class="ed-sec-title" title="Klick: Ton setzen oder wegnehmen&#10;Nach rechts ziehen: länger&#10;Weiter oben = höher&#10;🎛️ oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">🎹 Bass & Synth</span>
+          <span class="ed-sec-title" title="Klick: Ton setzen oder wegnehmen&#10;Nach rechts ziehen: länger&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
           <div class="ed-sounds"></div>
           <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
@@ -139,7 +145,7 @@ export class Editor {
         <div class="ed-grid-wrap"><div class="ed-grid synth ed-notes"></div></div>
       </div>
       <div class="ed-sec ed-sec-parts">
-        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Lautstärke und Tempo dieser Stelle (mit Shift mehrere)&#10;Ziehen: verschieben (rastet auf Beats ein, mit Strg/Alt auf einzelne Steps)&#10;Darf übers Ende ragen, der Rest wird abgeschnitten&#10;Doppelklick: bearbeiten&#10;Rechtsklick: entfernen">📦 Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
+        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Lautstärke und Tempo dieser Stelle (mit Shift mehrere)&#10;Ziehen: verschieben (rastet auf Beats ein, mit Strg/Alt auf einzelne Steps)&#10;Darf übers Ende ragen, der Rest wird abgeschnitten&#10;Doppelklick: bearbeiten&#10;Rechtsklick: entfernen">Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
         <div class="ed-kombi">
           <div class="kb-ruler"></div>
           <div class="kb-lanes"></div>
@@ -150,7 +156,7 @@ export class Editor {
       <div class="ed-dock" hidden></div>`;
 
     this.badge = r.querySelector('.ed-badge');
-    // Farbe und Symbol: klappen erst beim Klick auf das Symbol auf. Klick daneben oder Esc klappt sie zu.
+    // Farben: klappen erst beim Klick auf das Farbfeld auf. Klick daneben oder Esc klappt sie zu.
     this.looks = r.querySelector('.ed-looks');
     this._showLooks = popup(this.badge, this.looks);
     this.nameInput = r.querySelector('.ed-name');
@@ -296,29 +302,6 @@ export class Editor {
     colors.appendChild(picker);
     this.picker = picker;
 
-    // Symbole
-    const symbols = r.querySelector('.ed-symbols');
-    for (const s of SYMBOLS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sym';
-      btn.textContent = s;
-      btn.addEventListener('click', () => { this.baustein.symbol = s; this._changed(false); });
-      symbols.appendChild(btn);
-    }
-    const own = document.createElement('input');
-    own.className = 'sym-own';
-    own.maxLength = 4;
-    own.placeholder = 'eigenes';
-    own.title = 'Eigenes Symbol, z. B. ein Emoji oder Buchstabe';
-    own.addEventListener('input', () => {
-      const v = own.value.trim();
-      if (v) { this.baustein.symbol = v; this._changed(false); }
-    });
-    own.addEventListener('keydown', (e) => { if (e.key === 'Enter') this._showLooks(false); });
-    symbols.appendChild(own);
-    this.symOwn = own;
-
     // Malen im Raster: Klicken schaltet um, Ziehen malt weiter mit demselben Wert.
     this.paint = null;
     window.addEventListener('pointerup', () => {
@@ -370,7 +353,7 @@ export class Editor {
   }
 
   // Auswahl hinter „＋ Hinzufügen“: die festen Instrumente und alles aus diesem Song, was noch nicht im Baustein ist, nach Art sortiert.
-  // Alles andere liegt in der Sound-Bibliothek, dorthin führt „📚 Mehr“.
+  // Alles andere liegt in der Sound-Bibliothek, dorthin führt „Mehr …“.
   _renderAdds() {
     const b = this.baustein;
     const box = this.addsBox;
@@ -399,12 +382,12 @@ export class Editor {
     };
     const synths = (type) => SYNTHS.filter((x) => x.type === type && !x.custom && !b.instruments.includes(x.id) && (x.core || inSong(this.song, x.id)))
       .map((x) => {
-        const btn = chip(`${x.symbol} ${x.name}`, x.tip, () => this.add(x.id));
+        const btn = chip(x.name, x.tip, () => this.add(x.id));
         btn.classList.add('ed-add-synth');
         btn.style.setProperty('--sc', x.color);
         return btn;
       });
-    const more = (cat, what) => chip('📚 Mehr', `${what} aus der Sound-Bibliothek anhören und aussuchen`, () => this.onBrowse(cat));
+    const more = (cat, what) => chip('Mehr …', `${what} aus der Sound-Bibliothek anhören und aussuchen`, () => this.onBrowse(cat));
     group('Bass', [...synths('bass'), more('bass', 'Weitere Bässe')]);
     group('Synth', [...synths('synth'), more('synth', 'Weitere Synths')]);
     group('Drums', [
@@ -426,11 +409,11 @@ export class Editor {
       pick.addEventListener('change', () => { if (!pick.value) return; this._showAdds(false); this.onUseSound(pick.value); });
       sounds.push(pick);
     }
-    sounds.push(chip('⬆ Datei hochladen', 'Eine Klang-Datei (WAV, MP3, OGG …) in die Sound-Bibliothek legen und gleich als Zeile in diesen Baustein nehmen. Du kannst sie auch hierher ziehen.', () => this.sampleInput.click()));
-    sounds.push(chip('🎤 Aufnehmen', 'Mit dem Mikrofon etwas einsprechen oder reinsingen', () => this.onRecord()));
+    sounds.push(chip('↑ Datei hochladen', 'Eine Klang-Datei (WAV, MP3, OGG …) in die Sound-Bibliothek legen und gleich als Zeile in diesen Baustein nehmen. Du kannst sie auch hierher ziehen.', () => this.sampleInput.click()));
+    sounds.push(chip('● Aufnehmen', 'Mit dem Mikrofon etwas einsprechen oder reinsingen', () => this.onRecord()));
     group('Eigene Sounds', sounds);
     if (this.secs.parts.hidden) {
-      group('Mehr', [chip('📦 Bausteine darin', 'Andere Bausteine in diesen hineinlegen', () => { this.showParts = true; this.render(); })]);
+      group('Mehr', [chip('Bausteine darin', 'Andere Bausteine in diesen hineinlegen', () => { this.showParts = true; this.render(); })]);
     }
   }
 
@@ -462,11 +445,9 @@ export class Editor {
     this.volVal.textContent = Math.round(b.volume * 100) + ' %';
     const prev = this.back.length && this.song.bausteine[this.back[this.back.length - 1]];
     this.backBtn.hidden = !prev;
-    if (prev) this.backBtn.textContent = `← ${prev.symbol} ${prev.name}`;
+    if (prev) this.backBtn.textContent = `← ${prev.name}`;
     this.picker.value = b.color;
-    this.symOwn.value = SYMBOLS.includes(b.symbol) ? '' : b.symbol;
     for (const sw of this.root.querySelectorAll('.swatch')) sw.classList.toggle('on', sw.dataset.color === b.color);
-    for (const s of this.root.querySelectorAll('.sym')) s.classList.toggle('on', s.textContent === b.symbol);
     this._renderHeader();
     const cell = b.steps <= 16 ? '30px' : b.steps === 32 ? '20px' : b.steps === 64 ? '13px' : '9px';
     for (const g of [this.drumGrid, this.noteGrid]) {
@@ -494,7 +475,6 @@ export class Editor {
 
   _renderHeader() {
     const b = this.baustein;
-    this.badge.textContent = b.symbol;
     this.root.style.setProperty('--c', b.color);
     const uses = this.useCount()[this.id] || 0;
     const inKombis = kombiUses(this.song, this.id);
@@ -597,11 +577,11 @@ export class Editor {
     cell.classList.toggle('on', !!b.pattern[id][s]);
     cell.classList.toggle('tuned', !!own);
     cell.classList.toggle('picked', !!b.pattern[id][s] && this.tuning?.id === id && this.tuning.step === s);
-    cell.title = own ? `🎛️ nur dieser Schlag: ${tuneText(own)}` : '';
+    cell.title = own ? `Nur dieser Schlag: ${tuneText(own)}` : '';
   }
 
   // ---------- Sound verändern (höher/tiefer, kürzer/länger, weicher/härter) ----------
-  // 🎛️ am Instrument öffnet ein Feld mit Reglern am unteren Bildschirmrand. Die Raster bleiben dabei, wie sie sind,
+  // „Edit“ am Instrument öffnet ein Feld mit Reglern am unteren Bildschirmrand. Die Raster bleiben dabei, wie sie sind,
   // die Zeile des Sounds ist hervorgehoben. Die Regler gelten für die ganze Spur in diesem Baustein,
   // oder für einen einzelnen Schlag, wenn man ihn in der Leiste im Feld (oder per Rechtsklick im Raster) auswählt.
 
@@ -609,7 +589,7 @@ export class Editor {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'mini-btn ed-tune';
-    btn.textContent = '🎛️';
+    btn.textContent = 'Edit';
     btn.dataset.sound = inst.id;
     const open = this.tuning?.id === inst.id;
     btn.setAttribute('aria-expanded', String(open));
@@ -772,7 +752,7 @@ export class Editor {
         return text;
       },
       build: (src.kit || this.sound.takes[src.id]) && {
-        text: src.kit ? '🛠️ Umbauen' : '🎤 Effekte',
+        text: src.kit ? 'Umbauen' : 'Effekte',
         title: src.kit ? 'Diesen Sound im Baukasten öffnen' : 'Effekte und Zuschnitt dieser Aufnahme ändern',
         open: () => this.onBuildSound(id),
       },
@@ -904,7 +884,7 @@ export class Editor {
     row.className = 'ed-row ed-levels';
     const label = document.createElement('span');
     label.className = 'ed-label ed-levels-label';
-    label.textContent = '🔊 pro Ton';
+    label.textContent = 'Volume pro Ton';
     label.title = 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Doppelklick: zurück auf 100 %.';
     row.appendChild(label);
     this.levelCells = [];
@@ -967,7 +947,7 @@ export class Editor {
       btn.dataset.sound = syn.id;
       // Leiser oder lauter gestellt? Bei der gewählten steht der Wert schon am Regler.
       const v = soundLevel(this.baustein, syn.id);
-      btn.textContent = `${syn.symbol} ${syn.name}${v === 1 || syn.id === this.curSound ? '' : ' ' + percent(v)}`;
+      btn.textContent = `${syn.name}${v === 1 || syn.id === this.curSound ? '' : ' ' + percent(v)}`;
       btn.title = syn.tip + ' Klicken: diese Klangfarbe bearbeiten (die anderen sieht man blasser in ihrer Farbe).';
       btn.classList.toggle('on', syn.id === this.curSound);
       btn.classList.toggle('used', instrumentUses(this.baustein, syn.id) > 0);
@@ -992,9 +972,7 @@ export class Editor {
     const tools = document.createElement('span');
     tools.className = 'ed-sound-tools';
     tools.style.setProperty('--sc', syn.color);
-    const icon = document.createElement('span');
-    icon.textContent = syn.symbol;
-    tools.append(icon, this._soundLevel(syn), this._tuneButton(syn), clear, this._removeButton(syn));
+    tools.append(this._soundLevel(syn), this._tuneButton(syn), clear, this._removeButton(syn));
     this.soundTabs.appendChild(tools);
   }
 
@@ -1062,7 +1040,7 @@ export class Editor {
   }
 
   // Jede Klangfarbe in ihrer Farbe: die gewählte kräftig, die anderen blasser dahinter.
-  // Am Anfang jedes Tons steht das Symbol seiner Klangfarbe. Leise Töne sind dunkler.
+  // Leise Töne sind dunkler.
   _paintNotes() {
     const b = this.baustein;
     this._updateClearButtons();
@@ -1074,7 +1052,6 @@ export class Editor {
       c.classList.remove('on', 'tie', 'end', 'ghost', 'tuned', 'picked');
       c.style.removeProperty('--level');
       c.style.removeProperty('--ghost');
-      c.textContent = '';
       c.title = '';
     }
     for (const c of this.levelCells) {
@@ -1110,8 +1087,7 @@ export class Editor {
         const stripes = notes.map((n, i) => `${SYNTH_BY_ID[n.sound].color} ${i * w}% ${(i + 1) * w}%`);
         c.style.setProperty('--ghost', `linear-gradient(to right, ${stripes.join(', ')})`);
       }
-      if (b.steps <= 32) c.textContent = notes.filter((n) => n.s === s).map((n) => SYNTH_BY_ID[n.sound].symbol).join('');
-      c.title = notes.map((n) => `${SYNTH_BY_ID[n.sound].symbol} ${SYNTH_BY_ID[n.sound].name} · ${pitchText(n.p)} · ${percent(noteLevel(n))}${n.tune ? ' · 🎛️ ' + tuneText(n.tune) : ''}`).join('\n');
+      c.title = notes.map((n) => `${SYNTH_BY_ID[n.sound].name} · ${pitchText(n.p)} · ${percent(noteLevel(n))}${n.tune ? ' · ' + tuneText(n.tune) : ''}`).join('\n');
     }
     for (const n of b.notes) {
       if (n.sound !== this.curSound) continue;
@@ -1199,7 +1175,6 @@ export class Editor {
       this._renderHeader();
       this.picker.value = this.baustein.color;
       for (const sw of this.root.querySelectorAll('.swatch')) sw.classList.toggle('on', sw.dataset.color === this.baustein.color);
-      for (const s of this.root.querySelectorAll('.sym')) s.classList.toggle('on', s.textContent === this.baustein.symbol);
     }
     this.onChange();
   }
@@ -1213,7 +1188,7 @@ export class Editor {
     sel.add(new Option('⇄ Überall ersetzen durch…', ''));
     for (const id of replaceCandidates(this.song, this.id)) {
       const b = this.song.bausteine[id];
-      sel.add(new Option(`${b.symbol} ${b.name}`, id));
+      sel.add(coloredOption(b, id));
     }
     sel.value = '';
   }
@@ -1223,7 +1198,7 @@ export class Editor {
     const n = replaceBaustein(this.song, this.id, newId);
     const nb = this.song.bausteine[newId];
     this.flash = n
-      ? `✔ ${n} ${n === 1 ? 'Stelle nutzt' : 'Stellen nutzen'} jetzt ${nb.symbol} ${nb.name}.`
+      ? `✓ ${n} ${n === 1 ? 'Stelle nutzt' : 'Stellen nutzen'} jetzt ${nb.name}.`
       : 'Dieser Baustein kam nirgends vor, es gab nichts zu ersetzen.';
     this.replaceSelect.blur();
     this.onChange();
@@ -1247,7 +1222,7 @@ export class Editor {
 
   updatePlayButton() {
     const on = this.player.mode === 'baustein' && this.player.bausteinId === this.id;
-    this.playBtn.textContent = on ? '■ Stopp' : '▶ Anhören';
+    this.playBtn.textContent = on ? '■ Stopp' : '► Anhören';
     this.playBtn.classList.toggle('active', on);
   }
 
@@ -1344,7 +1319,7 @@ export class Editor {
     this.kbProps.hidden = !sel.length;
     if (!sel.length) return;
     const cb = this.song.bausteine[sel[0].baustein];
-    this.kbPropsName.textContent = sel.length === 1 ? `${cb.symbol} ${cb.name}, nur diese Stelle:` : `${sel.length} Stellen:`;
+    this.kbPropsName.textContent = sel.length === 1 ? `${cb.name}, nur diese Stelle:` : `${sel.length} Stellen:`;
     this.childProps.update();
   }
 
@@ -1363,7 +1338,7 @@ export class Editor {
   }
 
   _childLabel(c, cb) {
-    return `${cb.symbol} ${cb.name} · ${lengthText(cb.steps / speedOf(c))} · ab ${posText(c.start)}`;
+    return `${cb.name} · ${lengthText(cb.steps / speedOf(c))} · ab ${posText(c.start)}`;
   }
 
   // Zeichen für veränderte Werte stehen ganz vorn, damit man sie auch bei kurzen Teilen sieht.
@@ -1385,7 +1360,7 @@ export class Editor {
     const props = badgesOf(c).length ? `\nNur hier: ${badgesOf(c).join(' · ')}` : '';
     const cut = end > lenBeats
       ? `\nRagt ${distText(end - lenBeats)} über das Ende hinaus, das wird abgeschnitten.` : '';
-    return `${cb.symbol} ${cb.name}\nLänge: ${lengthFull(placeSteps(this.song, c))}${props}\nStart: ${posText(c.start)}${cut}\nKlick: Lautstärke und Tempo · Ziehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
+    return `${cb.name}\nLänge: ${lengthFull(placeSteps(this.song, c))}${props}\nStart: ${posText(c.start)}${cut}\nKlick: Lautstärke und Tempo · Ziehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
   }
 
   _placeChild(el, c, cb, lenBeats) {

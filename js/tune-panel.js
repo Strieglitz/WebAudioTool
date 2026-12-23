@@ -23,18 +23,18 @@ export function tunePanel({ hits, id, name, color, scope, before, isFile, buffer
       <div class="tune-wave"><canvas title="So sieht der Sound jetzt aus. Grau dahinter: vorher."></canvas></div>
       <div class="tune-knobs"></div>
       <div class="tune-actions">
-        <button class="btn small tune-listen" type="button">▶ Anhören</button>
+        <button class="btn small tune-listen" type="button">► Anhören</button>
         <button class="btn small ghost tune-reset" type="button" title="Alle drei Regler zurück in die Mitte">↺ Zurücksetzen</button>
       </div>
       <form class="tune-save">
         <input class="tune-save-name" maxlength="${NAME_MAX}" aria-label="Name für den neuen Sound">
-        <button class="btn small" type="submit" title="Legt den Sound, so wie er jetzt klingt, unter „Eigene Sounds“ in die Bibliothek. Das Original bleibt.">💾 In Bibliothek</button>
+        <button class="btn small" type="submit" title="Legt den Sound, so wie er jetzt klingt, unter „Eigene Sounds“ in die Bibliothek. Das Original bleibt.">In Bibliothek</button>
       </form>
     </div>
     <div class="tune-msg muted" role="status"></div>`;
   const $ = (sel) => el.querySelector(sel);
   $('.tune-head').after(hits);
-  $('.tune-name').textContent = '🎛️ ' + name;
+  $('.tune-name').textContent = name;
   $('.tune-scope').textContent = scope;
   const canvas = $('canvas'), msg = $('.tune-msg'), saveName = $('.tune-save-name'), saveBtn = $('.tune-save button');
   const all = () => combineTunes(before, get());
