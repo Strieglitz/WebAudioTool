@@ -1,5 +1,6 @@
 // Zeitleiste: zeichnet Spuren, Takt-Lineal, Abschnitte und Clips auf ein Canvas.
-// Zoom mit Mausrad oder Touchpad, Verschieben mit Ziehen, seitlichem Scrollen oder der Übersicht unten.
+// Zoom mit Strg + Mausrad, Verschieben mit Shift + Mausrad, seitlichem Scrollen oder der Übersicht unten.
+// Das Mausrad allein scrollt die Seite, damit man überall zuverlässig hoch und runter kommt.
 // Clips lassen sich auswählen (Klick, Kästchen ziehen, Doppelklick = alle vom selben Baustein),
 // ziehen (verschieben, auch mehrere auf einmal) und per Rechtsklick oder Entf entfernen.
 // Oben: im Lineal mit gedrückter Maus durch den Song wandern, darüber Abschnitte aufziehen und benennen.
@@ -228,25 +229,22 @@ export class Timeline {
   _bindEvents() {
     const c = this.canvas;
 
-    // Mausrad und Touchpad.
-    // Hoch/runter scrollen = zoomen (an der Mausposition).
-    // Seitlich scrollen oder Shift + Rad = verschieben. Pinch auf dem Touchpad = zoomen.
-    c.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const x = e.offsetX;
+    // Mausrad und Touchpad, auf der Zeitleiste und auf der Übersicht darunter.
+    // Strg (oder Cmd) + Rad = zoomen, Shift + Rad oder seitlich scrollen = verschieben.
+    // Alles andere bleibt beim Browser: Der scrollt die Seite hoch und runter.
+    // Pinch auf dem Touchpad meldet der Browser als Strg + Rad in kleinen Schritten,
+    // eine Raste am Mausrad als einen großen. Die Grenze hält die Raste auf einem sanften Schritt.
+    const onWheel = (e, zoomX) => {
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.width : 1;
       const dx = e.deltaX * unit;
       const dy = e.deltaY * unit;
-      if (e.shiftKey && !e.ctrlKey) {
-        this.panBy((dy || dx) / this.pxPerBeat);
-      } else if (e.ctrlKey) {
-        this.zoomAt(Math.exp(-dy * 0.01), x); // Pinch-Geste
-      } else if (Math.abs(dx) > Math.abs(dy)) {
-        this.panBy(dx / this.pxPerBeat);
-      } else {
-        this.zoomAt(Math.exp(-dy * 0.002), x);
-      }
-    }, { passive: false });
+      if (e.ctrlKey || e.metaKey) this.zoomAt(Math.exp(clamp(-dy * 0.01, -0.2, 0.2)), zoomX);
+      else if (e.shiftKey) this.panBy((dy || dx) / this.pxPerBeat);
+      else if (Math.abs(dx) > Math.abs(dy)) this.panBy(dx / this.pxPerBeat);
+      else return;
+      e.preventDefault();
+    };
+    c.addEventListener('wheel', (e) => onWheel(e, e.offsetX), { passive: false });
 
     // Ziehen zum Verschieben, zwei Finger zum Zoomen (Touchscreen).
     const pointers = new Map();
@@ -437,6 +435,12 @@ export class Timeline {
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
     c.addEventListener('pointerleave', () => { this.mouse = null; if (!pointers.size) this._setHover(null); });
+    // Scrollt die Seite unter der Maus weg, bliebe sonst das Infofenster stehen und Entf träfe einen Clip, der dort nicht mehr liegt.
+    window.addEventListener('scroll', () => {
+      if (pointers.size || this.top || !this.hover) return;
+      this.mouse = null;
+      this._setHover(null);
+    }, { passive: true });
 
     // Doppelklick: auf einen Clip = alle Clips vom selben Baustein auswählen, sonst hineinzoomen.
     c.addEventListener('dblclick', (e) => {
@@ -462,10 +466,7 @@ export class Timeline {
     m.addEventListener('pointerdown', (e) => { mDrag = true; m.setPointerCapture(e.pointerId); jump(e); });
     m.addEventListener('pointermove', (e) => { if (mDrag) jump(e); });
     m.addEventListener('pointerup', () => { mDrag = false; });
-    m.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      this.zoomAt(Math.exp(-e.deltaY * 0.002), this.width / 2);
-    }, { passive: false });
+    m.addEventListener('wheel', (e) => onWheel(e, this.width / 2), { passive: false });
 
     window.addEventListener('resize', () => this.resize());
   }
