@@ -9,6 +9,7 @@
 //   - tunes: Klang-Regler pro Sound nur in diesem Baustein ({ kick: { pitch: 3 } }, siehe tune.js),
 //   - hitTunes: dasselbe für einzelne Schläge ({ kick: { 4: { hard: 0.5 } } }, die Zahl ist der Step). Ein Ton hat seine Regler direkt dabei (tune),
 //   - fx: Effekte über dem ganzen Baustein ({ room: 0.4 }, siehe live-fx.js),
+//   - fxCurves: Effekte, die sich im Verlauf des Bausteins ändern ({ filter: [[0, -0.8], [16, 0]] }: Step und Wert). Eine Kurve gilt statt des festen Werts in fx,
 //   - hitFx: Effekte einzelner Schläge ({ kick: { 4: { echo: 0.5 } } }). Ein Ton hat seine direkt dabei (fx),
 //   - instruments: welche Instrumente im Editor zu sehen sind (Drum-Zeilen, eigene Sounds und Bass/Synth-Klangfarben),
 //   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
@@ -25,7 +26,7 @@
 
 import { cleanSections } from './sections.js';
 import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
-import { cleanLiveFx, combineFx, fxKey } from './live-fx.js';
+import { blockFx, cleanCurves, cleanLiveFx, combineFx, fxKey, paceFx } from './live-fx.js';
 import { isNewer, listLibrary, soundMeta } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
@@ -413,6 +414,7 @@ function serialize(song) {
     if (Object.keys(b.tunes).length) bausteine[id].tunes = b.tunes;
     if (Object.keys(b.hitTunes).length) bausteine[id].hitTunes = b.hitTunes;
     if (b.fx) bausteine[id].fx = b.fx;
+    if (b.fxCurves) bausteine[id].fxCurves = b.fxCurves;
     if (Object.keys(b.hitFx).length) bausteine[id].hitFx = b.hitFx;
     if (b.children.length) bausteine[id].children = b.children;
   }
@@ -538,6 +540,8 @@ export function normalize(b) {
   b.hitFx = {};
   b.fx = cleanLiveFx(b.fx);
   if (!b.fx) delete b.fx;
+  b.fxCurves = cleanCurves(b.fxCurves, b.steps);
+  if (!b.fxCurves) delete b.fxCurves;
   for (const id of b.instruments) {
     const t = cleanTune(tunes[id]);
     if (t) b.tunes[id] = t;
@@ -566,8 +570,8 @@ export const hitTune = (b, id, s) => combineTunes(b.tunes[id], b.hitTunes[id]?.[
 export const noteTune = (b, n) => combineTunes(b.tunes[n.sound], n.tune);
 
 // Dasselbe für Effekte: die des ganzen Bausteins und die eigenen zusammen.
-export const hitFx = (b, id, s) => combineFx(b.fx, b.hitFx[id]?.[s]);
-export const noteFx = (b, n) => combineFx(b.fx, n.fx);
+export const hitFx = (b, id, s) => combineFx(blockFx(b, s), b.hitFx[id]?.[s]);
+export const noteFx = (b, n) => combineFx(blockFx(b, n.s), n.fx);
 
 // Welche Instrumente zeigt der Editor? Alles, was benutzt wird, ist immer dabei, dazu das selbst Hinzugefügte.
 // Neue Bausteine haben eine leere Liste. Alte Songs (ohne Liste) bekommen die festen Drums, außer ein Baustein besteht nur aus Tönen oder Bausteinen.
@@ -647,6 +651,7 @@ export function cleanNotes(notes, steps) {
 // Länge ändern. Drum-Raster: beim Verlängern wird das Vorhandene wiederholt, beim Kürzen abgeschnitten.
 // Kombi: Teile hinter dem Ende bleiben gespeichert, klingen aber nicht (bis man wieder verlängert).
 // Länge ändern. Schläge und Töne: beim Verlängern wird das Vorhandene wiederholt, beim Kürzen abgeschnitten.
+// Effekt-Kurven ziehen sich mit in die Länge, damit ein Verlauf weiter über den ganzen Baustein geht.
 // Enthaltene Bausteine hinter dem Ende bleiben gespeichert, klingen aber nicht (bis man wieder verlängert).
 export function setLength(b, steps) {
   const old = b.steps;
@@ -664,6 +669,7 @@ export function setLength(b, steps) {
       all[id] = Object.fromEntries(Array.from({ length: steps }, (_, i) => [i, single[i % old]]).filter(([, t]) => t));
     }
   }
+  for (const points of Object.values(b.fxCurves || {})) for (const p of points) p[0] *= steps / old;
   b.steps = steps;
   normalize(b);
 }
@@ -699,7 +705,7 @@ export function newBaustein(song, from) {
   if (from) {
     b = { name: from.name + ' Kopie', color: from.color, steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
-      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), hitFx: structuredClone(from.hitFx), volume: from.volume };
+      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), fxCurves: structuredClone(from.fxCurves), hitFx: structuredClone(from.hitFx), volume: from.volume };
   } else {
     b = { name: 'Baustein ' + count, color: freshColor(song), steps: 16, instruments: [] };
   }
@@ -767,14 +773,14 @@ export function resolveAll(song) {
       const speed = speedOf(c), cvol = volumeOf(c);
       for (const h of inner.hits) {
         const s = off + h.s / speed;
-        if (s < b.steps) addHit(h.id, s, h.v * cvol, h.w / speed, h.tune, combineFx(b.fx, h.fx));
+        if (s < b.steps) addHit(h.id, s, h.v * cvol, h.w / speed, h.tune, combineFx(blockFx(b, s), paceFx(h.fx, speed)));
       }
       for (const n of inner.notes) {
         const s = off + n.s / speed;
         if (s >= b.steps) continue;
         // Ragt der enthaltene Baustein selbst über das Ende, wird dort abgeschnitten. Sonst klingen seine Töne ganz aus.
         const inside = Math.min(n.len, song.bausteine[c.baustein].steps - n.s) / speed;
-        notes.push({ ...n, s, len: s + inside > b.steps + 1e-9 ? b.steps - s : n.len / speed, vol: n.vol * cvol * vol, fx: combineFx(b.fx, n.fx) });
+        notes.push({ ...n, s, len: s + inside > b.steps + 1e-9 ? b.steps - s : n.len / speed, vol: n.vol * cvol * vol, fx: combineFx(blockFx(b, s), paceFx(n.fx, speed)) });
       }
     }
     stack.delete(id);

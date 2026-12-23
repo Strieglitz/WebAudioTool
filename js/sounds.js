@@ -6,7 +6,7 @@ import { DRUM_BY_ID, SYNTH_BY_ID, isSynth, sourceOf } from './instruments.js';
 import { lengthFactor, pitchFactor } from './tune.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
 import { renderFx, usesTempo } from './fx.js';
-import { echoSeconds, filter, makeEcho, makeRoom } from './live-fx.js';
+import { driveAmount, dullHz, echoSeconds, filter, fxPath, makeEcho, makeRoom, thinHz, thinTopHz } from './live-fx.js';
 
 export class Sound {
   constructor() {
@@ -178,9 +178,9 @@ export class Sound {
 
   // Ziel für einen einzelnen Schlag: der Regler des Sounds, bei gain != 1 mit eigenem Lautstärke-Glied davor.
   // hard: −1 (weich und dumpf) bis 1 (voll verzerrt), kind: Sorte des Sounds (siehe HARDNESS).
-  // fx: Effekte für diesen Schlag (siehe live-fx.js).
-  _target(id, gain, hard = 0, kind = 'sample', fx = undefined) {
-    if (fx) return this._fxTarget(id, gain, hard, kind, fx);
+  // fx: Effekte für diesen Schlag (siehe live-fx.js). Für Kurven darin: t = wann er anfängt, sec = wie lange er höchstens klingt.
+  _target(id, gain, hard = 0, kind = 'sample', fx = undefined, t = 0, sec = 0) {
+    if (fx) return this._fxTarget(id, gain, hard, kind, fx, t, sec);
     const bus = this.bus(id);
     const h = HARDNESS[kind];
     const level = (gain ?? 1) * (hard > 0 ? Math.pow(h.louder, -Math.sqrt(hard)) : 1);
@@ -200,26 +200,51 @@ export class Sound {
 
   // Dasselbe mit Effekten: verzerren, filtern, dann direkt zum Regler und daneben so viel wie gewünscht ins Echo und in den Hall.
   // Die Lautstärke kommt nach der Verzerrung, damit leiser gestellte Bausteine genauso verzerrt klingen.
-  _fxTarget(id, gain, hard, kind, { drive = 0, filter: tone = 0, echo = 0, room = 0 }) {
+  // Hat ein Effekt eine Kurve, bewegen sich seine Werte ab der Zeit t mit, sec Sekunden lang.
+  _fxTarget(id, gain, hard, kind, fx, t, sec) {
     const ctx = this.ctx, h = HARDNESS[kind];
+    const path = fxPath(fx, sec), start = path[0];
+    const moves = (key) => path.some((p) => p[key] !== start[key]);
+    // Einen Wert einstellen, der von den Effekten abhängt. steps: 'linear' oder 'exponential'.
+    const set = (param, value, steps = 'linear') => {
+      const values = path.map(value);
+      if (values.every((v) => v === values[0])) { param.value = values[0]; return; }
+      param.setValueAtTime(values[0], t);
+      for (let i = 1; i < path.length; i++) param[steps + 'RampToValueAtTime'](values[i], t + path[i].at);
+    };
+    const volume = (value, steps) => { const g = ctx.createGain(); set(g.gain, value, steps); return g; };
+    const moving = (type, hz, q) => {
+      const f = fixedFilter(ctx, type, 1000, q);
+      set(f.frequency, (p) => Math.min(hz(p), ctx.sampleRate * 0.45), 'exponential');
+      return f;
+    };
     const input = ctx.createGain();
     let node = input;
-    const hot = 1 - (1 - Math.max(0, hard)) * (1 - drive);
-    if (hot) node = node.connect(this._shaper(ctx, Math.round(Math.pow(h.drive, hot) * 100) / 100));
+    const hot = (p) => 1 - (1 - Math.max(0, hard)) * (1 - p.drive);
+    if (moves('drive')) {
+      // Die Form der Verzerrung ist fest. Stärker wird sie, wenn der Klang lauter hineingeht.
+      const amount = (p) => driveAmount(hot(p), h.drive);
+      node = node.connect(volume((p) => amount(p) / h.drive, 'exponential')).connect(this._shaper(ctx, h.drive))
+        .connect(volume((p) => Math.tanh(h.drive) / Math.tanh(amount(p)), 'exponential'));
+    } else if (hot(start)) node = node.connect(this._shaper(ctx, Math.round(Math.pow(h.drive, hot(start)) * 100) / 100));
     if (hard < 0) node = node.connect(fixedFilter(ctx, 'lowpass', h.top * Math.pow(h.dull / h.top, -hard), 0.7));
     // Dumpf je nach Sorte: eine Hi-Hat wäre sonst ganz weg, ein Kick kaum verändert.
-    if (tone < 0) for (const q of [0.9, 0.7]) node = node.connect(fixedFilter(ctx, 'lowpass', h.top * Math.pow(h.dull / h.top, -tone), q));
     // Dünn nimmt die Tiefen weg. Kick und Bass bestehen fast nur daraus, deshalb dort nicht ganz so weit.
-    if (tone > 0) node = filter(ctx, node, tone * (kind === 'kick' || kind === 'bass' ? 0.6 : 1));
-    const level = (gain ?? 1) * Math.pow(h.louder, -Math.sqrt(hot));
-    const to = (bus, v) => {
-      const g = ctx.createGain();
-      g.gain.value = level * v;
-      node.connect(g).connect(bus);
-    };
-    to(this.bus(id), 1 - 0.4 * room);
-    if (echo) to(this._send('echo', id), echo);
-    if (room) to(this._send('room', id), room);
+    const thin = kind === 'kick' || kind === 'bass' ? 0.6 : 1;
+    const tone = start.filter;
+    if (moves('filter')) {
+      if (path.some((p) => p.filter < 0)) for (const q of [0.9, 0.7]) node = node.connect(moving('lowpass', (p) => dullHz(p.filter, h.top, h.dull), q));
+      if (path.some((p) => p.filter > 0)) {
+        for (const q of [0.9, 0.7]) node = node.connect(moving('highpass', (p) => thinHz(p.filter * thin), q));
+        node = node.connect(moving('lowpass', (p) => thinTopHz(p.filter * thin), 0.8));
+      }
+    } else if (tone < 0) for (const q of [0.9, 0.7]) node = node.connect(fixedFilter(ctx, 'lowpass', h.top * Math.pow(h.dull / h.top, -tone), q));
+    else if (tone > 0) node = filter(ctx, node, tone * thin);
+    const level = (p) => (gain ?? 1) * Math.pow(h.louder, -Math.sqrt(hot(p)));
+    const to = (bus, v) => node.connect(volume((p) => level(p) * v(p))).connect(bus);
+    to(this.bus(id), (p) => 1 - 0.4 * p.room);
+    if (path.some((p) => p.echo)) to(this._send('echo', id), (p) => p.echo);
+    if (path.some((p) => p.room)) to(this._send('room', id), (p) => p.room);
     return input;
   }
 
@@ -231,11 +256,11 @@ export class Sound {
     const from = sourceOf(id, tune);
     const pitch = pitchFactor(from.tune), len = lengthFactor(from.tune), hard = from.tune?.hard;
     const smp = this.sampleBuffers[from.id];
-    if (smp) { this._sample(ctx, t, smp, pitch, len, this._target(id, gain, hard, 'sample', fx)); return; }
-    if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._target(id, gain, hard, KITS[from.kit].cat, fx)); return; }
+    if (smp) { this._sample(ctx, t, smp, pitch, len, this._target(id, gain, hard, 'sample', fx, t, smp.duration / pitch)); return; }
+    if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._target(id, gain, hard, KITS[from.kit].cat, fx, t, RING_SEC * len)); return; }
     const def = DRUM_BY_ID[from.id];
     if (!def) return; // Sample noch nicht geladen
-    this.dest = this._target(id, gain, hard, def.cat, fx);
+    this.dest = this._target(id, gain, hard, def.cat, fx, t, RING_SEC * len);
     if (def.engine) this['_engine_' + def.engine](ctx, t, tuneParams(def.engine, def.params, pitch, len));
     else this[from.id](ctx, t, pitch, len);
   }
@@ -307,14 +332,14 @@ export class Sound {
       const start = Math.max(time ?? ctx.currentTime, ctx.currentTime);
       // Auf Millisekunden gerundet, damit gleich lange Töne nur einmal ausgerechnet werden.
       const sec = Math.max(0.05, Math.round(dur * 1000) / 1000);
-      this._kit(ctx, start, soundId, { kit, params }, pitch, lengthFactor(from.tune), this._target(soundId, gain, from.tune?.hard, KITS[kit].cat, fx), sec);
+      this._kit(ctx, start, soundId, { kit, params }, pitch, lengthFactor(from.tune), this._target(soundId, gain, from.tune?.hard, KITS[kit].cat, fx, start, (sec + RING_SEC) * lengthFactor(from.tune)), sec);
       return;
     }
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const f = syn.root * Math.pow(2, p / 12) * pitchFactor(from.tune);
     const stretch = lengthFactor(from.tune);
-    this.dest = this._target(soundId, gain, from.tune?.hard, syn.type, fx);
+    this.dest = this._target(soundId, gain, from.tune?.hard, syn.type, fx, t, (dur + RING_SEC) * stretch);
     const len = Math.max(0.05, dur * stretch);
     if (syn.engine) this._engine_synth(ctx, t, f, len, tuneParams('synth', syn.params, 1, stretch));
     else this['_syn_' + from.id](ctx, t, f, len, stretch);
@@ -858,6 +883,9 @@ const METAL = [2, 3, 4.16, 5.43, 6.79, 8.21];
 
 // So viele Sekunden ausgerechnete Baukasten-Sounds bleiben höchstens im Speicher.
 const KIT_SECONDS = 120;
+
+// Länger klingt kein Schlag, und kein Ton nach seinem Ende. So weit laufen Effekt-Kurven mit.
+const RING_SEC = 5;
 
 // So lang ist ein Ton von Bass und Synth beim Anhören.
 export const NOTE_SEC = 0.5;
