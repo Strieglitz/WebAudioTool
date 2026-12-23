@@ -125,6 +125,7 @@ const SECTIONS = [
       ['„Klassisch“ und „Hart“', 'Fertige Startpunkte. Such dir den, der am nächsten dran ist'],
       ['🧬 Varianten', 'Abwandlungen vom Sound zum Durchklicken. Die beste anklicken, davon neue holen, bis es passt. Mit ‹ › blätterst du durch die Runden'],
       ['„Mehr Regler“', 'Seltenere Regler, z. B. Zerhacken und Krach für Industrial'],
+      ['„Stimme“ beim Synth', 'Lässt den Ton singen. Fertig gibt es das als „Aaah-Stimmen“ bei den Synths, zum Anpassen als Startpunkt „Aaah“ im Baukasten'],
       ['Punkte im Bild ziehen', 'Nur bei Kicks: Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
       ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],
       ['Schalter an der Zutat', 'Zutat aus- und einschalten, um zu hören, was sie macht'],

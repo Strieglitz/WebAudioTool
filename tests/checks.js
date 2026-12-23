@@ -184,6 +184,38 @@ export const CHECKS = {
     assert.deepEqual(silent, [], 'diese Startpunkte bleiben stumm');
   },
 
+  'Aaah-Stimmen als Melodie setzen und im Baukasten verändern': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await press(page, 'Synths', '#sound-tabs');
+    await scrolled(page);
+    await page.click('#sound-list [data-id="syn_aaah"] .sound-use');
+    await page.waitForSelector('.ed-notes .cell');
+    await scrolled(page);
+    await page.click('.ed-notes .cell');
+    await hears(page, 'Baustein mit Aaah-Stimmen', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+
+    await press(page, 'selbst bauen', '#sound-list');
+    await press(page, 'Aaah', '.kit-presets');
+    const strength = await page.$('[aria-label="Stimme: Stärke"]');
+    assert.equal(await strength.evaluate((el) => el.value), '100');
+    await hears(page, 'Startpunkt Aaah', () => page.click('.kit-once'));
+
+    // Hohe und tiefe Töne sind ähnlich laut, und jeder Regler der Stimme verändert den Klang.
+    const { levels, same } = await page.evaluate(async () => {
+      const { AAAH, cleanParams, renderKit } = await import('./js/kits.js');
+      const { loudest } = await import('./js/dsp.js');
+      const make = (more, pitch = 1) => renderKit('synth', cleanParams('synth', { ...AAAH, ...more }), 44100, pitch, 1, 0.4).data;
+      const plain = make({});
+      return {
+        levels: [-12, -5, 0, 7, 12].map((p) => loudest(make({}, 2 ** (p / 12)), 44100)),
+        same: ['voice', 'high', 'mouth', 'hall'].filter((key) => make({ [key]: 10 }).every((v, i) => Math.abs(v - (plain[i] || 0)) < 0.001)),
+      };
+    });
+    assert.ok(Math.min(...levels) > 0.1 && Math.max(...levels) < 0.35, `ungleich laut: ${levels.map((v) => v.toFixed(2))}`);
+    assert.deepEqual(same, [], 'diese Regler tun nichts');
+  },
+
   'Varianten anhören, nehmen und weiter abwandeln': async (page) => {
     const knobs = () => page.$$eval('.kit-knob output', (all) => all.map((o) => o.textContent).join());
     const round = (n) => page.waitForFunction((t) => document.querySelector('.kit-round').textContent === t

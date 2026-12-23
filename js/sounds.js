@@ -256,15 +256,17 @@ export class Sound {
   playNote(soundId, p, dur, time, gain = 1, tune = undefined) {
     const ctx = this.ensure();
     const from = sourceOf(soundId, tune);
-    if (from.kit) {
+    const syn = SYNTH_BY_ID[from.id];
+    // Selbst gebaut oder ein eingebauter, der im Baukasten gemacht ist.
+    const { kit, params } = from.kit ? from : syn || {};
+    if (kit) {
       const pitch = Math.pow(2, p / 12) * pitchFactor(from.tune);
       const start = Math.max(time ?? ctx.currentTime, ctx.currentTime);
       // Auf Millisekunden gerundet, damit gleich lange Töne nur einmal ausgerechnet werden.
       const sec = Math.max(0.05, Math.round(dur * 1000) / 1000);
-      this._kit(ctx, start, soundId, from, pitch, lengthFactor(from.tune), this._target(soundId, gain, from.tune?.hard, KITS[from.kit].cat), sec);
+      this._kit(ctx, start, soundId, { kit, params }, pitch, lengthFactor(from.tune), this._target(soundId, gain, from.tune?.hard, KITS[kit].cat), sec);
       return;
     }
-    const syn = SYNTH_BY_ID[from.id];
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const f = syn.root * Math.pow(2, p / 12) * pitchFactor(from.tune);
