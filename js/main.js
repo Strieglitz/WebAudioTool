@@ -4,13 +4,13 @@ import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, speedOf }
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 
-// Kurzer Hinweis, was im Baustein steckt: 🥁 Drums, 🎹 Töne, 📦 andere Bausteine.
+// Kurzer Hinweis, was im Baustein steckt: Drums, Töne, andere Bausteine.
 const kindText = (b) => {
   const parts = [];
-  if (Object.values(b.pattern).some((row) => row.some((v) => v))) parts.push('🥁');
-  if (b.notes.length) parts.push('🎹');
-  if (b.children.length) parts.push(`📦${b.children.length}`);
-  return parts.length ? parts.join(' ') + ' · ' : '';
+  if (Object.values(b.pattern).some((row) => row.some((v) => v))) parts.push('Drums');
+  if (b.notes.length) parts.push('Synth');
+  if (b.children.length) parts.push(`${b.children.length} Bausteine`);
+  return parts.join(' + ');
 };
 import { Timeline, ADD_ROW_H } from './timeline.js';
 import { Sound, NOTE_SEC } from './sounds.js';
@@ -23,7 +23,7 @@ import { KitPanel } from './kit-panel.js';
 import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
 import { cleanFx } from './fx.js';
-import { Editor, SOUND_DRAG_TYPE } from './editor.js';
+import { Editor, SOUND_DRAG_TYPE, coloredOption } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
   listLibrary, addToLibrary, soundMeta, renameInLibrary, removeFromLibrary,
@@ -218,10 +218,10 @@ const timeline = new Timeline({
     tooltip.innerHTML = '';
     const title = document.createElement('strong');
     title.style.color = b.color;
-    title.textContent = `${b.symbol} ${b.name}`;
+    title.textContent = b.name;
     const kombi = kindText(b);
     tooltip.append(title, document.createElement('br'),
-      `${kombi}${lengthFull(placeSteps(song, clip))} lang · kommt ${uses}× vor`, document.createElement('br'));
+      `${kombi ? kombi + ' · ' : ''}${lengthFull(placeSteps(song, clip))} lang · kommt ${uses}× vor`, document.createElement('br'));
     const badges = badgesOf(clip);
     if (badges.length) tooltip.append(`Nur hier: ${badges.join(' · ')}`, document.createElement('br'));
     const muted = document.createElement('span');
@@ -378,8 +378,8 @@ async function uploadFiles(files, toSong) {
   if (!done.length) return;
   const names = done.map((n) => `„${n}"`).join(', ');
   note(toSong
-    ? `✔ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek und ${done.length > 1 ? 'sind Zeilen' : 'ist eine Zeile'} im Raster.`
-    : `✔ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek.`);
+    ? `✓ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek und ${done.length > 1 ? 'sind Zeilen' : 'ist eine Zeile'} im Raster.`
+    : `✓ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek.`);
 }
 
 // Sound aus der Bibliothek (eingebaut oder eigener) in den offenen Baustein nehmen.
@@ -394,13 +394,13 @@ function useSound(id) {
     loadSongSamples();
   }
   if (editor.id) {
-    const text = `✔ „${meta.name}" ist jetzt im Baustein „${editor.baustein.name}".`;
+    const text = `✓ „${meta.name}" ist jetzt im Baustein „${editor.baustein.name}".`;
     editor.sampleNote(text);
     editor.add(id, false);
     soundNote(text);
   } else {
     soundsChanged();
-    soundNote(`✔ „${meta.name}" ist jetzt eine Zeile in der Sound-Ebene der Zeitleiste. Für einen Baustein: erst den Baustein öffnen.`);
+    soundNote(`✓ „${meta.name}" ist jetzt eine Zeile in der Sound-Ebene der Zeitleiste. Für einen Baustein: erst den Baustein öffnen.`);
   }
 }
 
@@ -431,7 +431,7 @@ async function saveTunedSound(id, tune, name) {
   }
   addToLibrary(meta);
   setSoundTab(OWN_TAB);
-  return `✔ „${meta.name}" liegt jetzt in der Bibliothek unter „Eigene Sounds“ und geht in jedem Song.`;
+  return `✓ „${meta.name}" liegt jetzt in der Bibliothek unter „Eigene Sounds“ und geht in jedem Song.`;
 }
 
 // ---------- Baukasten: Sounds selbst bauen ----------
@@ -466,7 +466,7 @@ function soundSaved(meta, { isNew, use }) {
   soundsChanged();
   if (use) useSound(meta.id);
   else {
-    soundNote(isNew ? `✔ „${meta.name}" liegt jetzt hier unter „Eigene Sounds“ und geht in jedem Song.` : `✔ „${meta.name}" ist geändert, überall wo du den Sound benutzt.`);
+    soundNote(isNew ? `✓ „${meta.name}" liegt jetzt hier unter „Eigene Sounds“ und geht in jedem Song.` : `✓ „${meta.name}" ist geändert, überall wo du den Sound benutzt.`);
     soundSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 }
@@ -476,7 +476,7 @@ function buildCard(kit) {
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'card add-card';
-  add.textContent = `🛠️ ${KITS[kit].name} selbst bauen`;
+  add.textContent = `${KITS[kit].name} selbst bauen`;
   const parts = KITS[kit].groups.map((g) => g.name);
   add.title = `Aus ${parts.slice(0, -1).join(', ')} und ${parts.at(-1)} einen eigenen Sound bauen`;
   add.addEventListener('click', () => openKit(undefined, kit));
@@ -584,7 +584,7 @@ player.onStop = () => {
 
 function updateTransport() {
   const on = player.mode === 'song';
-  playBtn.textContent = on ? '■ Stopp' : '▶ Abspielen';
+  playBtn.textContent = on ? '■ Stopp' : '► Abspielen';
   playBtn.classList.toggle('active', on);
   if (editor.id) editor.updatePlayButton();
 }
@@ -707,7 +707,7 @@ function bausteinOptions(select, placeholder, ids) {
   select.add(new Option(placeholder, ''));
   for (const id of ids) {
     const b = song.bausteine[id];
-    select.add(new Option(`${b.symbol} ${b.name}`, id));
+    select.add(coloredOption(b, id));
   }
   select.value = '';
 }
@@ -718,7 +718,7 @@ function renderSelection() {
   if (!sel.length) return;
   const type = selectedType();
   const b = type && song.bausteine[type];
-  selInfo.textContent = b ? `${b.symbol} ${b.name} × ${sel.length} ausgewählt` : `${sel.length} Bausteine ausgewählt`;
+  selInfo.textContent = b ? `${b.name} × ${sel.length} ausgewählt` : `${sel.length} Bausteine ausgewählt`;
   selInfo.style.color = b ? b.color : '';
   selEdit.hidden = !b;
   selProps.update();
@@ -801,12 +801,12 @@ function renderLibrary() {
     if (id === editor.id) card.classList.add('editing');
     card.style.setProperty('--c', b.color);
     card.dataset.id = id;
-    card.title = 'Klicken: bearbeiten · ✎: umbenennen · 🗑: löschen · Ziehen: in die Zeitleiste legen';
+    card.title = 'Klicken: bearbeiten · ✎: umbenennen · ✕: löschen · Ziehen: in die Zeitleiste legen';
     const title = document.createElement('div');
     title.className = 'card-title card-title-row';
     const tname = document.createElement('span');
     tname.className = 'card-name';
-    tname.textContent = `${b.symbol} ${b.name}`;
+    tname.textContent = b.name;
     const pen = document.createElement('button');
     pen.type = 'button';
     pen.className = 'card-pen';
@@ -817,7 +817,7 @@ function renderLibrary() {
     const bin = document.createElement('button');
     bin.type = 'button';
     bin.className = 'card-pen card-bin';
-    bin.textContent = '🗑';
+    bin.textContent = '✕';
     bin.title = 'Löschen (mit Nachfrage)';
     bin.setAttribute('aria-label', `${b.name} löschen`);
     bin.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
@@ -829,8 +829,11 @@ function renderLibrary() {
     canvas.height = 36;
     const meta = document.createElement('div');
     meta.className = 'card-meta';
-    meta.textContent = `${kindText(b)}${lengthText(b.steps)} · ${uses[id] || 0}× im Song${b.volume !== 1 ? ` · 🔊 ${Math.round(b.volume * 100)} %` : ''}`;
+    meta.textContent = `${lengthText(b.steps)} · ${uses[id] || 0}× im Song${b.volume !== 1 ? ` · Volume ${Math.round(b.volume * 100)} %` : ''}`;
     meta.title = `Länge: ${lengthFull(b.steps)}`;
+    const kind = document.createElement('div');
+    kind.textContent = kindText(b) || 'Leer';
+    meta.append(kind);
     if (b.children.length) card.classList.add('kombi-card');
     card.append(title, canvas, meta);
     drawPreview(canvas, song, b, 160, 36, timeline.view);
@@ -894,7 +897,7 @@ function finishRename() {
   if (input) input.blur();
 }
 
-// Mülltonne auf der Karte: die Nachfrage legt sich über die Karte, gelöscht wird erst mit „Löschen“.
+// ✕ auf der Karte: die Nachfrage legt sich über die Karte, gelöscht wird erst mit „Löschen“.
 function askDeleteCard(id) {
   finishRename();
   closeDeleteAsk();
@@ -964,7 +967,7 @@ function startCardDrag(e, id, card) {
     if (!drag.active) {
       drag.active = true;
       const b = song.bausteine[id];
-      dragGhost.textContent = `${b.symbol} ${b.name}`;
+      dragGhost.textContent = b.name;
       dragGhost.style.setProperty('--c', b.color);
       dragGhost.hidden = false;
       document.body.classList.add('drag-card');
@@ -1076,7 +1079,7 @@ const fmtDate = (t) => {
 };
 
 function renderSongMenu() {
-  songBtn.textContent = `🎵 ${song.name} ▾`;
+  songBtn.textContent = `${song.name} ▾`;
   if (document.activeElement !== songName) songName.value = song.name;
   songList.innerHTML = '';
   for (const s of listSongs()) {
@@ -1101,7 +1104,7 @@ function renderSongMenu() {
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'mini-btn song-del';
-    del.textContent = '🗑';
+    del.textContent = '✕';
     del.title = 'Song löschen';
     let armed = false;
     del.addEventListener('click', () => {
@@ -1109,7 +1112,7 @@ function renderSongMenu() {
         armed = true;
         del.textContent = 'Wirklich löschen?';
         del.classList.add('danger');
-        setTimeout(() => { armed = false; del.textContent = '🗑'; del.classList.remove('danger'); }, 3000);
+        setTimeout(() => { armed = false; del.textContent = '✕'; del.classList.remove('danger'); }, 3000);
         return;
       }
       const wasCurrent = s.id === song.id;
@@ -1145,7 +1148,7 @@ songName.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { songName.value = song.name; songName.blur(); }
 });
 songName.addEventListener('change', () => renameTo(songName.value));
-songName.addEventListener('input', () => { songBtn.textContent = `🎵 ${songName.value.trim() || song.name} ▾`; });
+songName.addEventListener('input', () => { songBtn.textContent = `${songName.value.trim() || song.name} ▾`; });
 
 const addSong = (kind) => {
   flushSave();
@@ -1253,13 +1256,15 @@ function mixerRow(id, name, tip, onListen) {
   const mute = document.createElement('button');
   mute.type = 'button';
   mute.className = 'mini-btn mix-mute';
-  mute.title = 'Stumm schalten / wieder an';
+  mute.textContent = 'M';
+  mute.title = 'Mute: stumm schalten / wieder an';
   const show = () => {
     const v = Math.round((song.volumes[id] ?? 1) * 100);
     slider.value = String(v);
     val.textContent = v + ' %';
     const m = !!song.muted[id];
-    mute.textContent = m ? '🔇' : '🔊';
+    mute.classList.toggle('on', m);
+    mute.setAttribute('aria-pressed', String(m));
     row.classList.toggle('muted-row', m || v === 0);
   };
   slider.addEventListener('input', () => {
@@ -1290,7 +1295,7 @@ function renderMixer() {
   };
   const intro = document.createElement('div');
   intro.className = 'mix-intro muted';
-  intro.textContent = 'Grundlautstärke pro Sound für den ganzen Song. Lauter oder leiser an einzelnen Stellen: Baustein in der Zeitleiste anklicken und unten 🔊 ziehen.';
+  intro.textContent = 'Grundlautstärke pro Sound für den ganzen Song. Lauter oder leiser an einzelnen Stellen: Baustein in der Zeitleiste anklicken und unten „Volume“ ziehen.';
   mixerPanel.appendChild(intro);
   title(song.samples.length ? 'Drums & eigene Sounds' : 'Drums');
   for (const inst of INSTRUMENTS) {
@@ -1298,8 +1303,9 @@ function renderMixer() {
   }
   title('Bass & Synth');
   for (const syn of SYNTHS.filter((x) => x.core || inSong(song, x.id))) {
-    mixerPanel.appendChild(mixerRow(syn.id, `${syn.symbol} ${syn.name}`, 'Klicken zum Anhören',
-      () => sound.playNote(syn.id, 0, (60 / song.tempo) * 0.75)));
+    const row = mixerRow(syn.id, syn.name, 'Klicken zum Anhören', () => sound.playNote(syn.id, 0, (60 / song.tempo) * 0.75));
+    row.style.setProperty('--sc', syn.color);
+    mixerPanel.appendChild(row);
   }
   title('Alles zusammen');
   mixerPanel.appendChild(mixerRow('master', 'Gesamt', 'Lautstärke von allem zusammen'));
@@ -1455,7 +1461,7 @@ function renderSounds() {
     }
     const { card, title, foot } = soundCard({
       id: def.id,
-      name: def.symbol ? `${def.symbol} ${def.name}` : def.name,
+      name: def.name,
       color: def.color || color,
       shape: def.peak ? def : { peak: 0.8, decay: 10 },
       wave: () => soundWave(def.id),
@@ -1582,7 +1588,7 @@ function ownCard(meta) {
     const build = document.createElement('button');
     build.type = 'button';
     build.className = 'mini-btn sound-use';
-    build.textContent = meta.kit ? '🛠️' : '🎤';
+    build.textContent = 'Edit';
     build.title = meta.kit ? 'Im Baukasten umbauen' : 'Effekte und Zuschnitt dieser Aufnahme ändern';
     build.setAttribute('aria-label', meta.kit ? `${meta.name} umbauen` : `Effekte von ${meta.name} ändern`);
     build.addEventListener('click', (e) => { e.stopPropagation(); if (meta.kit) openKit(meta); else openRecorder(meta); });
@@ -1591,7 +1597,7 @@ function ownCard(meta) {
   const del = document.createElement('button');
   del.type = 'button';
   del.className = 'mini-btn sound-del';
-  del.textContent = '🗑';
+  del.textContent = '✕';
   del.title = 'Aus der Sound-Bibliothek nehmen. Songs, die den Sound benutzen, behalten ihn.';
   let armed = false;
   del.addEventListener('click', (e) => {
@@ -1600,7 +1606,7 @@ function ownCard(meta) {
       armed = true;
       del.textContent = 'weg?';
       del.classList.add('danger');
-      setTimeout(() => { armed = false; if (del.isConnected) { del.textContent = '🗑'; del.classList.remove('danger'); } }, 3000);
+      setTimeout(() => { armed = false; if (del.isConnected) { del.textContent = '✕'; del.classList.remove('danger'); } }, 3000);
       return;
     }
     removeFromLibrary(meta.id);
@@ -1647,7 +1653,7 @@ function addSoundCards() {
     box.appendChild(button);
   };
   add('sound-rec', '● Sounds aufnehmen', 'Mit dem Mikrofon etwas einsprechen oder reinsingen', () => openRecorder());
-  add('sound-upload', '⬆ Sounds hochladen', 'Klang-Dateien (WAV, MP3, OGG …) in die Bibliothek legen. Du kannst sie auch auf diesen Bereich ziehen.', () => soundFile.click());
+  add('sound-upload', '↑ Sounds hochladen', 'Klang-Dateien (WAV, MP3, OGG …) in die Bibliothek legen. Du kannst sie auch auf diesen Bereich ziehen.', () => soundFile.click());
   return box;
 }
 

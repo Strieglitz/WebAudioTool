@@ -24,25 +24,25 @@
         </div>
         <div class="song-section-title muted">Als Datei (Backup oder auf ein anderes Gerät mitnehmen)</div>
         <div class="song-actions">
-          <button id="song-export" class="btn small" type="button" title="Den offenen Song als Datei herunterladen, mit allen Bausteinen und Kombis">⬇ Export</button>
-          <button id="song-import" class="btn small" type="button" title="Eine Song-Datei laden. Sie wird als neuer Song angelegt, nichts wird überschrieben.">⬆ Import</button>
+          <button id="song-export" class="btn small" type="button" title="Den offenen Song als Datei herunterladen, mit allen Bausteinen und Kombis">↓ Export</button>
+          <button id="song-import" class="btn small" type="button" title="Eine Song-Datei laden. Sie wird als neuer Song angelegt, nichts wird überschrieben.">↑ Import</button>
           <input id="song-file" type="file" accept=".json,application/json" hidden>
         </div>
         <div id="song-msg" class="song-msg" hidden></div>
       </div>
     </div>
-    <button id="play" class="btn play" type="button" title="Abspielen ab dem grünen Startpunkt (Leertaste)">▶ Abspielen</button>
+    <button id="play" class="btn play" type="button" title="Abspielen ab dem grünen Startpunkt (Leertaste)">► Abspielen</button>
     <span id="position" class="position">Takt 1</span>
     <label class="tempo" title="Tempo in Beats per Minute. Techno ca. 130, Hardtech ca. 150, Gabber ab 170.">
       <input id="tempo" type="number" min="60" max="260" step="1"> <span class="muted">BPM</span>
     </label>
     <div class="mixer-menu">
-      <button id="mixer-btn" class="btn" type="button" title="Mixer: Lautstärke pro Sound (Taste M)" aria-expanded="false">🎚 Mixer</button>
+      <button id="mixer-btn" class="btn" type="button" title="Mixer: Lautstärke pro Sound (Taste M)" aria-expanded="false">Mixer</button>
       <div id="mixer-panel" class="mixer-panel" hidden></div>
     </div>
     <div class="view-toggle" title="Wie Bausteine in der Zeitleiste aussehen (Taste V)">
-      <button type="button" data-view="curve">〰 Kurve</button>
-      <button type="button" data-view="steps">▦ Raster</button>
+      <button type="button" data-view="curve">Kurve</button>
+      <button type="button" data-view="steps">Raster</button>
     </div>
     <button id="guide-btn" class="btn guide-btn" type="button" title="Anleitung und alle Tastenkürzel (Taste ?)" aria-expanded="false" aria-controls="guide">? Guide</button>
   </header>
@@ -66,7 +66,7 @@
     <div id="sel-props"></div>
     <select id="sel-replace" class="btn small" title="Nur die ausgewählten Stellen durch einen anderen Baustein ersetzen"></select>
     <button id="sel-rep" class="btn small" type="button" title="Die Auswahl noch einmal direkt dahinter setzen (Taste D). Mehrmals klicken = mehrmals wiederholen.">⟳ Wiederholen</button>
-    <button id="sel-del" class="btn small danger" type="button" title="Ausgewählte Bausteine aus dem Song entfernen (Entf)">🗑 Entfernen</button>
+    <button id="sel-del" class="btn small danger" type="button" title="Ausgewählte Bausteine aus dem Song entfernen (Entf)">Entfernen</button>
     <button id="sel-clear" class="mini-btn" type="button" title="Auswahl aufheben (Esc)">✕</button>
   </div>
 

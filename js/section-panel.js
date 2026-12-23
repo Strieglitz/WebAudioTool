@@ -57,8 +57,8 @@ export class SectionPanel {
       row('ed-colors', ...this.swatches),
       this.info,
       row('section-actions',
-        button('btn small', '▶ Ab hier', 'Startpunkt hierher setzen und abspielen', () => { const s = this.section; this.close(); onPlay(s); }),
-        button('btn small danger', '🗑 Löschen', 'Nur die Beschriftung löschen. Die Bausteine bleiben.', () => { const s = this.section; this.close(); onRemove(s); })),
+        button('btn small', '► Ab hier', 'Startpunkt hierher setzen und abspielen', () => { const s = this.section; this.close(); onPlay(s); }),
+        button('btn small danger', 'Löschen', 'Nur die Beschriftung löschen. Die Bausteine bleiben.', () => { const s = this.section; this.close(); onRemove(s); })),
     );
     root.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' && !(e.key === 'Enter' && e.target === this.input)) return;

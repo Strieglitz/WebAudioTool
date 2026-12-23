@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 const LOUD = 0.02; // ab hier zählt es als hörbar
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -487,9 +488,60 @@ export const CHECKS = {
       const file = join(dir, 'Testton.wav');
       await writeFile(file, sineWav());
       await (await page.$('#sound-file')).uploadFile(file);
-      await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.startsWith('✔'));
+      await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.startsWith('✓'));
       await hears(page, 'Hochgeladener Sound', () => page.click('#sound-list .sound-card .card-title'));
     } finally { await rm(dir, { recursive: true }); }
+  },
+
+  'Nirgends Emojis': async (page) => {
+    // Alles, was die Seite geladen hat, also auch Texte, die erst später erscheinen.
+    const found = await page.evaluate(async () => {
+      const files = ['./', ...performance.getEntriesByType('resource').map((r) => r.name).filter((n) => /\.(js|css)$/.test(n))];
+      const out = [];
+      for (const f of files) {
+        (await (await fetch(f)).text()).split('\n').forEach((line, i) => {
+          if (/(?![0-9#*])\p{Emoji}/u.test(line)) out.push(`${f.split('/').pop() || 'index.html'}:${i + 1} ${line.trim().slice(0, 80)}`);
+        });
+      }
+      return { files: files.length, out };
+    });
+    assert.ok(found.files > 20, 'die Dateien des Tools wurden nicht gefunden');
+    assert.deepEqual(found.out, []);
+  },
+
+  'Alter Song mit Emojis lädt und bleibt vollständig': async (page) => {
+    const recolor = async (n) => {
+      await page.click('#library .card[data-id="groove"] canvas');
+      await page.waitForSelector('#editor .ed-badge');
+      await page.click('.ed-badge');
+      await page.click(`.ed-looks .swatch:nth-child(${n})`);
+      await wait(600); // gespeichert wird kurz danach
+    };
+    await recolor(1); // einmal speichern, damit der Song in der heutigen Form vorliegt
+    // So sahen Songs aus, als Bausteine noch ein Emoji hatten. Selbst getippte Namen bleiben, wie sie sind.
+    const old = await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const key = 'webaudiotool.song.' + current;
+      const song = JSON.parse(localStorage.getItem(key));
+      for (const b of Object.values(song.bausteine)) b.symbol = '\u{1F941}';
+      song.bausteine.bumm.name = 'Bumm \u{1F525}';
+      // Beim Verlassen speichert die Seite selbst noch einmal, deshalb erst danach hineinschreiben.
+      window.addEventListener('pagehide', () => localStorage.setItem(key, JSON.stringify(song)));
+      return song;
+    });
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id="bumm"]');
+    assert.equal(await text(page, '#library .card[data-id="bumm"] .card-name'), 'Bumm \u{1F525}');
+    assert.ok(!(await text(page, 'body')).includes('\u{1F941}'), 'das alte Emoji ist noch zu sehen');
+    await hears(page, 'alter Song', () => page.click('#play'));
+    await page.click('#play');
+    await recolor(7);
+    const now = await page.evaluate(() => JSON.parse(localStorage.getItem(
+      'webaudiotool.song.' + JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current)));
+    assert.notEqual(now.bausteine.groove.color, old.bausteine.groove.color, 'die neue Farbe ist nicht gespeichert');
+    now.bausteine.groove.color = old.bausteine.groove.color;
+    assert.ok(isDeepStrictEqual(now.bausteine, old.bausteine), 'die Bausteine haben sich verändert');
+    assert.ok(isDeepStrictEqual(now.clips, old.clips), 'die Zeitleiste hat sich verändert');
   },
 
   'Song exportieren und importieren': async (page) => {

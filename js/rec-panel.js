@@ -90,7 +90,7 @@ export class RecPanel {
   _ready(message = '') {
     this._silence();
     this.raw = null;
-    this._frameHtml('🎤 Aufnehmen', `
+    this._frameHtml('Aufnehmen', `
       <div class="rec-stage">
         <button class="rec-btn" type="button" title="Aufnahme starten und stoppen (Leertaste)"><span></span></button>
         <div class="rec-state" role="status"></div>
@@ -200,16 +200,16 @@ export class RecPanel {
     this.history = [];
     this.out = null;
     const { meta } = this;
-    this._frameHtml(meta ? `🎤 „${meta.name}“ ändern` : '🎤 Deine Aufnahme', `
+    this._frameHtml(meta ? `„${meta.name}“ ändern` : 'Deine Aufnahme', `
       <div class="kit-listen">
-        <button class="btn rec-once" type="button">▶ Anhören</button>
-        <button class="btn ghost rec-plain" type="button" title="Zum Vergleichen: die Aufnahme ohne Effekte">▶ Ohne Effekte</button>
+        <button class="btn rec-once" type="button">► Anhören</button>
+        <button class="btn ghost rec-plain" type="button" title="Zum Vergleichen: die Aufnahme ohne Effekte">► Ohne Effekte</button>
         <button class="btn kit-loop" type="button" title="Läuft im Tempo durch. Änderungen hörst du sofort. (Leertaste)"></button>
         <button class="btn kit-beat" type="button" title="Dasselbe mit Kick und Hi-Hat dazu"></button>
         <span class="muted rec-tune"></span>
         <span class="rec-gap"></span>
-        <button class="btn rec-again" type="button" title="Diese Aufnahme verwerfen und gleich noch einmal aufnehmen">🔴 Neu aufnehmen</button>
-        <button class="btn ghost rec-drop" type="button">🗑 Verwerfen</button>
+        <button class="btn rec-again" type="button" title="Diese Aufnahme verwerfen und gleich noch einmal aufnehmen">● Neu aufnehmen</button>
+        <button class="btn ghost rec-drop" type="button">Verwerfen</button>
       </div>
       <div class="kit-view rec-raw"><canvas></canvas><span class="rec-label">Aufnahme · Griffe ziehen zum Zuschneiden</span></div>
       <div class="kit-view rec-out"><canvas title="Klicken: anhören"></canvas><span class="rec-label"></span><div class="sound-playhead" hidden></div></div>
@@ -227,12 +227,12 @@ export class RecPanel {
     $('.rec-out canvas').addEventListener('click', () => this._play());
     $('.rec-plain').addEventListener('click', () => this._playPlain());
     this.loopBtns = [
-      { btn: $('.kit-loop'), text: '🔁 Loopen', withBeat: false },
-      { btn: $('.kit-beat'), text: '🔁 Mit Beat loopen', withBeat: true },
+      { btn: $('.kit-loop'), text: '⟳ Loopen', withBeat: false },
+      { btn: $('.kit-beat'), text: '⟳ Mit Beat loopen', withBeat: true },
     ];
     for (const { btn, withBeat } of this.loopBtns) btn.addEventListener('click', () => this._toggleLoop(withBeat));
     this._paintLoops();
-    if (meta?.tune) $('.rec-tune').textContent = `dazu 🎛️ ${tuneText(meta.tune)}`;
+    if (meta?.tune) $('.rec-tune').textContent = `dazu ${tuneText(meta.tune)}`;
     $('.rec-again').hidden = $('.rec-drop').hidden = !!meta;
     $('.rec-drop').addEventListener('click', () => { this._drop(); this._ready('Verworfen.'); });
     $('.rec-again').addEventListener('click', () => { this._drop(); this._ready(); this._start(); });
@@ -249,7 +249,7 @@ export class RecPanel {
     };
     const cut = () => ({ from: this.fx.from, to: this.fx.to });
     for (const p of FX_PRESETS) button(p.name, p.fx.on.length ? `Effekte wie bei „${p.name}“ einstellen` : 'Alle Effekte aus', () => this._jump({ ...this.fx, ...p.fx, ...cut() }));
-    button('🎲 Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', () => this._jump(randomFx(this.fx)));
+    button('Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', () => this._jump(randomFx(this.fx)));
     this.undoBtn = button('↶ Zurück', 'Letzte Änderung zurücknehmen', () => this._undo());
 
     this.cards = EFFECTS.map((e) => this._card(e));
@@ -262,7 +262,7 @@ export class RecPanel {
     $('.kit-use').hidden = !offer;
     if (offer) $('.kit-use span').textContent = `gleich in den Baustein „${b.name}“`;
     const use = () => offer && $('.kit-use input').checked;
-    $('.kit-store').textContent = meta ? '💾 Änderungen speichern' : '💾 In Bibliothek speichern';
+    $('.kit-store').textContent = meta ? 'Änderungen speichern' : 'In Bibliothek speichern';
     $('.kit-store').title = meta ? 'Gilt überall, wo du die Aufnahme benutzt, auch in anderen Songs' : 'Kommt in die Bibliothek unter „Eigene Sounds“';
     $('.kit-copy').hidden = !meta;
     $('.kit-copy').title = `„${meta?.name}“ bleibt, wie sie ist`;

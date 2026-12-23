@@ -79,21 +79,21 @@ const SECTIONS = [
       ['Karte anklicken', 'Baustein bearbeiten'],
       ['Karte ziehen', 'In die Zeitleiste legen oder in einen offenen Baustein hinein'],
       ['✎', 'Umbenennen'],
-      ['🗑', 'Löschen, mit Nachfrage. Verschwindet dann auch überall aus dem Song'],
+      ['✕', 'Löschen, mit Nachfrage. Verschwindet dann auch überall aus dem Song'],
     ] },
-    { name: 'Farbe und Symbol', rows: [
-      ['Symbol neben dem Namen anklicken', 'Farbe und Emoji aussuchen. Klick daneben oder `Esc` klappt die Auswahl wieder zu'],
+    { name: 'Farbe', rows: [
+      ['Farbfeld neben dem Namen anklicken', 'Farbe aussuchen, daran erkennst du den Baustein überall wieder. Klick daneben oder `Esc` klappt die Auswahl wieder zu'],
     ] },
     { name: 'Instrumente', rows: [
       ['„＋ Hinzufügen“', 'Auswahl aufklappen: Drums, Bass, Synths, eigene Sounds oder andere Bausteine dazunehmen. Klick daneben oder `Esc` klappt sie zu'],
       ['✕ am Instrument', 'Aus diesem Baustein nehmen. Andere Bausteine bleiben, wie sie sind'],
     ] },
-    { name: '🥁 Drums', rows: [
+    { name: 'Drums', rows: [
       ['Kästchen anklicken', 'Schlag an / aus'],
       ['Ziehen', 'Mehrere Kästchen auf einmal malen'],
       ['Klick auf den Namen links', 'Sound anhören'],
     ] },
-    { name: '🎹 Bass & Synth', rows: [
+    { name: 'Bass & Synth', rows: [
       ['Klangfarbe anklicken', 'Diese bearbeiten, die anderen sieht man blasser in ihrer Farbe'],
       ['Regler hinter den Klangfarben', 'Die gewählte Klangfarbe lauter / leiser, nur in diesem Baustein. Doppelklick: 100 %'],
       ['Feld anklicken', 'Ton setzen. Weiter oben = höher'],
@@ -103,15 +103,15 @@ const SECTIONS = [
       ['„Clear all“', 'Alle Töne von Bass und Synth in diesem Baustein löschen'],
       ['Balken unter dem Raster ziehen', 'Einzelnen Ton lauter / leiser. Seitlich weiterziehen: mehrere. Doppelklick: 100 %'],
     ] },
-    { name: '🎛️ Sound verändern', rows: [
-      ['🎛️ am Instrument', 'Öffnet unten die Regler: tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein. `Esc` schließt sie'],
+    { name: 'Sound verändern', rows: [
+      ['„Edit“ am Instrument', 'Öffnet unten die Regler: tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein. `Esc` schließt sie'],
       ['Schlag in der Leiste bei den Reglern anklicken', 'Regler gelten nur noch für diesen Schlag oder Ton. „Ganze Spur“ schaltet zurück'],
       ['Rechtsklick auf einen Schlag oder Ton', 'Dasselbe, direkt im Raster'],
       ['Punkt im Kästchen', 'Dieser Schlag klingt anders als der Rest der Spur'],
       ['Doppelklick auf einen Regler', 'Zurück in die Mitte'],
-      ['„💾 In Bibliothek“', 'Als neuen Sound unter „Eigene Sounds“ speichern. Das Original bleibt'],
+      ['„In Bibliothek“', 'Als neuen Sound unter „Eigene Sounds“ speichern. Das Original bleibt'],
     ] },
-    { name: '📦 Bausteine darin', rows: [
+    { name: 'Bausteine darin', rows: [
       ['Klick', 'Lautstärke und Tempo nur für diese Stelle (mit `Shift` mehrere auswählen)'],
       ['Ziehen', 'Verschieben. Rastet auf Beats ein, mit `Strg` oder `Alt` auf Steps'],
       ['Doppelklick', 'Diesen Baustein bearbeiten'],
@@ -127,36 +127,36 @@ const SECTIONS = [
       ['Klick auf eine Karte', 'Anhören'],
       ['„＋ in Baustein“', 'In den offenen Baustein nehmen. Du kannst die Karte auch hineinziehen'],
       ['„＋ in Song“', 'Wenn kein Baustein offen ist: als Zeile in die Sound-Ebene der Zeitleiste nehmen'],
-      ['„＋ Hinzufügen“ → „📚 Mehr“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
+      ['„＋ Hinzufügen“ → „Mehr …“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
-    { name: '🛠️ Kick, Clap, Snare, Bass und Synth selbst bauen', rows: [
-      ['Sounds → Kicks, Snares, Claps, Bässe oder Synths → „🛠️ … selbst bauen“', 'Öffnet den Baukasten'],
+    { name: 'Kick, Clap, Snare, Bass und Synth selbst bauen', rows: [
+      ['Sounds → Kicks, Snares, Claps, Bässe oder Synths → „… selbst bauen“', 'Öffnet den Baukasten'],
       ['„Klassisch“ und „Hart“', 'Fertige Startpunkte. Such dir den, der am nächsten dran ist'],
-      ['🧬 Varianten', 'Abwandlungen vom Sound zum Durchklicken. Die beste anklicken, davon neue holen, bis es passt. Mit ‹ › blätterst du durch die Runden'],
+      ['„Varianten“', 'Abwandlungen vom Sound zum Durchklicken. Die beste anklicken, davon neue holen, bis es passt. Mit ‹ › blätterst du durch die Runden'],
       ['„Mehr Regler“', 'Seltenere Regler, z. B. Zerhacken und Krach für Industrial'],
       ['„Stimme“ beim Synth', 'Lässt den Ton singen. Fertig gibt es das als „Aaah-Stimmen“ bei den Synths, zum Anpassen als Startpunkt „Aaah“ im Baukasten'],
       ['Punkte im Bild ziehen', 'Nur bei Kicks: Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
       ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],
       ['Schalter an der Zutat', 'Zutat aus- und einschalten, um zu hören, was sie macht'],
-      ['🔁 loopen', 'Der Sound läuft durch, allein oder mit Beat. Dabei an den Reglern drehen: du hörst es beim nächsten Schlag'],
+      ['„⟳ … loopen“', 'Der Sound läuft durch, allein oder mit Beat. Dabei an den Reglern drehen: du hörst es beim nächsten Schlag'],
       ['`Leertaste`', 'Loop an / aus'],
-      ['🎲 und ↶', 'Zufällige Mischung, und wieder zurück'],
-      ['🛠️ am eigenen Sound', 'Gespeicherten Sound umbauen. Ändert ihn überall, wo du ihn benutzt'],
+      ['„Zufall“ und „↶ Zurück“', 'Zufällige Mischung, und wieder zurück'],
+      ['„Edit“ am selbst gebauten Sound', 'Gespeicherten Sound umbauen. Ändert ihn überall, wo du ihn benutzt'],
     ] },
-    { name: '🎤 Selbst aufnehmen', rows: [
-      ['„Sounds aufnehmen“ unter „Eigene Sounds“', 'Einsprechen oder reinsingen. Steht auch im Baustein unter „＋ Hinzufügen“'],
+    { name: 'Selbst aufnehmen', rows: [
+      ['„● Sounds aufnehmen“ unter „Eigene Sounds“', 'Einsprechen oder reinsingen. Steht auch im Baustein unter „＋ Hinzufügen“'],
       ['`Leertaste`', 'Aufnahme starten und stoppen, danach Loop an / aus'],
       ['Grüne Griffe', 'Anfang und Ende zuschneiden. Doppelklick: zurück. Genauer mit `←` `→`'],
       ['„Happy Hardcore“', 'Macht aus deiner Stimme die hohen, schnellen Rave-Stimmen. Am besten langsam und lang gezogen singen'],
       ['Schalter am Effekt', 'Effekt an / aus. Seine Regler erscheinen, wenn er an ist'],
       ['Beim Anhören an den Reglern drehen', 'Du hörst die Änderung sofort'],
-      ['„🗑 Verwerfen“', 'Weg damit. „↶ Letzte Aufnahme zurückholen“ holt sie wieder'],
-      ['„💾 In Bibliothek speichern“', 'Erst jetzt kommt die Aufnahme zu „Eigene Sounds“'],
-      ['🎤 am eigenen Sound', 'Effekte später ändern. Die Aufnahme selbst bleibt immer erhalten'],
+      ['„Verwerfen“', 'Weg damit. „↶ Letzte Aufnahme zurückholen“ holt sie wieder'],
+      ['„In Bibliothek speichern“', 'Erst jetzt kommt die Aufnahme zu „Eigene Sounds“'],
+      ['„Edit“ an der Aufnahme', 'Effekte später ändern. Die Aufnahme selbst bleibt immer erhalten'],
     ] },
     { name: 'Eigene Sounds', rows: [
-      ['🎛️ im Baustein, dann „💾 In Bibliothek“', 'Einen veränderten Sound unter eigenem Namen speichern'],
-      ['„Sounds hochladen“', 'Klang-Dateien (WAV, MP3, OGG …) dazuholen. Du kannst sie auch auf „Sounds“ ziehen'],
+      ['„Edit“ im Baustein, dann „In Bibliothek“', 'Einen veränderten Sound unter eigenem Namen speichern'],
+      ['„↑ Sounds hochladen“', 'Klang-Dateien (WAV, MP3, OGG …) dazuholen. Du kannst sie auch auf „Sounds“ ziehen'],
       ['Klick', 'Anhören'],
       ['Doppelklick auf den Namen', 'Umbenennen'],
       ['„− aus Song“', 'Wenn kein Baustein offen ist: mit allen Schlägen aus diesem Song nehmen. Bleibt in der Bibliothek'],
@@ -164,7 +164,7 @@ const SECTIONS = [
     { name: 'Mixer', rows: [
       ['Regler', 'Grundlautstärke pro Sound für den ganzen Song'],
       ['Doppelklick auf den Regler', 'Zurück auf 100 %'],
-      ['🔊', 'Stumm / wieder an'],
+      ['„M“', 'Mute: stumm / wieder an'],
     ] },
   ] },
 
