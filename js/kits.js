@@ -1,4 +1,4 @@
-// Baukästen: Sounds, die man aus Zutaten selbst baut. Es gibt einen für Kicks, Claps, Snares und Synths.
+// Baukästen: Sounds, die man aus Zutaten selbst baut. Es gibt einen für Kicks, Claps, Snares, Bässe und Synths.
 // Ein gebauter Sound besteht nur aus Regler-Werten (params) und dem Baukasten, aus dem er kommt (kit).
 // Er wird in einem Rutsch ausgerechnet (render) und dann wie eine Klang-Datei abgespielt.
 //
@@ -9,6 +9,7 @@
 // Gespeicherte Sounds stehen mit ihren Werten in Songs: Schlüssel der Regler nie ändern, und an render nur etwas ändern,
 // wenn alle gebauten Sounds danach auch anders klingen sollen.
 
+import { renderBass } from './bass-synth.js';
 import { renderClap } from './clap-synth.js';
 import { renderKick } from './kick-synth.js';
 import { renderNote } from './note-synth.js';
@@ -20,16 +21,22 @@ const FADE_IN = 0.001;    // Sekunden. Ganz kurz, damit es an der Schnittkante n
 const FADE_OUT = 0.005;
 
 // Regler: key, name, tip, min, max, step, unit. log: am unteren Ende feiner, wie man Tonhöhen und Zeiten hört.
+// more: selten gebraucht, steht eingeklappt unter „Mehr Regler“. def: Wert, mit dem der Regler nichts verändert. Startpunkte und
+// früher gespeicherte Sounds, denen der Regler fehlt, bekommen ihn. Neue Regler brauchen deshalb immer ein def.
+// needs: der Regler wirkt nur, wenn dieser andere aufgedreht ist.
 // top: Text statt der Zahl, wenn der Regler ganz rechts steht.
 // Zutat mit off: lässt sich ausschalten. off sind die Werte, mit denen sie nichts mehr tut.
 // Die Welle im Bild hat die Farbe der ersten Zutat, darüber liegen die Zutaten, die render einzeln zurückgibt (parts).
 //
-// cat: Fach in der Bibliothek. 'synth' wird mit Tönen gespielt, render bekommt dann zusätzlich die Länge des Tons.
+// Startpunkte (presets) mit hard stehen in der Reihe „Hart“.
+//
+// cat: Fach in der Bibliothek. 'bass' und 'synth' werden mit Tönen gespielt, render bekommt dann zusätzlich die Länge des Tons.
 // view: so viele Millisekunden zeigt das Bild. fit: leise Wellen im Bild groß zeichnen. peak: Höhe in der Mini-Vorschau.
 // loop: die Schleifen im Fenster, in Steps (16 = ein Takt). alone: nur der Sound, beat: der Sound im Beat, dazu with: [Sound, Steps, Lautstärke].
-// Bei Synths sind es Töne: [Step, höher/tiefer, Länge].
+// Bei Bässen und Synths sind es Töne: [Step, höher/tiefer, Länge].
 const BEATS = [0, 4, 8, 12], OFFBEATS = [2, 6, 10, 14], BACKBEATS = [4, 12];
 const DRUM_LOOP = { alone: BEATS, beat: BACKBEATS, with: [['kick', BEATS, 1], ['openhat', OFFBEATS, 0.5]], withText: 'Kick und Hi-Hat' };
+const BASSLINE = [[2, 0, 2], [6, 0, 2], [10, 0, 2], [13, 3, 1], [14, 0, 2]];
 const RIFF = [[0, 0, 3], [3, 0, 3], [6, 3, 2], [8, 0, 3], [11, 7, 3], [14, 5, 2]];
 
 export const KITS = {
@@ -46,16 +53,19 @@ export const KITS = {
       { id: 'body', name: 'Schlag', color: '#ff6b85', tip: 'Ein tiefer Ton, der von oben herunterfällt.', knobs: [
         { key: 'start', name: 'Starthöhe', tip: 'Weit oben: knallt und zappt. Weit unten: weich.', min: 80, max: 1600, step: 1, unit: 'Hz', log: true },
         { key: 'fall', name: 'Fallzeit', tip: 'Kurz: trockener Punch. Lang: „Piuu“.', min: 15, max: 250, step: 1, unit: 'ms', log: true },
-        { key: 'tone', name: 'Tiefe', tip: 'Wo der Ton landet. Links wummert, rechts drückt.', min: 35, max: 90, step: 1, unit: 'Hz' },
+        { key: 'tone', name: 'Tiefe', tip: 'Wo der Ton landet. Links wummert, rechts drückt.', min: 35, max: 120, step: 1, unit: 'Hz' },
         { key: 'len', name: 'Länge', tip: 'Kurz lässt Platz für den Bass, lang macht Druck.', min: 80, max: 600, step: 5, unit: 'ms' },
       ] },
       { id: 'click', name: 'Klick', color: '#ffe14d', tip: 'Das kurze „Tk“ ganz am Anfang.', off: { click: 0 }, knobs: [
         { key: 'click', name: 'Stärke', tip: 'Mehr Klick setzt sich in vollen Beats besser durch.', min: 0, max: 100, step: 1, unit: '%' },
       ] },
-      { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht aus Techno Gabber.', off: { drive: 0, bite: 0, bright: 100 }, knobs: [
+      { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht aus Techno Gabber.', off: { drive: 0, bite: 0, bright: 100, fold: 0, grit: 0 }, knobs: [
         { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, Mitte Hardtech, rechts Gabber.', min: 0, max: 100, step: 1, unit: '%' },
         { key: 'bite', name: 'Biss', tip: 'Knurrt und bellt. Hört man auch auf kleinen Boxen.', min: 0, max: 100, step: 1, unit: '%' },
         { key: 'bright', name: 'Dumpf / hell', tip: 'Links wie durch die Wand, rechts voll ins Gesicht.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'biteHz', name: 'Biss-Höhe', tip: 'Braucht Biss. Links bellt er tief, rechts kreischt er.', min: 250, max: 4000, step: 10, unit: 'Hz', log: true, more: true, def: 1000, needs: 'bite' },
+        { key: 'fold', name: 'Zerhacken', tip: 'Zerlegt den Ton in ein sägendes Kreischen.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0 },
+        { key: 'grit', name: 'Krach', tip: 'Rauschen mit in die Verzerrung. Klingt nach Fabrik.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0 },
       ] },
       { id: 'rumble', name: 'Nachgrollen', color: '#ff9d4a', tip: 'Tiefes Rollen hinter dem Schlag, wie im Hardtechno.', off: { rumble: 0 }, knobs: [
         { key: 'rumble', name: 'Stärke', tip: 'Füllt die Lücke bis zur nächsten Kick.', min: 0, max: 100, step: 1, unit: '%' },
@@ -65,10 +75,16 @@ export const KITS = {
       { name: 'Techno', params: { start: 260, fall: 70, tone: 50, len: 330, click: 40, drive: 22, bite: 0, bright: 70, rumble: 0 } },
       { name: 'Deep', params: { start: 140, fall: 90, tone: 44, len: 420, click: 8, drive: 6, bite: 0, bright: 45, rumble: 0 } },
       { name: 'Rumble', params: { start: 380, fall: 70, tone: 48, len: 230, click: 45, drive: 40, bite: 10, bright: 55, rumble: 70 } },
-      { name: 'Hardtech', params: { start: 900, fall: 80, tone: 60, len: 260, click: 50, drive: 55, bite: 25, bright: 75, rumble: 0 } },
-      { name: 'Schranz', params: { start: 320, fall: 65, tone: 50, len: 320, click: 40, drive: 62, bite: 35, bright: 38, rumble: 35 } },
-      { name: 'Rawstyle', params: { start: 750, fall: 140, tone: 55, len: 400, click: 40, drive: 72, bite: 75, bright: 65, rumble: 0 } },
-      { name: 'Gabber', params: { start: 500, fall: 60, tone: 62, len: 340, click: 55, drive: 92, bite: 55, bright: 85, rumble: 0 } },
+      { name: 'Hardtech', hard: true, params: { start: 900, fall: 80, tone: 60, len: 260, click: 50, drive: 55, bite: 25, bright: 75, rumble: 0 } },
+      { name: 'Schranz', hard: true, params: { start: 320, fall: 65, tone: 50, len: 320, click: 40, drive: 62, bite: 35, bright: 38, rumble: 35 } },
+      { name: 'Rawstyle', hard: true, params: { start: 750, fall: 140, tone: 55, len: 400, click: 40, drive: 72, bite: 75, bright: 65, rumble: 0 } },
+      { name: 'Gabber', hard: true, params: { start: 500, fall: 60, tone: 62, len: 340, click: 55, drive: 92, bite: 55, bright: 85, rumble: 0 } },
+      { name: 'Oldschool', hard: true, params: { start: 420, fall: 55, tone: 55, len: 300, click: 30, drive: 100, bite: 20, bright: 58, rumble: 0, biteHz: 600 } },
+      { name: 'Happy', hard: true, params: { start: 650, fall: 50, tone: 66, len: 220, click: 65, drive: 68, bite: 15, bright: 75, rumble: 0 } },
+      { name: 'Frenchcore', hard: true, params: { start: 1100, fall: 70, tone: 68, len: 200, click: 60, drive: 88, bite: 50, bright: 90, rumble: 0, biteHz: 1300 } },
+      { name: 'Uptempo', hard: true, params: { start: 1400, fall: 110, tone: 76, len: 260, click: 50, drive: 95, bite: 90, bright: 95, rumble: 0, biteHz: 2300 } },
+      { name: 'Kreisch', hard: true, params: { start: 900, fall: 160, tone: 58, len: 420, click: 40, drive: 88, bite: 100, bright: 85, rumble: 0, biteHz: 1700, fold: 45 } },
+      { name: 'Industrial', hard: true, params: { start: 380, fall: 80, tone: 46, len: 420, click: 35, drive: 82, bite: 45, bright: 58, rumble: 40, biteHz: 500, fold: 20, grit: 60 } },
     ],
   },
   clap: {
@@ -100,8 +116,11 @@ export const KITS = {
       { name: 'Crowd', params: { hands: 6, gap: 6, tone: 1500, len: 100, drive: 10, room: 55 } },
       { name: 'Big', params: { hands: 3, gap: 11, tone: 850, len: 120, drive: 15, room: 85 } },
       { name: 'Schnips', params: { hands: 1, gap: 6, tone: 2500, len: 55, drive: 0, room: 35 } },
-      { name: 'Hardtech', params: { hands: 3, gap: 10, tone: 1500, len: 130, drive: 65, room: 15 } },
-      { name: 'Gabber', params: { hands: 2, gap: 12, tone: 1250, len: 170, drive: 100, room: 30 } },
+      { name: 'Hardtech', hard: true, params: { hands: 3, gap: 10, tone: 1500, len: 130, drive: 65, room: 15 } },
+      { name: 'Gabber', hard: true, params: { hands: 2, gap: 12, tone: 1250, len: 170, drive: 100, room: 30 } },
+      { name: 'Happy', hard: true, params: { hands: 5, gap: 6.5, tone: 2000, len: 110, drive: 30, room: 45 } },
+      { name: 'Peitsche', hard: true, params: { hands: 1, gap: 4, tone: 2300, len: 90, drive: 85, room: 45 } },
+      { name: 'Industrial', hard: true, params: { hands: 2, gap: 14, tone: 750, len: 220, drive: 100, room: 80 } },
     ],
   },
   snare: {
@@ -118,16 +137,20 @@ export const KITS = {
         { key: 'len', name: 'Länge', tip: 'Kurz für schnelle Wirbel, lang zischt nach.', min: 30, max: 400, step: 5, unit: 'ms', log: true },
         { key: 'bright', name: 'Dumpf / hell', tip: 'Links pappig, rechts zischend.', min: 0, max: 100, step: 1, unit: '%' },
       ] },
-      { id: 'tone', name: 'Trommel', color: '#ffe14d', tip: 'Der Ton vom Fell. Gibt der Snare Bauch.', off: { tone: 0 }, knobs: [
+      { id: 'tone', name: 'Trommel', color: '#ffe14d', tip: 'Der Ton vom Fell. Gibt der Snare Bauch.', off: { tone: 0, metal: 0 }, knobs: [
         { key: 'tone', name: 'Stärke', tip: 'Links nur Rauschen, rechts vor allem Trommel.', min: 0, max: 100, step: 1, unit: '%' },
         { key: 'pitch', name: 'Tonhöhe', tip: 'Links dick und tief, rechts wie auf Holz.', min: 100, max: 900, step: 5, unit: 'Hz', log: true },
         { key: 'zap', name: 'Peng', tip: 'Der Ton fällt von oben herunter, wie ein Laser.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'metal', name: 'Blech', tip: 'Scheppert wie ein Schlag auf ein Ölfass.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0 },
       ] },
       { id: 'snap', name: 'Knack', color: '#7ee0a1', tip: 'Der Stock ganz am Anfang.', off: { snap: 0 }, knobs: [
         { key: 'snap', name: 'Stärke', tip: 'Mehr Knack setzt sich gegen harte Kicks durch.', min: 0, max: 100, step: 1, unit: '%' },
       ] },
       { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht sie breit und böse.', off: { drive: 0 }, knobs: [
         { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, rechts Hardcore.', min: 0, max: 100, step: 1, unit: '%' },
+      ] },
+      { id: 'room', name: 'Halle', color: '#4aa8ff', tip: 'Riesiger Raum, der hart abbricht. Macht sie groß.', off: { room: 0 }, knobs: [
+        { key: 'room', name: 'Stärke', tip: 'Links trocken, rechts leere Fabrikhalle.', min: 0, max: 100, step: 1, unit: '%', def: 0 },
       ] },
     ],
     presets: [
@@ -136,8 +159,61 @@ export const KITS = {
       { name: 'Fat', params: { len: 240, bright: 35, tone: 85, pitch: 140, zap: 30, snap: 20, drive: 35 } },
       { name: 'Noise', params: { len: 360, bright: 85, tone: 8, pitch: 200, zap: 0, snap: 10, drive: 0 } },
       { name: 'Rimshot', params: { len: 35, bright: 80, tone: 90, pitch: 780, zap: 20, snap: 60, drive: 25 } },
-      { name: 'Zap', params: { len: 130, bright: 55, tone: 90, pitch: 170, zap: 95, snap: 20, drive: 30 } },
-      { name: 'Hardcore', params: { len: 230, bright: 55, tone: 75, pitch: 210, zap: 50, snap: 60, drive: 85 } },
+      { name: 'Zap', hard: true, params: { len: 130, bright: 55, tone: 90, pitch: 170, zap: 95, snap: 20, drive: 30 } },
+      { name: 'Hardcore', hard: true, params: { len: 230, bright: 55, tone: 75, pitch: 210, zap: 50, snap: 60, drive: 85 } },
+      { name: 'Hardtech', hard: true, params: { len: 95, bright: 65, tone: 65, pitch: 260, zap: 60, snap: 75, drive: 55 } },
+      { name: 'Happy', hard: true, params: { len: 170, bright: 80, tone: 45, pitch: 280, zap: 30, snap: 65, drive: 40, room: 25 } },
+      { name: 'Halle', hard: true, params: { len: 120, bright: 50, tone: 75, pitch: 180, zap: 35, snap: 45, drive: 45, room: 90 } },
+      { name: 'Krach', hard: true, params: { len: 280, bright: 45, tone: 35, pitch: 240, zap: 70, snap: 40, drive: 100, room: 40 } },
+      { name: 'Industrial', hard: true, params: { len: 110, bright: 40, tone: 55, pitch: 150, zap: 20, snap: 60, drive: 85, metal: 80, room: 60 } },
+    ],
+  },
+  bass: {
+    name: 'Bass',
+    myName: 'Mein Bass',
+    cat: 'bass',
+    render: renderBass,
+    view: 750,
+    fit: true,
+    peak: 0.9,
+    loop: { alone: BASSLINE, beat: BASSLINE, with: [['kick', BEATS, 1], ['openhat', OFFBEATS, 0.4]], withText: 'Kick und Hi-Hat' },
+    groups: [
+      { id: 'body', name: 'Klang', color: '#ff8c42', tip: 'Woraus der Bass gemacht ist.', knobs: [
+        { key: 'shape', name: 'Rund / scharf', tip: 'Links weich, Mitte hohl, rechts sägend.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'fat', name: 'Breit', tip: 'Schiefe Töne dazu, die gegeneinander schweben.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'len', name: 'Länge', tip: 'Links kurz und hüpfend, rechts so lang wie der Ton im Raster.', min: 60, max: 2000, step: 10, unit: 'ms', log: true, top: 'gehalten' },
+        { key: 'punch', name: 'Schlag', tip: 'Fällt am Anfang von oben herunter, wie eine Kick.', min: 0, max: 100, step: 1, unit: '%' },
+      ] },
+      { id: 'sub', name: 'Druck', color: '#4aa8ff', tip: 'Sauberer, tiefer Ton darunter. Den spürt man im Bauch.', off: { sub: 0 }, knobs: [
+        { key: 'sub', name: 'Stärke', tip: 'Hört man nur auf großen Boxen oder Kopfhörern.', min: 0, max: 100, step: 1, unit: '%' },
+      ] },
+      { id: 'filter', name: 'Filter', color: '#a4e22e', tip: 'Nimmt die Höhen weg, wie eine Tür zum Club.', off: { bright: 100, acid: 0 }, knobs: [
+        { key: 'bright', name: 'Dumpf / hell', tip: 'Links Tür zu, rechts Tür auf.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'acid', name: 'Zwitschern', tip: 'Die Tür geht bei jedem Ton auf und zu. Rechts Acid.', min: 0, max: 100, step: 1, unit: '%' },
+      ] },
+      { id: 'move', name: 'Bewegung', color: '#ff9ecb', tip: 'Damit der Bass nicht stillsteht.', off: { swell: 0, wobble: 0 }, knobs: [
+        { key: 'swell', name: 'Anschwellen', tip: 'Kommt erst hoch, wenn die Kick vorbei ist.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'wobble', name: 'Wackeln', tip: 'Wabert und knurrt. Hört man bei langen Tönen.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'speed', name: 'Wackel-Tempo', tip: 'Braucht Wackeln. Links langsam, rechts Flattern.', min: 1, max: 20, step: 0.5, unit: 'Hz', more: true, def: 6.5, needs: 'wobble' },
+      ] },
+      { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Damit hört man ihn auch neben harten Kicks.', off: { drive: 0, bite: 0, fold: 0 }, knobs: [
+        { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, Mitte Hardtech, rechts Gabber.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'bite', name: 'Biss', tip: 'Knurrt und bellt. Hört man auch auf kleinen Boxen.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'fold', name: 'Zerhacken', tip: 'Zerlegt den Ton in ein sägendes Kreischen.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0 },
+      ] },
+    ],
+    presets: [
+      { name: 'Sub', params: { shape: 0, fat: 0, len: 2000, punch: 5, sub: 80, bright: 25, acid: 0, swell: 0, wobble: 0, drive: 5, bite: 0 } },
+      { name: 'Rumble', params: { shape: 20, fat: 25, len: 2000, punch: 10, sub: 60, bright: 28, acid: 0, swell: 65, wobble: 0, drive: 50, bite: 0 } },
+      { name: 'Reese', params: { shape: 100, fat: 95, len: 2000, punch: 0, sub: 50, bright: 45, acid: 0, swell: 0, wobble: 0, drive: 25, bite: 0 } },
+      { name: 'Acid', params: { shape: 100, fat: 0, len: 450, punch: 0, sub: 20, bright: 35, acid: 85, swell: 0, wobble: 0, drive: 40, bite: 0 } },
+      { name: 'Donk', params: { shape: 25, fat: 0, len: 180, punch: 75, sub: 30, bright: 45, acid: 35, swell: 0, wobble: 0, drive: 25, bite: 0 } },
+      { name: 'Hardtech', hard: true, params: { shape: 90, fat: 25, len: 260, punch: 45, sub: 65, bright: 50, acid: 40, swell: 0, wobble: 0, drive: 55, bite: 20 } },
+      { name: 'Hard', hard: true, params: { shape: 100, fat: 35, len: 2000, punch: 80, sub: 75, bright: 60, acid: 15, swell: 0, wobble: 0, drive: 85, bite: 40 } },
+      { name: 'Reverse', hard: true, params: { shape: 85, fat: 30, len: 2000, punch: 0, sub: 60, bright: 55, acid: 0, swell: 95, wobble: 0, drive: 75, bite: 30 } },
+      { name: 'Gabber', hard: true, params: { shape: 60, fat: 20, len: 380, punch: 70, sub: 45, bright: 80, acid: 0, swell: 0, wobble: 0, drive: 100, bite: 65 } },
+      { name: 'Knurr', hard: true, params: { shape: 80, fat: 40, len: 2000, punch: 10, sub: 45, bright: 58, acid: 50, swell: 0, wobble: 70, drive: 70, bite: 55, speed: 9 } },
+      { name: 'Industrial', hard: true, params: { shape: 45, fat: 70, len: 700, punch: 35, sub: 50, bright: 70, acid: 10, swell: 0, wobble: 25, drive: 80, bite: 80, speed: 14, fold: 55 } },
     ],
   },
   synth: {
@@ -163,33 +239,39 @@ export const KITS = {
       { id: 'move', name: 'Bewegung', color: '#ff9d4a', tip: 'Damit der Ton nicht stillsteht.', off: { slide: 0, wobble: 0 }, knobs: [
         { key: 'slide', name: 'Reinrutschen', tip: 'Der Ton kommt von unten hochgezogen.', min: 0, max: 100, step: 1, unit: '%' },
         { key: 'wobble', name: 'Wackeln', tip: 'Eiert und wabert. Hört man bei langen Tönen.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'speed', name: 'Wackel-Tempo', tip: 'Braucht Wackeln. Links Sirene, rechts Flattern.', min: 1, max: 20, step: 0.5, unit: 'Hz', more: true, def: 6.5, needs: 'wobble' },
       ] },
-      { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht aus Trance Hardcore.', off: { drive: 0 }, knobs: [
+      { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht aus Trance Hardcore.', off: { drive: 0, crush: 0 }, knobs: [
         { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, rechts schreit er.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'crush', name: 'Zerbröseln', tip: 'Klingt wie ein kaputter Computer.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0 },
       ] },
     ],
     presets: [
-      { name: 'Rave-Stab', params: { shape: 100, fat: 45, chord: 90, len: 330, bright: 45, acid: 35, slide: 0, wobble: 0, drive: 10 } },
-      { name: 'Hoover', params: { shape: 90, fat: 100, chord: 0, len: 2000, bright: 75, acid: 0, slide: 55, wobble: 12, drive: 20 } },
+      { name: 'Rave-Stab', hard: true, params: { shape: 100, fat: 45, chord: 90, len: 330, bright: 45, acid: 35, slide: 0, wobble: 0, drive: 10 } },
+      { name: 'Hoover', hard: true, params: { shape: 90, fat: 100, chord: 0, len: 2000, bright: 75, acid: 0, slide: 55, wobble: 12, drive: 20 } },
       { name: 'Acid', params: { shape: 100, fat: 0, chord: 0, len: 420, bright: 22, acid: 90, slide: 0, wobble: 0, drive: 45 } },
       { name: 'Pluck', params: { shape: 75, fat: 25, chord: 0, len: 200, bright: 40, acid: 45, slide: 0, wobble: 0, drive: 0 } },
       { name: 'Supersaw', params: { shape: 100, fat: 85, chord: 30, len: 2000, bright: 90, acid: 0, slide: 0, wobble: 0, drive: 0 } },
-      { name: 'Screech', params: { shape: 80, fat: 20, chord: 0, len: 1200, bright: 55, acid: 75, slide: 45, wobble: 35, drive: 90 } },
+      { name: 'Screech', hard: true, params: { shape: 80, fat: 20, chord: 0, len: 1200, bright: 55, acid: 75, slide: 45, wobble: 35, drive: 90 } },
       { name: 'Orgel', params: { shape: 30, fat: 15, chord: 60, len: 260, bright: 60, acid: 0, slide: 0, wobble: 0, drive: 25 } },
-      { name: 'Sirene', params: { shape: 50, fat: 10, chord: 0, len: 2000, bright: 65, acid: 20, slide: 90, wobble: 90, drive: 30 } },
+      { name: 'Sirene', hard: true, params: { shape: 50, fat: 10, chord: 0, len: 2000, bright: 65, acid: 20, slide: 90, wobble: 90, drive: 30 } },
+      { name: 'Happy-Stab', hard: true, params: { shape: 100, fat: 80, chord: 60, len: 300, bright: 82, acid: 15, slide: 0, wobble: 0, drive: 5 } },
+      { name: 'Gabber-Lead', hard: true, params: { shape: 75, fat: 60, chord: 0, len: 700, bright: 70, acid: 20, slide: 30, wobble: 0, drive: 85 } },
+      { name: 'Alarm', hard: true, params: { shape: 60, fat: 30, chord: 0, len: 2000, bright: 75, acid: 0, slide: 0, wobble: 85, drive: 60, speed: 3 } },
+      { name: 'Industrial', hard: true, params: { shape: 50, fat: 45, chord: 20, len: 900, bright: 60, acid: 30, slide: 0, wobble: 40, drive: 90, speed: 12, crush: 65 } },
     ],
   },
 };
 
-const knobsOf = (kit) => kit.groups.flatMap((g) => g.knobs);
+export const knobsOf = (kit) => kit.groups.flatMap((g) => g.knobs);
 
 // Werte prüfen und Fehlendes ergänzen. off: Liste der ausgeschalteten Zutaten, ihre Regler-Werte bleiben gemerkt.
 export function cleanParams(kitId, params) {
   const kit = KITS[kitId];
   const out = {};
-  for (const { key, min, max } of knobsOf(kit)) {
+  for (const { key, min, max, def } of knobsOf(kit)) {
     const v = params?.[key];
-    out[key] = Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : kit.presets[0].params[key];
+    out[key] = Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : def ?? kit.presets[0].params[key];
   }
   const off = kit.groups.filter((g) => g.off && Array.isArray(params?.off) && params.off.includes(g.id)).map((g) => g.id);
   if (off.length) out.off = off;
@@ -234,7 +316,7 @@ export function renderWhole(kitId, params, rate, pitch = 1, len = 1, dur = undef
 // Zufall, der trotzdem nach der Sorte klingt: irgendwo zwischen zwei Startpunkten, dazu jeder Regler ein bisschen verdreht.
 export function randomParams(kitId) {
   const kit = KITS[kitId];
-  const pick = () => kit.presets[Math.floor(Math.random() * kit.presets.length)].params;
+  const pick = () => cleanParams(kitId, kit.presets[Math.floor(Math.random() * kit.presets.length)].params);
   const a = pick(), b = pick(), out = {};
   for (const k of knobsOf(kit)) {
     const pos = toPos(k, a[k.key]) + (toPos(k, b[k.key]) - toPos(k, a[k.key])) * Math.random();
@@ -254,4 +336,4 @@ export function fromPos(k, pos) {
 }
 
 // Wird der Baukasten mit Tönen gespielt statt als Drum-Schlag?
-export const playsNotes = (kitId) => KITS[kitId]?.cat === 'synth';
+export const playsNotes = (kitId) => ['bass', 'synth'].includes(KITS[kitId]?.cat);

@@ -1,4 +1,4 @@
-// Rechen-Helfer für die Klänge der Baukästen (kick-synth.js, clap-synth.js, snare-synth.js, note-synth.js).
+// Rechen-Helfer für die Klänge der Baukästen (kick-synth.js, clap-synth.js, snare-synth.js, note-synth.js, bass-synth.js).
 // Gebaute Sounds in Songs hängen davon ab: hier nichts ändern, was den Klang verändert.
 
 export function peakOf(d) {
@@ -42,4 +42,17 @@ export function biquad(type, freq, q, rate, gainDb = 0) {
     x2 = x1; x1 = x; y2 = y1; y1 = y;
     return y;
   };
+}
+
+// Rundet die Ecke einer Welle ab, damit hohe Töne nicht schräg pfeifen (PolyBLEP).
+export function corner(ph, dt) {
+  if (ph < dt) { const x = ph / dt; return x + x - x * x - 1; }
+  if (ph > 1 - dt) { const x = (ph - 1) / dt; return x * x + x + x + 1; }
+  return 0;
+}
+
+// Welle umklappen: was über den Rand hinausgeht, kommt gespiegelt zurück. Macht aus einem runden Ton ein zerhacktes Kreischen.
+// amount: 0 (nichts) bis 1.
+export function foldWave(x, amount) {
+  return x + Math.min(1, amount * 4) * (Math.sin((Math.PI / 2) * x * (1 + 5 * amount)) - x);
 }

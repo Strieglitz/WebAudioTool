@@ -1,7 +1,7 @@
 // Klang des Synth-Baukastens: ein Ton von bestimmter Länge. Wellen, dann Filter, dann Verzerrung.
 // pitch ist hier Tonhöhe im Raster und Klang-Regler zusammen, als Faktor zum Grundton.
 
-import { biquad, loudest, peakOf } from './dsp.js';
+import { biquad, corner, loudest, peakOf } from './dsp.js';
 
 const ROOT = 220;           // Grundton in Hz, wie bei allen Synths (siehe instruments.js)
 const LOUD = 0.2;           // so laut ist die lauteste Stelle im Schnitt (passt zu den eingebauten Synths)
@@ -22,7 +22,7 @@ export function renderNote(p, rate, pitch = 1, stretch = 1, dur = 0.5) {
 // und die Töne eines Synths passen untereinander zusammen.
 const levels = new Map();
 function levelOf(p, rate) {
-  const key = JSON.stringify([p.shape, p.fat, p.chord, p.len, p.bright, p.acid, p.slide, p.wobble, p.drive, rate]);
+  const key = JSON.stringify([p.shape, p.fat, p.chord, p.len, p.bright, p.acid, p.slide, p.wobble, p.speed, p.drive, p.crush, rate]);
   if (!levels.has(key)) {
     const { data } = tone(p, rate, 1, 1, 0.25);
     if (levels.size > 100) levels.clear();
@@ -55,10 +55,10 @@ function tone(p, rate, pitch, stretch, dur) {
 
   // Bewegung: Tonhöhe und Filter pro kleinem Block.
   const slide = p.slide / 100, wobble = p.wobble / 100, acid = p.acid / 100;
-  const bendAt = (t) => Math.pow(2, -slide * Math.exp(-t / 0.045) + wobble * 0.045 * Math.sin(TWO_PI * 6.5 * t));
+  const bendAt = (t) => Math.pow(2, -slide * Math.exp(-t / 0.045) + wobble * 0.045 * Math.sin(TWO_PI * p.speed * t));
   const base = 160 * Math.pow(80, p.bright / 100) * Math.sqrt(pitch);
   const cutAt = (t) => Math.min(fine * 0.2, base * Math.pow(2,
-    3.5 * acid * Math.exp(-t / (0.08 * stretch)) - 1.3 * wobble * (1 - Math.cos(TWO_PI * 6.5 * t))));
+    3.5 * acid * Math.exp(-t / (0.08 * stretch)) - 1.3 * wobble * (1 - Math.cos(TWO_PI * p.speed * t))));
 
   // Wellen: von rund (Sinus) über hohl (Rechteck) bis scharf (Sägezahn).
   const mix = new Float32Array(m);
@@ -109,6 +109,7 @@ function tone(p, rate, pitch, stretch, dur) {
     x = guard[1](guard[0](Math.tanh(drive * x)));
     if (i % OVER === 0) data[i / OVER] = x;
   }
+  if (p.crush) crumble(data, p.crush / 100, rate);
   for (let i = 0; i < n; i++) {
     const t = i / rate;
     let amp = Math.min(1, t / 0.003) * (stay + (1 - stay) * Math.exp(-t / tau));
@@ -118,9 +119,11 @@ function tone(p, rate, pitch, stretch, dur) {
   return { data, seconds };
 }
 
-// Rundet die Ecke einer Welle ab, damit hohe Töne nicht schräg pfeifen (PolyBLEP).
-function corner(ph, dt) {
-  if (ph < dt) { const x = ph / dt; return x + x - x * x - 1; }
-  if (ph > 1 - dt) { const x = (ph - 1) / dt; return x * x + x + x + 1; }
-  return 0;
+// Zerbröseln: nur noch wenige, grobe Werte pro Sekunde, wie bei einem uralten Computer.
+function crumble(data, amount, rate) {
+  const hold = rate / (16000 * Math.pow(0.08, amount)), steps = 64 * Math.pow(0.06, amount);
+  for (let i = 0, next = 0, v = 0; i < data.length; i++) {
+    if (i >= next) { v = Math.round(data[i] * steps) / steps; next += hold; }
+    data[i] += Math.min(1, amount * 4) * (v - data[i]);
+  }
 }

@@ -1491,7 +1491,7 @@ function ownCard(meta) {
   const { card, title, foot } = soundCard({
     id: meta.id,
     name: '◆ ' + meta.name,
-    color: SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id).color) || '#ffd166',
+    color: SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id, meta.kit).color) || '#ffd166',
     shape: meta,
     wave: () => ownWave(meta),
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),

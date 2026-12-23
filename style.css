@@ -879,6 +879,28 @@ label.kit-group-head { cursor: pointer; }
 .kit-use { display: flex; align-items: center; gap: 0.35rem; cursor: pointer; }
 .kit-store { background: #1f6f4a; border-color: #2e9a68; font-weight: 600; }
 .kit-store:hover { background: #24805a; }
+/* Startpunkte und Varianten */
+.kit-presets { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0.45rem 0.7rem; font-size: 13px; }
+.kit-vary-btn { background: #4b3a86; border-color: #7a62c9; font-weight: 600; }
+.kit-vary-btn:hover { background: #5a469f; }
+.kit-vary { padding: 0.7rem 0.8rem; background: #1c2029; border: 1px solid #4b3a86; border-radius: 8px; }
+.kit-vary-tip { flex: 1 1 18rem; font-size: 13px; color: #c7cddb; }
+.kit-spread { display: flex; gap: 0.3rem; }
+.kit-round { font-size: 13px; }
+.kit-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr)); gap: 0.45rem; min-height: 6.6rem; margin: 0.6rem 0; transition: opacity 0.15s; }
+.kit-vary.busy .kit-tiles { opacity: 0.35; }
+.kit-tile {
+  display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; padding: 0.4rem 0.45rem; text-align: left; cursor: pointer;
+  font: inherit; font-size: 11px; line-height: 1.35; color: #c7cddb; background: #12151c; border: 2px solid #2c3242; border-radius: 8px;
+}
+.kit-tile:hover { border-color: #7a62c9; }
+.kit-tile.active { border-color: #ffffff; background: #262c3a; }
+.kit-tile strong { font-size: 13px; color: #e6e9f0; }
+.kit-tile canvas { width: 100%; height: 32px; }
+.kit-tile span { white-space: pre-line; overflow-wrap: anywhere; }
+.kit-rare { margin-top: 0.8rem; font-size: 12px; }
+.kit-rare summary { color: #9aa3b8; cursor: pointer; }
+.kit-rare summary:hover { color: #e6e9f0; }
 @media (min-width: 52rem) { .kit-groups { grid-template-columns: repeat(var(--cards), 1fr); } }
 
 /* ---------- Mikrofon-Aufnahme ---------- */
