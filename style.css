@@ -734,6 +734,15 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .card-bin { margin-left: -0.2rem; }
 .card-bin:hover { border-color: #ff4d6d; }
 
+/* Unterste Zeile der Karte: was drin ist, und duplizieren. */
+.card-foot { display: flex; align-items: center; gap: 0.3rem; margin-top: 0.15rem; }
+.card-kind { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-dup { flex: none; margin-right: -0.3rem; font: inherit; font-size: 11px; line-height: 1.2; color: #c7cddb; background: transparent; border: 1px solid #3a4152; border-radius: 4px; padding: 0.15rem 0.35rem; cursor: pointer; }
+.card-dup:hover { color: #ffffff; border-color: var(--c); background: #1f2330; }
+/* Gerade duplizierte Karte leuchtet kurz auf. */
+.card.fresh { animation: card-fresh 1.2s ease-out; }
+@keyframes card-fresh { from { box-shadow: 0 0 0 4px var(--c); } to { box-shadow: 0 0 0 4px transparent; } }
+
 /* Nachfrage vor dem Löschen: liegt über der ganzen Karte, damit nichts verrutscht. */
 .library-list .card { position: relative; }
 .card-ask {
