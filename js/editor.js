@@ -6,7 +6,7 @@
 // Die Regler zum Verändern eines Sounds („Edit“) und die Effekte liegen am unteren Bildschirmrand, damit die Raster zusammenhängend bleiben.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
-import { INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
+import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
 import {
   COLORS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
@@ -14,6 +14,7 @@ import {
 } from './data.js';
 import { drawPreview } from './preview.js';
 import { tunePanel } from './tune-panel.js';
+import { KITS } from './kits.js';
 import { miniCurve } from './fx-curve.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
 import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
@@ -67,6 +68,7 @@ export class Editor {
     this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
     this.tuning = null;   // offene Regler „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur, p: nur der Ton in dieser Höhe }
     this.fxFor = null;    // offene Effekte: WHOLE = ganzer Baustein, sonst die Kennung eines Sounds. Edit und Effekte sind nie zugleich offen
+    this.fxMore = new Set();  // Effekte, deren Zeile man bei einzelnen Sounds dazugenommen hat
     this.fxCurve = undefined; // Effekt, dessen Kurve groß zu sehen ist. null = keiner, undefined = noch nichts gewählt (dann der erste mit Kurve)
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
@@ -705,12 +707,11 @@ export class Editor {
   // Über den ganzen Baustein (b.fx und als Kurve b.fxCurves) oder an einzelnen Schlägen und Tönen (b.hitFx und fx am Ton).
 
   _openFx(scope) {
-    const wasOpen = !this.dock.hidden;
     this.fxFor = scope;
     this.tuning = null;
     if (SYNTH_BY_ID[scope]) this.curSound = scope;
     this._renderTuned();
-    if (scope !== WHOLE) this._keepGridVisible(wasOpen);
+    if (scope !== WHOLE) this._keepGridVisible(false);
   }
 
   // Die Töne, für die eine Leiste mit einem Balken pro Step an dieser Stelle gilt: die, die hier zuletzt angefangen haben und noch klingen.
@@ -726,6 +727,12 @@ export class Editor {
     const b = this.baustein;
     if (SYNTH_BY_ID[id]) return this._group(id, s)[0] || null;
     return b.pattern[id]?.[s] ? { s, len: 1, fx: b.hitFx[id]?.[s] } : null;
+  }
+
+  // Sorte eines Sounds, z. B. 'kick' oder 'bass'. Eigene Klang-Dateien haben keine.
+  _kindOf(id) {
+    const src = sourceOf(id);
+    return src.kit ? KITS[src.kit].cat : SYNTH_BY_ID[src.id]?.type ?? DRUM_BY_ID[src.id]?.cat;
   }
 
   _hasFx(scope) {
@@ -761,6 +768,8 @@ export class Editor {
         if (!b.fxCurves) delete b.fxCurves;
         this._fxChanged();
       },
+      kind: this._kindOf(scope), more: this.fxMore,
+      onMore: (key) => { this.fxMore.add(key); this._renderTune(); this._keepGridVisible(false); },
       onCurve: (key) => { this.fxCurve = key; this._renderTune(); },
       setHit: (s, fx) => {
         if (SYNTH_BY_ID[scope]) {
@@ -808,7 +817,7 @@ export class Editor {
     const b = this.baustein;
     this.fxBtn.setAttribute('aria-expanded', String(!!this.fxFor));
     this.fxBtn.classList.toggle('changed', [WHOLE, ...b.instruments].some((id) => this._hasFx(id)));
-    this.fxBtn.title = 'Verzerrung, Filter, Echo, Hall und Volume-Kurve: über den ganzen Baustein oder auf einzelne Schläge und Töne' + (this._hasFx(WHOLE) ? `\nGanzer Baustein: ${this._wholeText()}` : '');
+    this.fxBtn.title = 'Verzerrung, Filter, Echo, Hall, Pumpen und mehr: über den ganzen Baustein oder auf einzelne Schläge und Töne' + (this._hasFx(WHOLE) ? `\nGanzer Baustein: ${this._wholeText()}` : '');
     this.fx?.paint();
     this._paintFxView();
   }
@@ -869,8 +878,11 @@ export class Editor {
     }
     if (!id) return;
     const hit = this._fxHitAt(id, s ?? first(id));
+    const sec = 60 / this.song.tempo;
+    this.sound.beat = { at: this.sound.now - ((hit.s % STEPS_PER_BEAT) / STEPS_PER_BEAT) * sec, sec };
     if (SYNTH_BY_ID[id]) this._previewNotes(this._group(id, hit.s));
     else this.sound.play(id, undefined, 1, hitTune(b, id, hit.s), this._live(hitFx(b, id, hit.s)));
+    this.sound.beat = null;
   }
 
   // Die Töne, für die die Regler gerade gelten (nur bei Bass und Synth, wenn ein Step gewählt ist).

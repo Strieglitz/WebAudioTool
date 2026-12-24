@@ -890,10 +890,11 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .fx-tools { display: flex; align-items: center; gap: 0.4rem; }
 .fx-panel .tune-scroll { display: grid; gap: 4px; margin-bottom: 0; }
 .fx-label, .fx-label:hover { color: var(--fc); background: none; font-weight: 600; cursor: help; }
-.fx-row { display: grid; grid-template-columns: var(--ed-label-w) minmax(6rem, 26rem) 6rem auto; justify-content: start; align-items: center; gap: 0.6rem; }
+.fx-row { display: grid; grid-template-columns: 6.2rem minmax(5rem, 1fr) 5.4rem auto; align-items: center; gap: 0.6rem; }
 .fx-row input { width: 100%; accent-color: var(--fc); cursor: pointer; }
 .fx-row output { font-size: 12px; font-variant-numeric: tabular-nums; }
-.fx-rows { display: grid; gap: 4px; }
+.fx-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: 4px 2rem; }
+.fx-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.5rem; padding-left: 0.4rem; font-size: 12px; }
 .fx-panel [hidden] { display: none; }
 .fx-mini { height: 22px; padding: 0; background: #12151c; border: 1px solid color-mix(in srgb, var(--fc) 45%, transparent); border-radius: 4px; cursor: pointer; line-height: 0; }
 .fx-mini svg { width: 100%; height: 100%; }

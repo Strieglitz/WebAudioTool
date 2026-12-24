@@ -1840,7 +1840,7 @@ export const CHECKS = {
       const bad = [];
       for (const id of ['kick', 'clap', 'hat', 'acid', 'hardbass', 'hoover']) {
         const dry = loudest(await render(id), RATE);
-        for (const [key, v] of [['drive', 0.5], ['filter', -0.5], ['filter', 0.5], ['echo', 0.7], ['room', 0.6]]) {
+        for (const [key, v] of [['drive', 0.5], ['filter', -0.5], ['filter', 0.5], ['echo', 0.7], ['room', 0.6], ['pump', 0.5], ['gate', 0.7], ['crush', 0.7], ['flanger', 0.6], ['choir', 0.6], ['robot', 0.6]]) {
           const near = (d, to, what) => {
             const ratio = loudest(d, RATE) / to;
             // Bewegte Filter rechnet Firefox etwas anders als feste. Bis etwa 1 dB hört man das nicht.
@@ -1997,7 +1997,7 @@ export const CHECKS = {
       for (const id of ['kick', 'gabber', 'clap', 'snare', 'hat', 'acid', 'hardbass', 'stab', 'hoover']) {
         const plain = await render(id), dry = loudest(plain, 44100);
         const late = (d) => loudest(d.slice(26460, 52920), 44100) / dry; // was nach 0,6 Sekunden noch klingt
-        for (const fx of [{ drive: 0.5 }, { drive: 1 }, { filter: -0.5 }, { filter: 0.5 }, { echo: 1 }, { room: 0.5 }, { room: 1 }]) {
+        for (const fx of [{ drive: 0.5 }, { drive: 1 }, { filter: -0.5 }, { filter: 0.5 }, { echo: 1 }, { room: 0.5 }, { room: 1 }, { gate: 1 }, { crush: 0.5 }, { crush: 1 }, { flanger: 1 }, { choir: 1 }, { robot: 1 }]) {
           const d = await render(id, fx), name = `${id} ${JSON.stringify(fx)}`;
           const ratio = loudest(d, 44100) / dry;
           if (!(ratio > ('filter' in fx ? 0.02 : 0.35) && ratio < 1.8)) bad.push(`${name}: ${ratio.toFixed(2)}× so laut`);
@@ -2012,6 +2012,86 @@ export const CHECKS = {
       else assert.ok(tail < 0.06, `${name}: klingt zu lange (${tail.toFixed(4)})`);
     }
     assert.deepEqual(merged, [{ filter: -0.4, room: 0.75 }, null]);
+  },
+
+  'Pumpen und Zerhacken laufen im Takt': async (page) => {
+    const r = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const { Player } = await import('./js/player.js');
+      const RATE = 44100, STEP = 0.1; // 150 BPM
+      // Lautstärke der vier Steps ab dem zweiten Beat, jeder in zwei Hälften, im Vergleich zu ohne Effekt.
+      const render = async (id, fx, from) => {
+        const s = new Sound();
+        s._setup(new OfflineAudioContext(2, RATE * 3, RATE));
+        s.ensure();
+        // Über den Player, damit der Takt so bestimmt wird wie beim Abspielen. Der Klang fängt auf Step `from` an.
+        const hit = { id, s: from, v: 1, fx }, note = { sound: id, p: 0, s: from, len: 16, vol: 1, fx };
+        const at = (x) => Object.assign([], { [from]: [x] });
+        const player = new Player(s, { tempo: 150, free: {}, clips: [], bausteine: { a: { steps: 32, hits: [], resolvedNotes: [], hitsAt: id === 'kick' ? at(hit) : [], notesAt: id === 'kick' ? [] : at(note) } } });
+        player.mode = 'baustein';
+        player.bausteinId = 'a';
+        for (let step = 0; step < 12; step++) player._schedule(step, 0.5 + step * STEP);
+        if (s.beat) throw new Error('der Takt bleibt nach dem Abspielen stehen');
+        const d = (await s.ctx.startRendering()).getChannelData(0);
+        return Array.from({ length: 8 }, (_, i) => {
+          const a = Math.round((0.5 + (4 + i / 2) * STEP) * RATE), part = d.slice(a, a + RATE * STEP / 2);
+          return Math.sqrt(part.reduce((sum, v) => sum + v * v, 0) / part.length);
+        });
+      };
+      const compare = async (id, fx, from) => {
+        const dry = await render(id, undefined, from), wet = await render(id, fx, from);
+        return wet.map((v, i) => v / Math.max(dry[i], 1e-4));
+      };
+      return { pump: await compare('sub', { pump: 1 }, 0), late: await compare('sub', { pump: 1 }, 3), gate: await compare('sub', { gate: 1 }, 1), kick: await compare('kick', { pump: 1 }, 4) };
+    });
+    for (const [name, p] of [['Pumpen', r.pump], ['Pumpen bei einem Ton, der zwischen den Beats anfängt', r.late]]) {
+      assert.ok(p[0] < 0.15 && p[7] > 0.85 && p[3] < p[5], `${name}: ${p.map((v) => v.toFixed(2))}`);
+    }
+    r.gate.forEach((v, i) => assert.ok(i % 2 ? v < 0.45 : v > 0.7, `Zerhacken: ${r.gate.map((x) => x.toFixed(2))}`));
+    assert.ok(Math.abs(r.kick[0] - 1) < 0.1, 'der Kick selbst darf nicht pumpen');
+  },
+
+  'Weitere Effekte auf einzelne Töne dazunehmen': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    for (const name of ['Kick', 'Acid']) {
+      await page.click('.ed-add-btn');
+      await press(page, name, '.ed-adds');
+      await scrolled(page);
+    }
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    await page.click('.ed-notes .ed-row:nth-child(5) .cell:nth-child(4)');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    const keys = (sel) => page.$$eval(sel, (all) => all.map((el) => el.dataset.fx || el.dataset.more));
+    const all = ['drive', 'filter', 'echo', 'room', 'pump', 'gate', 'crush', 'flanger', 'choir', 'robot'];
+    assert.deepEqual(await keys('.fx-row'), [...all, 'volume']);
+    for (const key of all.slice(4)) await hears(page, key, () => page.click(`.fx-panel [data-fx="${key}"] input`));
+    await page.click('.fx-reset');
+
+    await page.click('.fx-scopes [data-scope="acid"]');
+    await scrolled(page);
+    assert.deepEqual(await keys('.fx-lane'), all.slice(0, 4), 'anfangs stehen dort nur die vier wichtigsten');
+    await page.click('[data-more="gate"]');
+    await scrolled(page);
+    const box = await (await page.$('[data-fx="gate"] .fx-cell:nth-child(4)')).boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + 5);
+    await wait(500);
+    const note = await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      return Object.values(JSON.parse(localStorage.getItem(`webaudiotool.song.${current}`)).bausteine).at(-1).notes[0];
+    });
+    assert.ok(note.fx.gate > 0.7 && Object.keys(note.fx).length === 1, `gespeichert: ${JSON.stringify(note)}`);
+
+    // Nach dem Neuladen ist die benutzte Zeile gleich da. Der Kick kann nicht pumpen.
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id]');
+    await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
+    await scrolled(page);
+    await page.click('.ed-fx');
+    await page.click('.fx-scopes [data-scope="acid"]');
+    assert.deepEqual(await keys('.fx-lane'), [...all.slice(0, 4), 'gate']);
+    await page.click('.fx-scopes [data-scope="kick"]');
+    assert.deepEqual(await keys('[data-more]'), ['gate', 'crush', 'flanger', 'choir', 'robot']);
   },
 
   'Referenz öffnen und schließen ändert den Song nicht': async (page) => {

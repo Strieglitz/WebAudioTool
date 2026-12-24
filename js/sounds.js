@@ -6,7 +6,7 @@ import { DRUM_BY_ID, SYNTH_BY_ID, isSynth, sourceOf } from './instruments.js';
 import { lengthFactor, pitchFactor } from './tune.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
 import { renderFx, usesTempo } from './fx.js';
-import { driveAmount, dullHz, echoSeconds, filter, fxPath, makeEcho, makeRoom, thinHz, thinTopHz } from './live-fx.js';
+import { LIVE_FX, SENDS, beatShape, crushCurve, crushLevel, crushMix, driveAmount, dullHz, echoSeconds, filter, fxPath, thinHz, thinTopHz } from './live-fx.js';
 
 export class Sound {
   constructor() {
@@ -14,13 +14,15 @@ export class Sound {
     this.volumes = {};  // Lautstärke pro Sound (1 = normal), kommt aus dem Song
     this.muted = {};    // stummgeschaltete Sounds
     this.buses = {};
-    this.sends = {};    // Wege ins Echo und in den Hall (siehe _send)
+    this.sends = {};    // Wege ins Echo, in den Hall und so weiter (siehe _send)
     this.sampleBuffers = {};
     this.takes = {};    // Aufnahmen: { raw: ohne Effekte, fx }. Der fertige Klang liegt bei sampleBuffers.
     this.tempo = 150;   // für Effekte, die im Takt laufen
     this.kitBuffers = new Map(); // ausgerechnete Sounds aus dem Baukasten
     this.kitTails = {};          // was von ihnen gerade noch klingt
     this.owner = null;           // mitgehörter Baustein, zu dem die nächsten Klänge gehören (siehe silence)
+    this.beat = null;            // Takt für Pumpen und Zerhacken: { at: Zeit eines Beats, sec: Länge }. null = mit dem Klang fängt ein Beat an
+    this.beatShapes = {};
     this.owned = [];             // seine Klänge: { owner, gain, t }
   }
 
@@ -35,10 +37,10 @@ export class Sound {
     return this.buses[id];
   }
 
-  // Weg eines Sounds ins Echo ('echo') oder in den Hall ('room'), mit derselben Lautstärke wie sein Regler.
-  // Echo und Hall entstehen erst, wenn sie zum ersten Mal gebraucht werden.
+  // Weg eines Sounds in einen der gemeinsamen Effekte ('echo', 'room' …, siehe SENDS), mit derselben Lautstärke wie sein Regler.
+  // Die Effekte entstehen erst, wenn sie zum ersten Mal gebraucht werden.
   _send(kind, id) {
-    const send = (this.sends[kind] ||= { ...(kind === 'echo' ? makeEcho(this.ctx, this.out, this.tempo) : makeRoom(this.ctx, this.out)), buses: {} });
+    const send = (this.sends[kind] ||= { ...SENDS[kind].make(this.ctx, this.out, this.tempo), buses: {} });
     if (!send.buses[id]) {
       const g = this.ctx.createGain();
       g.gain.value = this.level(id);
@@ -200,7 +202,8 @@ export class Sound {
     return node;
   }
 
-  // Dasselbe mit Effekten: verzerren, filtern, dann direkt zum Regler und daneben so viel wie gewünscht ins Echo und in den Hall.
+  // Dasselbe mit Effekten: verzerren, Bitcrush, filtern, im Takt leiser werden, dann direkt zum Regler
+  // und daneben so viel wie gewünscht ins Echo, in den Hall und in die anderen gemeinsamen Effekte.
   // Die Lautstärke kommt nach der Verzerrung, damit leiser gestellte Bausteine genauso verzerrt klingen.
   // Hat ein Effekt eine Kurve, bewegen sich seine Werte ab der Zeit t mit, sec Sekunden lang.
   _fxTarget(id, gain, hard, kind, fx, t, sec) {
@@ -229,6 +232,14 @@ export class Sound {
       node = node.connect(volume((p) => amount(p) / h.drive, 'exponential')).connect(this._shaper(ctx, h.drive))
         .connect(volume((p) => Math.tanh(h.drive) / Math.tanh(amount(p)), 'exponential'));
     } else if (hot(start)) node = node.connect(this._shaper(ctx, Math.round(Math.pow(h.drive, hot(start)) * 100) / 100));
+    if (path.some((p) => p.crush)) {
+      const sum = ctx.createGain(), sh = ctx.createWaveShaper();
+      sh.curve = this.crush ||= crushCurve();
+      node.connect(volume((p) => 1 - crushMix(p.crush))).connect(sum);
+      node.connect(volume((p) => crushLevel(p.crush), 'exponential')).connect(sh)
+        .connect(volume((p) => 1 / crushLevel(p.crush), 'exponential')).connect(volume((p) => crushMix(p.crush))).connect(sum);
+      node = sum;
+    }
     if (hard < 0) node = node.connect(fixedFilter(ctx, 'lowpass', h.top * Math.pow(h.dull / h.top, -hard), 0.7));
     // Dumpf je nach Sorte: eine Hi-Hat wäre sonst ganz weg, ein Kick kaum verändert.
     // Dünn nimmt die Tiefen weg. Kick und Bass bestehen fast nur daraus, deshalb dort nicht ganz so weit.
@@ -242,12 +253,32 @@ export class Sound {
       }
     } else if (tone < 0) for (const q of [0.9, 0.7]) node = node.connect(fixedFilter(ctx, 'lowpass', h.top * Math.pow(h.dull / h.top, -tone), q));
     else if (tone > 0) node = filter(ctx, node, tone * thin);
+    for (const key of ['pump', 'gate']) {
+      if (!path.some((p) => p[key]) || LIVE_FX.find((e) => e.key === key).spares?.includes(kind)) continue;
+      const beat = this.beat?.sec ?? 60 / this.tempo, late = this.beat ? t - this.beat.at : 0;
+      const shape = ctx.createBufferSource(), ducked = ctx.createGain();
+      shape.buffer = this._beatShape(key, beat);
+      shape.loop = true;
+      shape.connect(volume((p) => p[key])).connect(ducked.gain);
+      shape.start(t, ((late % beat) + beat) % beat);
+      shape.stop(t + sec);
+      node = node.connect(ducked);
+    }
     const level = (p) => (gain ?? 1) * p.volume * Math.pow(h.louder, -Math.sqrt(hot(p)));
     const to = (bus, v) => node.connect(volume((p) => level(p) * v(p))).connect(bus);
-    to(this.bus(id), (p) => 1 - 0.4 * p.room);
-    if (path.some((p) => p.echo)) to(this._send('echo', id), (p) => p.echo);
-    if (path.some((p) => p.room)) to(this._send('room', id), (p) => p.room);
+    const sends = Object.entries(SENDS).filter(([key]) => path.some((p) => p[key]));
+    to(this.bus(id), (p) => sends.reduce((v, [key, { dry }]) => v * (1 - (1 - dry) * p[key]), 1));
+    for (const [key] of sends) to(this._send(key, id), (p) => p[key]);
     return input;
+  }
+
+  // Verlauf der Lautstärke über einen Beat, einmal pro Tempo ausgerechnet.
+  _beatShape(key, sec) {
+    const old = this.beatShapes[key];
+    if (old?.sec === sec) return old.buffer;
+    const buffer = beatShape(this.ctx, key, sec);
+    this.beatShapes[key] = { sec, buffer };
+    return buffer;
   }
 
   // Einen einzelnen Klang zur Zeit until abschneiden, ganz kurz ausgeblendet, damit es nicht knackt. fadeIn: genauso weich anfangen.
