@@ -1325,7 +1325,11 @@ export const CHECKS = {
       const { isSynth } = await import('./js/instruments.js');
       const { blockFx, combineFx, curveAt, fxPath, paceFx } = await import('./js/live-fx.js');
       const RATE = 44100;
+      // Clap und Hi-Hat sind Rauschen. Für den Vergleich ist es jedes Mal dasselbe.
+      let seed = 1;
+      Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
       const render = async (id, fx, dur = 0.3) => {
+        seed = 1;
         const s = new Sound();
         s._setup(new OfflineAudioContext(2, RATE * 5, RATE));
         // Der allererste Klang kommt leiser, weil der Kompressor noch einregelt. Gemessen wird der zweite.
@@ -1339,10 +1343,10 @@ export const CHECKS = {
       for (const id of ['kick', 'clap', 'hat', 'acid', 'hardbass', 'hoover']) {
         const dry = loudest(await render(id), RATE);
         for (const [key, v] of [['drive', 0.5], ['filter', -0.5], ['filter', 0.5], ['echo', 0.7], ['room', 0.6]]) {
-          // Clap und Hi-Hat sind Rauschen und klingen jedes Mal etwas anders laut.
           const near = (d, to, what) => {
             const ratio = loudest(d, RATE) / to;
-            if (Math.abs(ratio - 1) > (id === 'clap' || id === 'hat' ? 0.3 : 0.1)) bad.push(`${id} ${key} ${v}: ${ratio.toFixed(2)}× so laut wie ${what}`);
+            // Bewegte Filter rechnet Firefox etwas anders als feste. Bis etwa 1 dB hört man das nicht.
+            if (Math.abs(ratio - 1) > 0.15) bad.push(`${id} ${key} ${v}: ${ratio.toFixed(2)}× so laut wie ${what}`);
           };
           const fixed = loudest(await render(id, { [key]: v }), RATE);
           near(await render(id, curve(key, [[0, v], [16, v * 1.001]])), fixed, 'der feste Regler');
@@ -1373,6 +1377,107 @@ export const CHECKS = {
     assert.ok(tones[1] > tones[0] * 1.5 && tones[2] > tones[1] * 1.2, `der Filter geht nicht auf: ${tones}`);
     assert.deepEqual(nested, [0.625, 0.3, 0.75]);
     assert.equal(after, 0.7, 'hinter dem Ende muss der letzte Wert bleiben');
+  },
+
+  'Volume als Kurve zeichnen und hören': async (page) => {
+    const saved = async () => {
+      await wait(500); // gespeichert wird kurz danach
+      return page.evaluate(() => {
+        const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+        return Object.values(JSON.parse(localStorage.getItem(`webaudiotool.song.${current}`)).bausteine).at(-1);
+      });
+    };
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    await page.click('.ed-fx');
+    assert.equal(await text(page, '.fx-panel [data-fx="volume"] output'), '100 %');
+    await page.click('[data-fx="volume"] .fx-curve-btn');
+    await scrolled(page);
+    await quiet(page, 'vor dem Einblenden');
+    await press(page, 'Rauf', '.fx-curve-side');
+    let b = await saved();
+    assert.deepEqual(b.fxCurves, { volume: [[0, 0], [16, 1]] });
+    assert.ok(!('fx' in b), 'Volume darf kein fester Effekt werden');
+    // Der Baustein fängt still an, ein Klick auf den Namen des Sounds ist trotzdem zu hören.
+    await hears(page, 'Sound anspielen', () => page.click('.ed-drums .ed-row:nth-child(2) .ed-label'));
+    // Bei einzelnen Schlägen gibt es kein Volume, und Löschen bringt 100 % zurück.
+    await page.click('.fx-scopes .btn:nth-child(2)');
+    assert.equal(await page.$('.fx-panel [data-fx="volume"]'), null);
+    await page.click('.fx-scopes .btn:nth-child(1)');
+    await press(page, 'Kurve löschen', '.fx-curve-side');
+    b = await saved();
+    assert.ok(!('fxCurves' in b));
+    assert.equal(await text(page, '.fx-panel [data-fx="volume"] output'), '100 %');
+
+    // Klang: ein langer Ton blendet aus und bleibt danach still. Die Vorschau zeigt es, auch in einem Baustein im Baustein.
+    const { levels, wet, card, nested } = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const { normalize, resolveAll } = await import('./js/data.js');
+      const RATE = 44100;
+      const render = async (fx) => {
+        const s = new Sound();
+        s._setup(new OfflineAudioContext(2, RATE * 4, RATE));
+        s.playNote('hoover', 0, 3.5, 0, 1, undefined, fx);
+        const d = (await s.ctx.startRendering()).getChannelData(0);
+        return [0.3, 1, 1.7, 2.5].map((t) => Math.sqrt(d.slice(t * RATE, (t + 0.2) * RATE).reduce((m, x) => m + x * x, 0) / (0.2 * RATE)));
+      };
+      const fade = { key: 'volume', points: [[0, 1], [16, 0]], at: 0, rate: 8 };
+      const plain = await render(undefined), faded = await render({ curves: [fade] });
+      const wet = (await render({ room: 0.5, echo: 0.5, curves: [{ ...fade, points: [[0, 0], [16, 0]] }] })).reduce((m, x) => Math.max(m, x), 0);
+      const inner = normalize({ name: 'a', color: '#fff', steps: 16, instruments: ['hoover'], notes: [{ s: 0, p: 0, len: 16, sound: 'hoover' }], fxCurves: { volume: [[0, 1], [16, 0]] } });
+      const outer = normalize({ name: 'b', color: '#fff', steps: 16, instruments: [], children: [{ baustein: 'a', start: 0, lane: 0 }], fxCurves: { volume: [[0, 0.5], [16, 0.5]] } });
+      resolveAll({ bausteine: { a: inner, b: outer } });
+      return { levels: faded.map((v, i) => v / plain[i]), wet, card: inner.curve.at(-1) / inner.curve[8], nested: outer.curve[8] / inner.curve[8] };
+    });
+    assert.ok(levels[0] > 0.6 && levels[1] > 0.25 && levels[1] < 0.75 && levels[2] < 0.25 && levels[3] < 0.005, `blendet nicht aus: ${levels}`);
+    assert.ok(wet < 0.001, `Echo und Hall sind trotz Volume 0 zu hören: ${wet}`);
+    assert.ok(card < 0.1, 'die Vorschau zeigt das Ausblenden nicht');
+    assert.ok(Math.abs(nested - 0.5) < 0.01, `Kurven im Baustein im Baustein: ${nested}`);
+  },
+
+  'Aktive Effekte und ihr Verlauf sind im Baustein zu sehen': async (page) => {
+    const rows = () => page.$$eval('.ed-fxview-row', (all) => all.filter((r) => r.offsetParent).map((r) => r.querySelector('.ed-fxview-label').innerText.replace(/\s+/g, ' ').trim()));
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    assert.deepEqual(await rows(), [], 'ohne Effekte darf nichts da stehen');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await page.click('[data-fx="echo"] input');
+    for (const [key, shape] of [['filter', 'Rauf'], ['volume', 'Runter']]) {
+      await page.click(`.fx-panel [data-fx="${key}"] .fx-curve-btn`);
+      await press(page, shape, '.fx-curve-side');
+    }
+    assert.deepEqual(await rows(), [], 'bei offenem Feld stehen sie doppelt da');
+    await page.click('.fx-close');
+    const want = ['Filter Kurve', 'Echo 50 %', 'Volume Kurve'];
+    assert.deepEqual(await rows(), want);
+
+    // Auch nach dem Neuladen, und die Zeilen sind so breit wie das Raster.
+    await wait(500);
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id]');
+    await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
+    await scrolled(page);
+    assert.deepEqual(await rows(), want);
+    const box = async (sel) => (await page.$(sel)).boundingBox();
+    const lane = await box('.ed-fxview-lane'), first = await box('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)'), last = await box('.ed-drums .ed-row:nth-child(2) .cell:last-child');
+    assert.ok(Math.abs(lane.x - first.x) < 2 && Math.abs(lane.x + lane.width - last.x - last.width) < 2, 'die Zeilen passen nicht zum Raster');
+    await page.click('.ed-play');
+    await page.waitForFunction(() => !document.querySelector('.ed-fxview-head').hidden);
+    await page.click('.ed-play');
+
+    // Ein Klick öffnet genau diese Kurve. „Effekte aus“ räumt alles weg.
+    await page.click('.ed-fxview-row[data-fx="volume"]');
+    assert.ok(await page.$('.fx-curve[data-curve="volume"]'), 'der Klick öffnet die Kurve nicht');
+    await page.click('.fx-reset');
+    await page.click('.fx-close');
+    assert.deepEqual(await rows(), []);
   },
 
   'Jeder Effekt verändert jede Sorte Sound und bleibt gut laut': async (page) => {

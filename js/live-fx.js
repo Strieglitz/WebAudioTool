@@ -6,6 +6,7 @@
 //
 // Am ganzen Baustein kann ein Effekt statt eines festen Werts eine Kurve haben (b.fxCurves): { filter: [[Step, Wert], …] }, dazwischen gerade Linien.
 // Fertig zusammengerechnet hängt sie als „curves“ am fx eines Schlags oder Tons: [{ key, points, at, rate }].
+// Volume gibt es nur als Kurve: Sie wird mit allen anderen Lautstärken malgenommen, ohne Kurve bleibt es bei 100 %.
 // at: an welcher Stelle der Kurve er anfängt, rate: Steps der Kurve pro Step (nach paceFx(fx, Steps pro Sekunde): pro Sekunde).
 //
 // Gespeicherte Songs benutzen die Schlüssel: nie ändern.
@@ -21,6 +22,12 @@ export const LIVE_FX = [
   { key: 'echo', ...look('echo'), tip: 'Wiederholt sich im Beat und wird dabei leiser.' },
   { key: 'room', ...look('room'), tip: 'Wie in einer großen Halle.' },
 ];
+
+// rest: Wert, bei dem nichts passiert. Die Lautstärke ist kein Effekt mit festem Wert, dafür gibt es den Regler „Volume“ am Baustein.
+export const VOLUME = { key: 'volume', name: 'Volume', color: '#ffb84d', rest: 1, tip: 'Lauter und leiser im Verlauf. 100 % ist so laut, wie „Volume“ oben am Baustein eingestellt ist.' };
+
+// Alles, was am ganzen Baustein eine Kurve haben kann.
+export const CURVE_FX = [...LIVE_FX, VOLUME];
 
 export function cleanLiveFx(fx) {
   const out = {};
@@ -38,14 +45,14 @@ export function combineFx(a, b) {
   return curves.length ? { ...fx, curves } : fx;
 }
 
-const stack = ({ both }, x, y) => (both ? x + y : 1 - (1 - x) * (1 - y));
+const stack = ({ both, rest }, x, y) => (rest ? x * y : both ? x + y : 1 - (1 - x) * (1 - y));
 
 // ---------- Kurven ----------
 
 // Aufräumen: sortiert, im erlaubten Bereich, und immer mit einem Punkt ganz am Anfang und ganz am Ende.
 export function cleanCurves(curves, steps) {
   const out = {};
-  for (const { key, both } of LIVE_FX) {
+  for (const { key, both } of CURVE_FX) {
     const at = new Map();
     for (const p of Array.isArray(curves?.[key]) ? curves[key] : []) {
       if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
@@ -76,24 +83,32 @@ export function blockFx(b, s) {
   const fx = { ...b.fx }, curves = [];
   for (const [key, points] of Object.entries(b.fxCurves)) {
     fx[key] = 0;
-    if (points.every((p) => p[1] === points[0][1])) fx[key] = points[0][1];
+    if (key !== VOLUME.key && points.every((p) => p[1] === points[0][1])) fx[key] = points[0][1];
     else curves.push({ key, points, at: s, rate: 1 });
   }
   return curves.length ? { ...cleanLiveFx(fx), curves } : cleanLiveFx(fx);
 }
+
+// Lautstärke aus den Volume-Kurven, `steps` Steps nach dem Anfang des Schlags oder Tons.
+export function curveVolume(fx, steps) {
+  return (fx?.curves || []).reduce((v, c) => (c.key === VOLUME.key ? v * curveAt(c.points, c.at + steps * c.rate) : v), 1);
+}
+
+// Dieselben Effekte ohne Volume-Kurven.
+export const fullVolume = (fx) => (fx?.curves ? { ...fx, curves: fx.curves.filter((c) => c.key !== VOLUME.key) } : fx);
 
 // Kurven schneller oder langsamer ablaufen lassen.
 export function paceFx(fx, by) {
   return fx?.curves && by !== 1 ? { ...fx, curves: fx.curves.map((c) => ({ ...c, rate: c.rate * by })) } : fx;
 }
 
-// Verlauf aller Effekte während eines Klangs von `sec` Sekunden: [{ at: Sekunden, drive, filter, echo, room }].
+// Verlauf aller Effekte während eines Klangs von `sec` Sekunden: [{ at: Sekunden, drive, filter, echo, room, volume }].
 // Zwischen zwei Einträgen ändert sich keine Kurve um mehr als SMOOTH. Ohne Kurven ist es genau ein Eintrag.
 const SMOOTH = 0.05;
 export function fxPath(fx, sec) {
   const curves = fx.curves || [];
-  const values = (t) => Object.fromEntries(LIVE_FX.map((e) => {
-    let v = fx[e.key] || 0;
+  const values = (t) => Object.fromEntries(CURVE_FX.map((e) => {
+    let v = e.rest ?? (fx[e.key] || 0);
     for (const c of curves) if (c.key === e.key) v = stack(e, v, curveAt(c.points, c.at + t * c.rate));
     return [e.key, Math.max(-1, Math.min(1, v))];
   }));
@@ -114,8 +129,8 @@ export function fxPath(fx, sec) {
 export const fxKey = (fx) => (fx ? LIVE_FX.map(({ key }) => fx[key] || 0).join('/')
   + (fx.curves || []).map((c) => `/${c.key}@${c.at}*${c.rate}:${c.points.join(' ')}`).join('') : '');
 
-export function fxValue({ both }, v) {
-  if (!v) return 'aus';
+export function fxValue({ both, rest }, v) {
+  if (!v && !rest) return 'aus';
   const n = Math.round(Math.abs(v) * 100) + ' %';
   return both ? `${both[v > 0 ? 1 : 0]} ${n}` : n;
 }

@@ -240,7 +240,7 @@ export class Sound {
       }
     } else if (tone < 0) for (const q of [0.9, 0.7]) node = node.connect(fixedFilter(ctx, 'lowpass', h.top * Math.pow(h.dull / h.top, -tone), q));
     else if (tone > 0) node = filter(ctx, node, tone * thin);
-    const level = (p) => (gain ?? 1) * Math.pow(h.louder, -Math.sqrt(hot(p)));
+    const level = (p) => (gain ?? 1) * p.volume * Math.pow(h.louder, -Math.sqrt(hot(p)));
     const to = (bus, v) => node.connect(volume((p) => level(p) * v(p))).connect(bus);
     to(this.bus(id), (p) => 1 - 0.4 * p.room);
     if (path.some((p) => p.echo)) to(this._send('echo', id), (p) => p.echo);

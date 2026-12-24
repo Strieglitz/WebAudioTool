@@ -1,10 +1,11 @@
 // Feld „Effekte“ am unteren Rand des Baustein-Editors, für den ganzen Baustein oder für einzelne Schläge und Töne.
 // Ganzer Baustein: ein Regler pro Effekt, oder statt des Reglers eine Kurve (immer nur eine groß zu sehen, siehe fx-curve.js). Ein Sound: eine Zeile mit Balken pro Effekt, die genau unter den Kästchen im Raster stehen.
+// Volume steht nur beim ganzen Baustein und hat statt des Reglers immer das kleine Bild der Kurve.
 // Was sich ändert und wie es klingt, regelt der Editor.
 
 import { STEPS_PER_BAR } from './data.js';
 import { curveLane, miniCurve } from './fx-curve.js';
-import { LIVE_FX, cleanLiveFx, fxValue } from './live-fx.js';
+import { CURVE_FX, LIVE_FX, cleanLiveFx, fxValue } from './live-fx.js';
 
 export const WHOLE = '*'; // Auswahl „Ganzer Baustein“
 
@@ -55,8 +56,8 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
   };
 
   const sliders = [], cells = [];
-  for (const effect of LIVE_FX) {
-    const { key, both } = effect;
+  for (const effect of whole ? CURVE_FX : LIVE_FX) {
+    const { key, both, rest } = effect;
     const row = document.createElement('div');
     row.style.setProperty('--fc', effect.color);
     row.dataset.fx = key;
@@ -87,7 +88,7 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
       open.type = 'button';
       open.className = 'btn small ghost fx-curve-btn';
       open.textContent = 'Kurve';
-      open.title = `${effect.name} im Verlauf des Bausteins stärker und schwächer werden lassen`;
+      open.title = rest ? 'Im Verlauf des Bausteins lauter und leiser werden' : `${effect.name} im Verlauf des Bausteins stärker und schwächer werden lassen`;
       open.setAttribute('aria-expanded', String(curve === key));
       open.addEventListener('click', () => onCurve(curve === key ? null : key));
       row.append(labelOf(effect), input, mini, val, open);
@@ -133,11 +134,11 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     });
   }
 
-  const drawn = whole && LIVE_FX.find((e) => e.key === curve);
+  const drawn = whole && CURVE_FX.find((e) => e.key === curve);
   let lane = null;
   if (drawn) {
     lane = curveLane({
-      effect: drawn, steps, vars, get: () => curves()?.[curve], start: () => get()?.[curve] || 0,
+      effect: drawn, steps, vars, get: () => curves()?.[curve], start: () => drawn.rest ?? (get()?.[curve] || 0),
       set: (points) => setCurve(curve, points), done: listen,
     });
     scroller.appendChild(lane.el);
@@ -156,13 +157,14 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     reset.disabled = !marked(scope);
     hint.textContent = drawn ? 'Mit der Maus malen oder klicken für einen Punkt. Punkte lassen sich ziehen, Doppelklick löscht einen.' : whole ? '' : empty(scope) ? 'Hier gibt es noch keine Schläge oder Töne. Setz zuerst welche im Raster.' : '';
     for (const { effect, input, val, mini, open } of sliders) {
-      const v = get()?.[effect.key] || 0, points = curves()?.[effect.key];
-      input.hidden = !!points;
-      mini.hidden = !points;
+      const { rest } = effect;
+      const v = rest ?? (get()?.[effect.key] || 0), points = curves()?.[effect.key];
+      input.hidden = !!(points || rest);
+      mini.hidden = !input.hidden;
       open.classList.toggle('changed', !!points);
-      if (points) {
-        mini.replaceChildren(miniCurve(effect, points));
-        val.textContent = 'Kurve';
+      if (input.hidden) {
+        mini.replaceChildren(miniCurve(effect, points || [[0, rest], [steps, rest]]));
+        val.textContent = points ? 'Kurve' : fxValue(effect, rest);
         continue;
       }
       input.value = String(Math.round(v * 100));

@@ -894,6 +894,20 @@ body:has(#selbar:not([hidden])) .ed-dock { bottom: 4.4rem; }
 .fx-mini svg { width: 100%; height: 100%; }
 .fx-curve-btn.changed { border-color: var(--fc); background: color-mix(in srgb, var(--fc) 30%, transparent); }
 .fx-curve-btn[aria-expanded="true"] { border-color: #e6e9f0; }
+/* Aktive Effekte oben im Baustein, links und rechts bündig mit dem Raster */
+.ed-fxview { position: relative; margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid #2c3242; }
+.ed-fxview-rows { display: grid; gap: 4px; }
+.ed-fxview-row { display: grid; grid-template-columns: var(--ed-label-w) 1fr; gap: 3px; align-items: center; width: 100%; padding: 0; font: inherit; font-size: 13px; text-align: left; color: var(--fc); background: none; border: none; cursor: pointer; }
+.ed-fxview-label { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0 0.6rem 0 0.4rem; font-weight: 600; }
+.ed-fxview-label .muted { font-weight: 400; font-size: 12px; white-space: nowrap; }
+.ed-fxview-lane {
+  height: 30px; line-height: 0; border: 1px solid color-mix(in srgb, var(--fc) 45%, transparent); border-radius: 4px; overflow: hidden;
+  background: linear-gradient(to right, #3a4152 1px, transparent 1px) 0 0 / calc(100% / var(--bars)) 100%, linear-gradient(to right, #232836 1px, transparent 1px) 0 0 / calc(100% / var(--beats)) 100%, #12151c;
+}
+.ed-fxview-row:hover .ed-fxview-lane { border-color: var(--fc); }
+.ed-fxview-lane svg { width: 100%; height: 100%; }
+.ed-fxview-time { position: absolute; top: 0.5rem; bottom: 0; left: calc(var(--ed-label-w) + 3px); right: 0; pointer-events: none; }
+.ed-fxview-head { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffffff; }
 /* Große Kurve: dieselben Spalten wie das Raster, die Zeichenfläche liegt darüber */
 .fx-panel .tune-scroll:has(.fx-curve) { margin-top: 0.5rem; overflow-x: auto; }
 .fx-curve { position: relative; min-width: max-content; align-items: stretch; }
