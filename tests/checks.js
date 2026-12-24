@@ -881,6 +881,132 @@ export const CHECKS = {
     assert.ok(await page.$eval(play(fresh), (b) => !b.disabled), 'mit einem Schlag muss er abspielbar sein');
   },
 
+  'Andere Bausteine beim Anhören mithören': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const part = (name, color, steps, more) => ({ name, color, steps, ...more });
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 4, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        bausteine: {
+          leer: part('Leer', '#4da3ff', 16, { instruments: ['kick'], pattern: { kick: [] } }),
+          lang: part('Lang', '#ff4d6d', 64, { instruments: ['kick'], pattern: { kick: Array.from({ length: 64 }, (_, i) => (i % 4 ? 0 : 1)) } }),
+          pad: part('Pad', '#ffd166', 256, { instruments: ['hoover'], notes: [{ s: 0, p: 0, len: 256, sound: 'hoover' }] }),
+        },
+        clips: [],
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const shown = () => page.$eval('#along', (el) => !el.hidden);
+    const rows = () => page.$$eval('.along-row', (all) => all.map((r) => r.dataset.id));
+    const before = await saved(page);
+    const dragTo = async (id, sel) => {
+      await page.$eval(`#library [data-id="${id}"]`, (el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      const card = await (await page.$(`#library [data-id="${id}"] canvas`)).boundingBox();
+      await page.mouse.move(card.x + 50, card.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(card.x + 70, card.y + 30, { steps: 3 });
+      assert.equal(await shown(), true, 'beim Ziehen erscheint die Fläche nicht');
+      // Die Sounds liegen dazwischen, deshalb die Seite mit gedrückter Maus weiterrollen.
+      await page.$eval(sel, (el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      const to = await (await page.$(sel)).boundingBox();
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 4 });
+      await page.mouse.up();
+    };
+
+    await page.click('#library [data-id="leer"] canvas');
+    await scrolled(page);
+    assert.equal(await shown(), false, 'die Fläche ist ungefragt offen');
+    await dragTo('lang', '#sound-tabs');
+    assert.equal(await shown(), false, 'daneben losgelassen bleibt die Fläche stehen');
+    await dragTo('lang', '#along');
+    assert.deepEqual(await rows(), ['lang']);
+    await page.select('.along-add', 'pad');
+    assert.deepEqual(await rows(), ['lang', 'pad']);
+    const order = await page.evaluate(() => ['#sounds', '#along', '#editor'].map((s) => document.querySelector(s).getBoundingClientRect().top));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), 'die Fläche liegt nicht zwischen Sounds und Baustein');
+
+    // Die Schläge stehen genau über den Kästchen: Kick auf Step 1, 5, 9, 13, dazwischen nichts.
+    const aligned = await page.evaluate(() => {
+      const canvas = document.querySelector('.along-row canvas'), r = canvas.getBoundingClientRect(), k = canvas.width / r.width;
+      const ctx = canvas.getContext('2d');
+      return [...document.querySelectorAll('.ed-drums .ed-row:last-child .cell')].map((c) => {
+        const b = c.getBoundingClientRect();
+        const at = (x) => { const [red, green] = ctx.getImageData(Math.round((x - r.left) * k), canvas.height / 2, 1, 1).data; return red > 200 && green < 120; };
+        return at(b.left + 3) && at(b.right - 3);
+      });
+    });
+    assert.deepEqual(aligned, Array.from({ length: 16 }, (_, i) => i % 4 === 0), 'die Steps sind gegen das Raster verschoben');
+
+    // Der leere Baustein selbst ist still, zu hören sind nur die anderen.
+    await page.click('.along-row[data-id="pad"] .along-mute');
+    await hears(page, 'mitgehörte Kick', () => page.click('.ed-play'));
+    await page.waitForFunction(() => /Takt 2 von 4/.test(document.querySelector('.along-part').textContent), { timeout: 5000 });
+    await page.click('.along-row[data-id="lang"] .along-mute');
+    await quiet(page, 'beide stummgeschaltet');
+    await page.click('.ed-play');
+    // Ein Ton über 16 Takte: Er verstummt sofort, auch wenn er schon klingt.
+    await page.click('.along-row[data-id="pad"] .along-mute');
+    await hears(page, 'mitgehörter langer Ton', () => page.click('.ed-play'));
+    await page.click('.along-row[data-id="pad"] .along-del');
+    await quiet(page, 'nach dem Herausnehmen');
+    assert.deepEqual(await rows(), ['lang']);
+
+    // Ein anderer Baustein auf der Karte klingt allein, und beim Bearbeiten eines mitgehörten fehlt er in der Liste.
+    await page.$eval('#library [data-id="lang"] canvas', (el) => el.scrollIntoView({ block: 'center' }));
+    await scrolled(page);
+    await page.click('#library [data-id="lang"] canvas');
+    await scrolled(page);
+    assert.deepEqual(await rows(), []);
+    await page.click('#library [data-id="leer"] canvas');
+    await scrolled(page);
+    assert.deepEqual(await rows(), ['lang']);
+
+    // Schließen: alles weg, auch der Ton. Am Song hat sich nichts geändert.
+    await page.click('.along-row[data-id="lang"] .along-mute');
+    await hears(page, 'wieder angeschaltet', () => page.click('.ed-play'));
+    await page.click('.along-close');
+    assert.equal(await shown(), false);
+    await quiet(page, 'nach dem Schließen');
+    await page.click('.ed-play');
+    await page.click('.ed-along');
+    assert.deepEqual(await rows(), [], 'nach dem Schließen sind noch Bausteine da');
+    assert.deepEqual(await saved(page), before, 'Mithören hat den Song verändert');
+  },
+
+  'Mitgehörte Bausteine bleiben bei jeder Länge im Takt': async (page) => {
+    const wrong = await page.evaluate(async () => {
+      const { Player } = await import('./js/player.js');
+      const { normalize, resolveAll } = await import('./js/data.js');
+      const bad = [];
+      for (const steps of [4, 12, 16, 64]) {
+        for (const other of [4, 12, 16, 64]) {
+          const song = { tempo: 150, clips: [], bausteine: {
+            a: normalize({ steps, pattern: { clap: [1] } }),
+            b: normalize({ steps: other, pattern: { kick: [1] }, notes: [{ s: 2, p: 0, len: 1, sound: 'acid' }] }),
+          } };
+          resolveAll(song);
+          const got = { clap: [], kick: [], acid: [] };
+          const player = new Player({ play: (id, t) => got[id].push(t), playNote: (id, p, dur, t) => got[id].push(t) }, song);
+          player.mode = 'baustein';
+          player.bausteinId = 'a';
+          player.along = (id) => (id === 'a' ? ['b'] : []);
+          for (let step = 0; step < 192; step++) player._schedule(step, step * player.secPerStep);
+          const want = { clap: [steps, 0], kick: [other, 0], acid: [other, 2] };
+          for (const [id, [every, off]] of Object.entries(want)) {
+            const times = got[id].map((t) => Math.round(t / player.secPerStep));
+            if (times.length !== 192 / every || times.some((t, i) => t !== i * every + off)) bad.push(`${id} bei ${steps} und ${other}: ${times}`);
+          }
+        }
+      }
+      return bad;
+    });
+    assert.deepEqual(wrong, []);
+  },
+
   'Baustein auf der Karte duplizieren': async (page) => {
     const cards = () => page.$$eval('#library .card[data-id]', (all) => all.map((c) => ({
       id: c.dataset.id, name: c.querySelector('.card-name').textContent, color: c.style.getPropertyValue('--c'),

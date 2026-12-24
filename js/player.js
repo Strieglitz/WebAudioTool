@@ -17,6 +17,7 @@ export class Player {
     this.mode = null;       // null | 'song' | 'baustein' | 'loop'
     this.bausteinId = null;
     this.queue = [];        // geplante Schritte { step, time }
+    this.along = () => [];  // Bausteine, die beim Anhören von diesem mitlaufen (siehe along.js)
     this.onStart = () => {};
     this.onStop = () => {};
   }
@@ -81,12 +82,13 @@ export class Player {
     // Jeder Klang höchstens einmal pro Zeitpunkt (der lauteste zählt), auch wenn er mehrfach vorkommt.
     // at = Position innerhalb dieses Steps (0 bis 1); durch das Tempo einer Stelle auch zwischen den Steps.
     const hits = new Map();
+    let owner = null; // mitgehörter Baustein, von dem der Klang kommt. So lässt er sich mitten im Ton stummschalten.
     // Derselbe Klang mit anderen Klang-Reglern oder Effekten zählt als eigener.
     // until: hier wird er abgeschnitten, skip: so viel von seinem Anfang fehlt (beides in Steps, nur bei gekürzten Clips).
     const hitAt = (id, at, v, tune, fx, until = Infinity, skip = 0) => {
       const key = `${id}|${at}|${tuneKey(tune)}|${fxKey(fx)}|${skip}`;
       const old = hits.get(key);
-      if (v > (old?.v || 0) || (v === old?.v && until > old.until)) hits.set(key, { id, at, v, tune, fx, until, skip });
+      if (v > (old?.v || 0) || (v === old?.v && until > old.until)) hits.set(key, { id, at, v, tune, fx, until, skip, owner });
     };
     const notes = new Map(); // Bass/Synth-Töne, die hier anfangen (doppelte nur einmal)
     // Alles spielen, was von diesem Baustein in den aktuellen Step fällt. local = Steps seit seinem Start.
@@ -99,7 +101,7 @@ export class Player {
       const until = cut.to < b.steps ? (cut.to - start) / speed : Infinity;
       const atOf = (s) => Math.max(0, Math.round(((s - start) / speed) * 1e4) / 1e4);
       const noteAt = (n, gone) => {
-        const note = { sound: n.sound, p: n.p, len: (n.len - gone) / speed, vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: paceFx(skipFx(n.fx, gone), speed), until };
+        const note = { sound: n.sound, p: n.p, len: (n.len - gone) / speed, vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: paceFx(skipFx(n.fx, gone), speed), until, owner };
         const key = `${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`;
         if (note.vol > 0 && !(notes.get(key)?.until >= until)) notes.set(key, note);
       };
@@ -123,14 +125,23 @@ export class Player {
     if (this.mode === 'baustein') {
       const b = bausteine[this.bausteinId];
       if (b) add(b, step % b.steps, 1, 1);
+      // Jeder in seiner eigenen Länge, alle vom selben Anfang aus gezählt. So bleiben sie im Takt.
+      for (owner of this.along(this.bausteinId)) add(bausteine[owner], step % bausteine[owner].steps, 1, 1);
     } else {
       for (const clip of clips) add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cutOf(this.song, clip));
       // Sound-Ebene: einzelne Schläge direkt im Song.
       for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
     }
     const sec = this.secPerStep;
-    for (const h of hits.values()) this.sound.play(h.id, time + h.at * sec, h.v, h.tune, paceFx(h.fx, 1 / sec), time + h.until * sec, h.skip * sec);
-    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, paceFx(n.fx, 1 / sec), time + n.until * sec);
+    for (const h of hits.values()) {
+      this.sound.owner = h.owner;
+      this.sound.play(h.id, time + h.at * sec, h.v, h.tune, paceFx(h.fx, 1 / sec), time + h.until * sec, h.skip * sec);
+    }
+    for (const n of notes.values()) {
+      this.sound.owner = n.owner;
+      this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, paceFx(n.fx, 1 / sec), time + n.until * sec);
+    }
+    this.sound.owner = null;
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.

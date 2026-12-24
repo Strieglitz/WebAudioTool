@@ -25,6 +25,7 @@ import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, pullFill,
 export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
 
 const LANE_H = 58;
+const ROW_GAP = 3; // Abstand der Kästchen (.ed-row in style.css)
 const pitchText = (p) => (p === 0 ? 'Grundton' : p > 0 ? '+' + p : '−' + -p);
 const percent = (v) => Math.round(v * 100) + ' %';
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
@@ -57,8 +58,8 @@ export function coloredOption(b, id) {
 }
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout });
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
@@ -123,6 +124,7 @@ export class Editor {
           <span class="ed-vol-val"></span>
         </label>
         <button class="ed-play btn" type="button">► Anhören</button>
+        <button class="ed-along btn" type="button" title="Andere Bausteine beim Anhören mitlaufen lassen, damit sie zusammenpassen" aria-expanded="false">Mithören</button>
         <button class="ed-fx btn" type="button" aria-expanded="false">Effekte</button>
         <span class="ed-spacer"></span>
         <select class="ed-replace btn ghost" title="Jedes Vorkommen dieses Bausteins (im Song und in allen anderen Bausteinen) durch einen anderen ersetzen"></select>
@@ -201,7 +203,7 @@ export class Editor {
     this.sampleMsg = r.querySelector('.ed-sample-msg');
     this.dock = r.querySelector('.ed-dock');
     // Sehr lange Bausteine scrollen seitlich: die Schläge zum Auswählen laufen mit dem Raster mit.
-    for (const g of [this.drumGrid, this.noteGrid]) g.parentElement.addEventListener('scroll', () => this._alignHits(g));
+    for (const g of [this.drumGrid, this.noteGrid]) g.parentElement.addEventListener('scroll', () => { this._alignHits(g); this.onLayout(); });
     this.secs = {
       drums: r.querySelector('.ed-sec-drums'),
       notes: r.querySelector('.ed-sec-notes'),
@@ -499,6 +501,17 @@ export class Editor {
     if (!this.secs.notes.hidden) this._renderNotes(); else this.noteGrid.innerHTML = '';
     if (!this.secs.parts.hidden) this._renderKombi();
     this.updatePlayButton();
+    this.onLayout();
+  }
+
+  // Wo die Kästchen gerade auf dem Bildschirm liegen: linker Rand des ersten und Abstand von einem zum nächsten. null = kein Raster.
+  gridAt() {
+    const row = (!this.secs.drums.hidden && this.drumCells[0]) || (!this.secs.notes.hidden && this.noteCells[0]);
+    if (!row) return null;
+    // Vom rechten Rand aus gemessen, denn am Taktanfang ist links etwas mehr Luft.
+    const first = row[0].getBoundingClientRect().right, last = row.at(-1).getBoundingClientRect().right;
+    const pitch = (last - first) / (row.length - 1);
+    return { pitch, left: first - pitch + ROW_GAP };
   }
 
   // Nach Änderungen von außen (z. B. etwas hineingezogen).

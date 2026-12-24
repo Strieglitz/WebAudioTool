@@ -1106,3 +1106,21 @@ label.kit-group-head { cursor: pointer; }
   .ref-blocks { overflow-x: auto; }
   .ref-block { min-width: 4.6rem; }
 }
+
+/* ---------- Mithören: Bausteine, die beim Anhören mitlaufen ---------- */
+/* Ränder und Breite der Namen wie beim Editor darunter, damit die Steps genau übereinander liegen. */
+.along { --ed-label-w: 10.6rem; margin: 1rem 1rem -0.4rem; padding: 0.45rem 1rem; border: 1px dashed #3a4152; border-radius: 10px; background: #12151c; }
+.along.over { border-color: #7ee0a1; background: #16241d; }
+.along-head { display: flex; align-items: center; gap: 0.7rem; }
+.along-msg { flex: 1; min-width: 0; font-size: 12px; }
+.along-close { width: 24px; height: 22px; }
+.along-row { display: grid; grid-template-columns: var(--ed-label-w) 1fr; gap: 3px; align-items: center; margin-top: 0.35rem; }
+.along-label { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 0.1rem 0.25rem; padding: 0 0.5rem 0 0.4rem; min-width: 0; }
+.along-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--c); }
+.along-mute { width: auto; padding: 0 0.35rem; }
+.along-mute[aria-pressed="true"] { background: #e6e9f0; color: #10121a; border-color: #e6e9f0; }
+.along-part { grid-column: 1 / -1; font-size: 11px; color: #8a93a8; }
+.along-lane { position: relative; overflow: hidden; height: 36px; }
+.along-lane canvas { position: absolute; top: 0; left: 0; }
+.along-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffffff; pointer-events: none; }
+.along-row.muted-row :is(.along-lane, .along-name) { opacity: 0.35; }
