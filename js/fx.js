@@ -281,6 +281,12 @@ function eq(ctx, type, freq, q) {
 function robot(ctx, from, amount, hz) {
   const out = gain(ctx, 1);
   from.connect(gain(ctx, 1 - amount)).connect(out);
+  metal(ctx, from, hz, gain(ctx, amount)).connect(out);
+  return out;
+}
+
+// Nur der blecherne Anteil davon, läuft durch wet. Gibt wet zurück.
+export function metal(ctx, from, hz, wet) {
   const ring = gain(ctx, 0);
   const osc = ctx.createOscillator();
   osc.frequency.value = hz;
@@ -289,11 +295,10 @@ function robot(ctx, from, amount, hz) {
   const pipe = ctx.createDelay(0.05);
   pipe.delayTime.value = 0.009;
   const back = gain(ctx, 0.6);
-  const wet = gain(ctx, amount);
-  from.connect(ring).connect(wet).connect(out);
+  from.connect(ring).connect(wet);
   ring.connect(pipe).connect(wet);
   pipe.connect(back).connect(pipe);
-  return out;
+  return wet;
 }
 
 function drive(ctx, from, amount) {
@@ -330,8 +335,12 @@ function shine(ctx, from, amount) {
 function choir(ctx, from, amount) {
   const out = gain(ctx, 1);
   from.connect(gain(ctx, 1 - 0.4 * amount)).connect(out);
-  const wet = gain(ctx, 0.6 * amount);
-  wet.connect(out);
+  voices(ctx, from, gain(ctx, 0.6 * amount)).connect(out);
+  return out;
+}
+
+// Nur die Kopien, sie laufen durch wet. Gibt wet zurück.
+export function voices(ctx, from, wet) {
   [[0.011, 0.7, -1], [0.017, 0.9, 1], [0.023, 1.1, -0.5], [0.029, 1.3, 0.5]].forEach(([sec, hz, side]) => {
     const late = ctx.createDelay(0.1);
     late.delayTime.value = sec;
@@ -343,7 +352,7 @@ function choir(ctx, from, amount) {
     pan.pan.value = side;
     from.connect(late).connect(pan).connect(wet);
   });
-  return out;
+  return wet;
 }
 
 function echo(ctx, from, sec, amount, again) {

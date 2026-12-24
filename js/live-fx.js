@@ -1,4 +1,4 @@
-// Effekte im Baustein: Verzerrung, Filter, Echo und Hall. Sie klingen live mit, die Sounds selbst bleiben, wie sie sind.
+// Effekte im Baustein, von Verzerrung bis Roboter. Sie klingen live mit, die Sounds selbst bleiben, wie sie sind.
 // (Effekte, die fest zu einer Aufnahme gehören, stehen in fx.js.)
 //
 // Ein „fx“ ist ein kleines Objekt mit nur den benutzten Effekten, z. B. { room: 0.4, filter: -0.5 }. Fehlt es, klingt alles wie immer.
@@ -11,16 +11,25 @@
 //
 // Gespeicherte Songs benutzen die Schlüssel: nie ändern.
 
-import { EFFECTS, filter, roomSound } from './fx.js';
+import { EFFECTS, filter, metal, roomSound, voices } from './fx.js';
 
 const look = (id) => { const { name, color } = EFFECTS.find((e) => e.id === id); return { name, color }; };
 
 // both: geht in zwei Richtungen, die Mitte ist aus.
+// extra: Bei einzelnen Schlägen und Tönen erst zu sehen, wenn man ihn dazunimmt, damit das Feld übersichtlich bleibt.
+// spares: Sorten Sounds, an denen dieser Effekt nichts ändert.
 export const LIVE_FX = [
   { key: 'drive', ...look('drive'), tip: 'Hart und dreckig. Weiter oben oder rechts = mehr.' },
   { key: 'filter', ...look('filter'), both: ['dumpf', 'dünn'], tip: 'Nach unten oder links dumpf wie durch die Wand, nach oben oder rechts dünn wie am Telefon. Mitte = aus.' },
   { key: 'echo', ...look('echo'), tip: 'Wiederholt sich im Beat und wird dabei leiser.' },
   { key: 'room', ...look('room'), tip: 'Wie in einer großen Halle.' },
+  { key: 'pump', name: 'Pumpen', color: '#f15bb5', extra: true, spares: ['kick', 'snare', 'clap'],
+    tip: 'Alles duckt sich auf jedem Beat kurz weg, wie vom Kick zur Seite gedrückt. Kick, Snare und Clap bleiben, wie sie sind.' },
+  { key: 'gate', name: 'Zerhacken', color: '#2ec4b6', extra: true, tip: 'Schneidet den Klang im Takt in kurze Stücke, eins pro Step. Am besten bei langen Tönen.' },
+  { key: 'crush', name: 'Bitcrush', color: '#d08c60', extra: true, tip: 'Kaputt und körnig wie eine alte Spielkonsole.' },
+  { key: 'flanger', name: 'Flanger', color: '#5ad1ff', extra: true, tip: 'Zieht langsam durch den Klang wie ein Düsenjet.' },
+  { key: 'choir', ...look('choir'), extra: true, tip: 'Macht aus einem Klang viele, die links und rechts stehen. Klingt breit.' },
+  { key: 'robot', ...look('robot'), extra: true, tip: 'Blechern und schnarrend.' },
 ];
 
 // rest: Wert, bei dem nichts passiert. Die Lautstärke ist kein Effekt mit festem Wert, dafür gibt es den Regler „Volume“ am Baustein.
@@ -107,7 +116,7 @@ export function skipFx(fx, steps) {
   return fx?.curves && steps ? { ...fx, curves: fx.curves.map((c) => ({ ...c, at: c.at + steps * c.rate })) } : fx;
 }
 
-// Verlauf aller Effekte während eines Klangs von `sec` Sekunden: [{ at: Sekunden, drive, filter, echo, room, volume }].
+// Verlauf aller Effekte während eines Klangs von `sec` Sekunden: [{ at: Sekunden, drive, filter, … , volume }] mit allen Effekten.
 // Zwischen zwei Einträgen ändert sich keine Kurve um mehr als SMOOTH. Ohne Kurven ist es genau ein Eintrag.
 const SMOOTH = 0.05;
 export function fxPath(fx, sec) {
@@ -167,11 +176,32 @@ export const dullHz = (v, top, dull) => ease(-v, OPEN, (x) => top * Math.pow(dul
 export const thinHz = (v) => ease(v, 10, (x) => 80 * Math.pow(12, x));       // wie filter() in fx.js
 export const thinTopHz = (v) => ease(v, OPEN, (x) => 16000 * Math.pow(0.22, x));
 
+// Bitcrush: Die Welle wird auf wenige Stufen gerundet. Die Stufen sind fest, gröber werden sie, wenn der Klang leiser hineingeht
+// (und danach wieder lauter gemacht wird). Darunter blendet sich der saubere Klang aus, damit es beim Aufdrehen nicht springt.
+const CRUSH_STEPS = 64;
+export const crushMix = (v) => Math.min(1, v / EASE);
+export const crushLevel = (v) => Math.pow(0.08, Math.pow(Math.max(0, v - EASE) / (1 - EASE), 0.7));
+export function crushCurve() {
+  const half = CRUSH_STEPS * 64;
+  return Float32Array.from({ length: half * 2 + 1 }, (_, i) => Math.round(((i - half) / half) * CRUSH_STEPS) / CRUSH_STEPS);
+}
+
+// Pumpen und Zerhacken: um wie viel es an jeder Stelle eines Beats leiser wird (0 bis −1), als Klang von einem Beat Länge zum Wiederholen.
+const DUCK = [[0, 1], [0.12, 1], [0.3, 0.6], [0.5, 0.25], [0.75, 0.04], [0.97, 0], [1, 1]];
+const CHOP = [[0, 1], [0.04, 0], [0.5, 0], [0.56, 1], [1, 1]]; // pro Step
+export function beatShape(ctx, kind, beatSec) {
+  const n = Math.round(beatSec * ctx.sampleRate), d = new Float32Array(n);
+  for (let i = 0; i < n; i++) d[i] = -(kind === 'pump' ? curveAt(DUCK, i / n) : curveAt(CHOP, ((i / n) * 4) % 1));
+  const buffer = ctx.createBuffer(1, n, ctx.sampleRate);
+  buffer.copyToChannel(d, 0);
+  return buffer;
+}
+
 export const echoSeconds = (tempo) => (60 / tempo / 4) * ECHO_STEPS;
 
-// Echo und Hall gibt es je einmal für alle Sounds. Jeder Schlag schickt so viel hinein, wie sein Regler sagt.
-// Beide geben nur den Nachklang aus, der Schlag selbst läuft daneben. Gibt den Eingang zurück, beim Echo mit delay.
-export function makeEcho(ctx, out, tempo) {
+// Echo, Hall, Flanger, Chor und Roboter gibt es je einmal für alle Sounds. Jeder Schlag schickt so viel hinein, wie sein Regler sagt.
+// Sie geben nur das aus, was dazukommt, der Schlag selbst läuft daneben. Gibt den Eingang zurück, beim Echo mit delay.
+function makeEcho(ctx, out, tempo) {
   const input = ctx.createGain();
   const delay = ctx.createDelay(2);
   delay.delayTime.value = echoSeconds(tempo);
@@ -188,7 +218,7 @@ export function makeEcho(ctx, out, tempo) {
   return { input, delay };
 }
 
-export function makeRoom(ctx, out) {
+function makeRoom(ctx, out) {
   // Ganz tiefe Töne bleiben draußen, sonst wird es unter dem Kick matschig.
   const input = ctx.createBiquadFilter();
   input.type = 'highpass';
@@ -200,3 +230,43 @@ export function makeRoom(ctx, out) {
   input.connect(hall).connect(level).connect(out);
   return { input };
 }
+
+// Eine Kopie, deren Abstand langsam hin und her wandert. Zusammen mit dem Klang selbst löschen sich dabei wandernde Teile aus.
+function makeFlanger(ctx, out) {
+  const input = ctx.createGain();
+  const delay = ctx.createDelay(0.05);
+  delay.delayTime.value = 0.006;
+  const sweep = ctx.createOscillator();
+  sweep.frequency.value = 0.25;
+  const far = ctx.createGain();
+  far.gain.value = 0.0028;
+  sweep.connect(far).connect(delay.delayTime);
+  sweep.start();
+  const back = ctx.createGain();
+  back.gain.value = 0.6;
+  input.connect(delay).connect(out);
+  delay.connect(back).connect(delay);
+  return { input };
+}
+
+function makeChoir(ctx, out) {
+  const input = ctx.createGain(), wet = ctx.createGain();
+  wet.gain.value = 0.7;
+  voices(ctx, input, wet).connect(out);
+  return { input };
+}
+
+function makeRobot(ctx, out) {
+  const input = ctx.createGain();
+  metal(ctx, input, 63, ctx.createGain()).connect(out);
+  return { input };
+}
+
+// dry: So viel bleibt vom Klang selbst, wenn der Effekt ganz aufgedreht ist.
+export const SENDS = {
+  echo: { make: makeEcho, dry: 1 },
+  room: { make: makeRoom, dry: 0.6 },
+  flanger: { make: makeFlanger, dry: 0.8 },
+  choir: { make: makeChoir, dry: 0.6 },
+  robot: { make: makeRobot, dry: 0 },
+};

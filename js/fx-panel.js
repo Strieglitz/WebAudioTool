@@ -13,8 +13,9 @@ export const WHOLE = '*'; // Auswahl „Ganzer Baustein“
 // hitAt(s): { s: Anfang, len, fx } oder null. get/set: Effekte des ganzen Bausteins. setHit(s, fx): die eines Schlags.
 // curves(), setCurve(key, points): Kurven des ganzen Bausteins. curve: welche groß offen ist (oder null), onCurve(key): eine andere öffnen.
 // listen(s): nach einer Änderung anspielen, möglichst an Step s. marked(id): hat dieser Bereich Effekte? empty(id): hat der Sound keine Schläge?
+// kind: Sorte des Sounds. more: Effekte, deren Zeile zusätzlich offen ist, onMore(key): eine dazunehmen.
 // Gibt { el, scroller, cells, playBtn, paint } zurück.
-export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, curves, setCurve, curve, onCurve, setHit, marked, empty, onScope, onPlay, onReset, onClose, listen }) {
+export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, curves, setCurve, curve, onCurve, setHit, kind, more, onMore, marked, empty, onScope, onPlay, onReset, onClose, listen }) {
   const whole = scope === WHOLE;
   const el = document.createElement('div');
   el.className = 'tune-panel fx-panel';
@@ -26,6 +27,7 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
       <button class="mini-btn fx-close" type="button" title="Schließen (Esc)" aria-label="Effekte schließen">✕</button></span></div>
     <div class="fx-rows"></div>
     <div class="tune-scroll"></div>
+    <div class="fx-more" hidden><span class="muted">Mehr Effekte</span></div>
     <div class="fx-hint muted"></div>`;
   const $ = (sel) => el.querySelector(sel);
   const scroller = $('.tune-scroll'), reset = $('.fx-reset'), hint = $('.fx-hint');
@@ -55,8 +57,26 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     return label;
   };
 
+  // Bei einem einzelnen Sound stehen seltenere Effekte erst als Knopf darunter, sonst würden es zu viele Zeilen.
+  const useful = LIVE_FX.filter((e) => !e.spares?.includes(kind));
+  const inUse = ({ key }) => Array.from({ length: steps }, (_, s) => hitAt(s)).some((hit) => hit?.fx?.[key]);
+  const lanes = whole ? [] : useful.filter((e) => !e.extra || more.has(e.key) || inUse(e));
+  const rest = whole ? [] : useful.filter((e) => !lanes.includes(e));
+  $('.fx-more').hidden = !rest.length;
+  for (const effect of rest) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn small ghost';
+    btn.style.color = effect.color;
+    btn.dataset.more = effect.key;
+    btn.textContent = `+ ${effect.name}`;
+    btn.title = effect.tip;
+    btn.addEventListener('click', () => onMore(effect.key));
+    $('.fx-more').appendChild(btn);
+  }
+
   const sliders = [], cells = [];
-  for (const effect of whole ? CURVE_FX : LIVE_FX) {
+  for (const effect of whole ? CURVE_FX : lanes) {
     const { key, both, rest } = effect;
     const row = document.createElement('div');
     row.style.setProperty('--fc', effect.color);
@@ -172,7 +192,7 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     }
     lane?.paint();
     if (!whole) cells.forEach((lane, i) => {
-      const effect = LIVE_FX[i];
+      const effect = lanes[i];
       lane.forEach((cell, s) => {
         const hit = hitAt(s);
         const v = hit?.fx?.[effect.key] || 0;

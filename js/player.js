@@ -171,6 +171,8 @@ export class Player {
       for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
     }
     const sec = this.secPerStep;
+    const inBeat = (this.mode === 'clips' ? step % this.clipLoop.len : step) % STEPS_PER_BEAT;
+    this.sound.beat = { at: time - inBeat * sec, sec: sec * STEPS_PER_BEAT };
     for (const h of hits.values()) {
       this.sound.owner = h.owner;
       this.sound.play(h.id, time + h.at * sec, h.v, h.tune, paceFx(h.fx, 1 / sec), time + h.until * sec, h.skip * sec);
@@ -180,6 +182,7 @@ export class Player {
       this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, paceFx(n.fx, 1 / sec), time + n.until * sec);
     }
     this.sound.owner = null;
+    this.sound.beat = null;
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.
