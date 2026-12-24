@@ -1052,10 +1052,10 @@ label.kit-group-head { cursor: pointer; }
 .rec-fx .kit-group:not(.on) .kit-group-head { color: #c7cddb; }
 @media (min-width: 52rem) { .rec-fx { grid-template-columns: repeat(4, 1fr); } }
 
-/* ---------- Referenz: wie Techno, Hardtech, Gabber und Happy Hardcore gebaut sind ---------- */
+/* ---------- Referenz: wie die Stile gebaut sind ---------- */
 .ref h3 { margin: 0; font-size: 15px; color: var(--c); }
 .ref p { margin-top: 0; line-height: 1.45; }
-.ref-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.4rem; }
+.ref-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 45%), 1fr)); gap: 0.4rem; }
 .ref-tab { font: inherit; text-align: left; color: #c7cddb; background: #1c2029; border: 1px solid #3a4152; border-top: 3px solid var(--c); border-radius: 6px; padding: 0.5rem 0.7rem; cursor: pointer; }
 .ref-tab:hover { background: #262b38; }
 .ref-tab strong { display: block; font-size: 16px; color: var(--c); }
@@ -1086,7 +1086,7 @@ label.kit-group-head { cursor: pointer; }
 .ref-row.off .ref-toggle { opacity: 0.5; text-decoration: line-through; }
 .ref-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .ref-blocks { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
-.ref-block { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; font: inherit; font-size: 12px; text-align: left; color: #e6e9f0; background: color-mix(in srgb, var(--sc) 28%, #151820); border: none; border-top: 3px solid var(--sc); border-radius: 4px 4px 0 0; padding: 0.3rem 0.35rem; overflow: hidden; cursor: pointer; }
+.ref-block { flex: 1 1 0; min-width: 3.9rem; display: flex; flex-direction: column; justify-content: flex-end; font: inherit; font-size: 12px; text-align: left; color: #e6e9f0; background: color-mix(in srgb, var(--sc) 28%, #151820); border: none; border-top: 3px solid var(--sc); border-radius: 4px 4px 0 0; padding: 0.3rem 0.35rem; overflow: hidden; cursor: pointer; }
 .ref-block:hover { background: color-mix(in srgb, var(--sc) 45%, #151820); }
 .ref-block.on { color: #10121a; background: var(--sc); }
 .ref-block > * { overflow: hidden; text-overflow: ellipsis; }

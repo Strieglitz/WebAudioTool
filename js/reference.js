@@ -1,4 +1,4 @@
-// Referenz: Übersicht zum Nachschauen, wie ein Techno-, Hardtech-, Gabber- oder Happy-Hardcore-Track gebaut ist.
+// Referenz: Übersicht zum Nachschauen, wie Tracks in verschiedenen Stilen gebaut sind.
 // Der Inhalt steht in reference-data.js. Die Bedienung vom Tool erklärt dagegen der Guide (guide.js).
 //
 // Sie hat ihren eigenen Klang und ihr eigenes Tempo. So ändert sie nichts am offenen Song,
@@ -100,8 +100,8 @@ export class Reference {
   }
 
   _hit(row, { p, len }, time) {
-    if (soundOf(row.id).tonal) this.sound.playNote(row.id, p, len * this.player.secPerStep * 0.95, time, row.v);
-    else this.sound.play(row.id, time, row.v);
+    if (soundOf(row.id).tonal) this.sound.playNote(row.id, p, len * this.player.secPerStep * 0.95, time, row.v, undefined, row.fx);
+    else this.sound.play(row.id, time, row.v, undefined, row.fx);
   }
 
   _nextSection() {
@@ -184,7 +184,10 @@ export class Reference {
       line.dataset.id = row.id;
       line.style.setProperty('--rc', color);
       const label = el('div', 'ref-name');
-      const listen = button('ref-listen', '►', () => this._hit(row, { ...notesOf(row, 0)[0], len: Math.max(3, notesOf(row, 0)[0].len) }));
+      const listen = button('ref-listen', '►', () => {
+        const first = [0, 1, 2, 3].flatMap((bar) => notesOf(row, bar))[0]; // der erste Takt kann leer sein
+        this._hit(row, { ...first, len: Math.max(3, first.len) });
+      });
       listen.title = `${name} einzeln anhören`;
       listen.setAttribute('aria-label', listen.title);
       const toggle = button('ref-toggle', name, () => {
