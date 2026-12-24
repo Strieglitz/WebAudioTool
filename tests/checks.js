@@ -410,6 +410,50 @@ export const CHECKS = {
     assert.ok(await page.$eval(play(fresh), (b) => !b.disabled), 'mit einem Schlag muss er abspielbar sein');
   },
 
+  'Baustein auf der Karte duplizieren': async (page) => {
+    const cards = () => page.$$eval('#library .card[data-id]', (all) => all.map((c) => ({
+      id: c.dataset.id, name: c.querySelector('.card-name').textContent, color: c.style.getPropertyValue('--c'),
+    })));
+    const dup = (id) => page.click(`#library [data-id="${id}"] .card-dup`);
+    const before = await cards();
+    const from = before[0];
+
+    // Die Kopie liegt direkt neben dem Original, hat eine eigene Farbe, und der Editor bleibt zu.
+    await dup(from.id);
+    let now = await cards();
+    const copy = now[1];
+    assert.equal(copy.name, `${from.name} Kopie`);
+    assert.notEqual(copy.color, from.color, 'die Kopie hat dieselbe Farbe');
+    assert.deepEqual(now.filter((c) => c.id !== copy.id), before, 'die anderen Karten haben sich verändert');
+    assert.ok(await page.$eval('#editor', (el) => el.hidden), 'der Editor ist aufgegangen');
+    const { name: n1, color: c1, ...original } = (await saved(page)).bausteine[from.id];
+    const { name: n2, color: c2, ...copied } = (await saved(page)).bausteine[copy.id];
+    assert.deepEqual(copied, original, 'in der Kopie ist etwas anderes drin');
+    await hears(page, 'Kopie', () => page.click(`#library [data-id="${copy.id}"] .card-play`));
+    await page.click(`#library [data-id="${copy.id}"] .card-play`);
+
+    // Kopie einer Kopie: der Name bleibt kurz und eindeutig. Ein angefangenes Umbenennen geht nicht verloren.
+    await page.click(`#library [data-id="${before[1].id}"] .card-pen`);
+    await page.keyboard.type('Neuer Name');
+    await dup(copy.id);
+    now = await cards();
+    assert.equal(now[2].name, `${from.name} Kopie 2`);
+    assert.equal(now.find((c) => c.id === before[1].id).name, 'Neuer Name');
+
+    // Eigenständig: ein Schlag in der Kopie ändert das Original nicht.
+    await page.click(`#library [data-id="${copy.id}"] .card-curve`);
+    await page.waitForSelector('.ed-drums .cell');
+    await scrolled(page);
+    await page.click('.ed-drums .cell');
+    const { bausteine } = await saved(page);
+    assert.notDeepEqual(bausteine[copy.id].pattern, original.pattern, 'der Schlag ist nicht in der Kopie');
+    assert.deepEqual(bausteine[from.id].pattern, original.pattern, 'das Original hat sich mitverändert');
+
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id]');
+    assert.deepEqual(await cards(), now, 'nach dem Neuladen anders');
+  },
+
   'Baustein auf der Karte löschen': async (page) => {
     const ids = () => page.$$eval('#library .card[data-id]', (all) => all.map((c) => c.dataset.id));
     const asking = () => page.$$eval('.card-ask', (all) => all.length);

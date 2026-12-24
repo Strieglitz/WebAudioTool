@@ -697,19 +697,32 @@ function freshColor(song) {
   return COLORS.reduce((best, c) => (used(c) < used(best) ? c : best));
 }
 
+// „Kick“ -> „Kick Kopie“ -> „Kick Kopie 2“, auch wenn man eine Kopie kopiert.
+function copyName(song, name) {
+  const base = name.replace(/ Kopie( \d+)?$/, '') + ' Kopie';
+  const names = new Set(Object.values(song.bausteine).map((b) => b.name));
+  if (!names.has(base)) return base;
+  for (let n = 2; ; n++) if (!names.has(`${base} ${n}`)) return `${base} ${n}`;
+}
+
+// Neuer leerer Baustein ganz hinten, oder eine eigenständige Kopie von `from` direkt dahinter. Gibt die id zurück.
 export function newBaustein(song, from) {
   let id;
   do { id = 'b' + song.nextId++; } while (song.bausteine[id]);
   const count = Object.keys(song.bausteine).length + 1;
   let b;
   if (from) {
-    b = { name: from.name + ' Kopie', color: from.color, steps: from.steps,
+    b = { name: copyName(song, from.name), color: freshColor(song), steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
       notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), fxCurves: structuredClone(from.fxCurves), hitFx: structuredClone(from.hitFx), volume: from.volume };
   } else {
     b = { name: 'Baustein ' + count, color: freshColor(song), steps: 16, instruments: [] };
   }
+  const all = Object.entries(song.bausteine);
+  const behind = from ? all.slice(all.findIndex(([, x]) => x === from) + 1) : [];
   song.bausteine[id] = normalize(b);
+  // Die Reihenfolge der Karten ist die der Einträge: was hinter dem Original kam, rückt hinter die Kopie.
+  for (const [key, x] of behind) { delete song.bausteine[key]; song.bausteine[key] = x; }
   resolveAll(song);
   return id;
 }
