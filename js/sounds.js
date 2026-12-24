@@ -20,6 +20,8 @@ export class Sound {
     this.tempo = 150;   // für Effekte, die im Takt laufen
     this.kitBuffers = new Map(); // ausgerechnete Sounds aus dem Baukasten
     this.kitTails = {};          // was von ihnen gerade noch klingt
+    this.owner = null;           // mitgehörter Baustein, zu dem die nächsten Klänge gehören (siehe silence)
+    this.owned = [];             // seine Klänge: { owner, gain, t }
   }
 
   // Jeder Sound hat einen eigenen Lautstärke-Regler (GainNode) vor der Summe.
@@ -251,13 +253,28 @@ export class Sound {
   // Einen einzelnen Klang zur Zeit until abschneiden, ganz kurz ausgeblendet, damit es nicht knackt. fadeIn: genauso weich anfangen.
   // Echo und Hall liegen dahinter und klingen noch nach.
   _cut(to, t, until, fadeIn = false) {
-    if (until === Infinity && !fadeIn) return to;
+    if (until === Infinity && !fadeIn && !this.owner) return to;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(fadeIn ? 0 : 1, t);
     if (fadeIn) g.gain.linearRampToValueAtTime(1, t + 0.005);
     if (until !== Infinity) g.gain.setTargetAtTime(0, Math.max(until, t + 0.005), 0.004);
     g.connect(to);
+    if (this.owner) {
+      const now = this.ctx.currentTime;
+      this.owned = this.owned.filter((x) => now - x.t < OWNED_SEC);
+      this.owned.push({ owner: this.owner, gain: g.gain, t });
+    }
     return g;
+  }
+
+  // Alles sofort ausblenden, was von diesem mitgehörten Baustein noch klingt oder schon geplant ist.
+  silence(owner) {
+    for (const x of this.owned) {
+      if (x.owner !== owner) continue;
+      x.gain.cancelScheduledValues(0);
+      x.gain.setTargetAtTime(0, this.ctx.currentTime, 0.01);
+    }
+    this.owned = this.owned.filter((x) => x.owner !== owner);
   }
 
   // gain: Lautstärke dieses Schlags (aus der Lautstärke des Bausteins), 1 = normal.
@@ -900,6 +917,8 @@ const KIT_SECONDS = 120;
 
 // Länger klingt kein Schlag, und kein Ton nach seinem Ende. So weit laufen Effekt-Kurven mit.
 const RING_SEC = 5;
+// So lange kann ein mitgehörter Klang höchstens dauern: 16 Takte bei 60 BPM und sein Ausklang.
+const OWNED_SEC = 64 + RING_SEC;
 
 // So lang ist ein Ton von Bass und Synth beim Anhören.
 export const NOTE_SEC = 0.5;
