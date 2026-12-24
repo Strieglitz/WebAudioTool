@@ -740,6 +740,53 @@ export const CHECKS = {
     assert.deepEqual((await saved()).slice(0, 2), [['Mein Intro', 0, 8], ['Teil 2', 8, 16]]);
   },
 
+  'Abschnitt mit Strg samt Bausteinen verschieben': async (page) => {
+    // Song mit 64 Takten, „Pause“ von Takt 20 bis 28. Zahlen sind Takte ab 0.
+    const clips = { davor: [16, 4], ragtHinein: [18, 4], drin: [22, 1], ragtHinaus: [27, 4], danach: [28, 4] };
+    await page.evaluate((places) => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const key = `webaudiotool.song.${current}`;
+      const block = (bars) => ({ name: `B${bars}`, symbol: '🥁', color: '#ff4d6d', steps: bars * 16, pattern: { kick: [1] } });
+      localStorage.setItem(key, JSON.stringify({
+        ...JSON.parse(localStorage.getItem(key)), songBars: 64, free: {}, bausteine: { b1: block(1), b4: block(4) },
+        sections: [{ name: 'Pause', from: 20, to: 28 }],
+        clips: Object.values(places).map(([bar, len], i) => ({ track: `e${i + 1}`, baustein: `b${len}`, start: bar * 4 })),
+      }));
+    }, clips);
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const state = async () => {
+      await wait(500); // gespeichert wird kurz danach
+      return page.evaluate(() => {
+        const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+        const song = JSON.parse(localStorage.getItem(`webaudiotool.song.${current}`));
+        return [song.sections[0].from, ...song.clips.map((c) => c.start / 4)];
+      });
+    };
+    const box = await (await page.$('#timeline')).boundingBox();
+    const drag = async (from, to, during = async () => {}) => {
+      const x = (bar) => box.x + (bar * box.width) / 64;
+      await page.mouse.move(x(from), box.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(x(to), box.y + 10, { steps: 5 });
+      await during();
+      await page.mouse.up();
+    };
+
+    await drag(24, 26);
+    assert.deepEqual(await state(), [22, 16, 18, 22, 27, 28], 'ohne Strg bewegt sich nur der Abschnitt');
+    await drag(26, 24);
+
+    await page.keyboard.down('Control');
+    await drag(24, 40, () => page.keyboard.up('Control')); // Strg vor der Maus losgelassen
+    assert.deepEqual(await state(), [36, 16, 34, 38, 43, 28], 'mit Strg gehen genau die berührten Bausteine mit');
+
+    // Strg erst beim Ziehen gedrückt, und nicht über den Anfang vom Song hinaus: der Abstand bleibt.
+    await drag(40, 1, () => page.keyboard.down('Control'));
+    await page.keyboard.up('Control');
+    assert.deepEqual(await state(), [2, 16, 0, 4, 9, 28]);
+  },
+
   ...Object.fromEntries(['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths'].map((tab) => [`Alle Sounds unter „${tab}“ sind zu hören`, async (page) => {
     await press(page, tab, '#sound-tabs');
     const ids = await page.$$eval('#sound-list .sound-card', (all) => all.map((c) => c.dataset.id));

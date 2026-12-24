@@ -8,7 +8,7 @@
 import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
 import { drawSteps } from './preview.js';
-import { addSectionAt, gapAt, insertSection, moveEdge, moveSection, sectionAt, sectionColor } from './sections.js';
+import { addSectionAt, clipsIn, gapAt, insertSection, moveEdge, moveSection, moveWithClips, sectionAt, sectionColor } from './sections.js';
 import { badgesOf, cutOf, edgeOf, placeBeats, pullEdge, pullFill, speedOf, startEdge, startFill, twinOf, volumeOf } from './placement.js';
 
 const RULER_H = 50;       // Höhe von Abschnitten + Takt-Lineal
@@ -401,7 +401,7 @@ export class Timeline {
     });
     const end = (e) => {
       if (this.top) {
-        if (this.top.pointerId === e.pointerId) this._endTop(e.type === 'pointerup');
+        if (this.top.pointerId === e.pointerId) this._endTop(e);
         return;
       }
       if (paint && paint.pointerId === e.pointerId) {
@@ -519,7 +519,7 @@ export class Timeline {
     if (e.offsetY >= SECTION_H) top.kind = 'seek';
     else {
       const hit = this.sectionHit(e.offsetX);
-      if (hit) Object.assign(top, { kind: hit.part, section: hit.section, offset: bar - hit.section.from });
+      if (hit) Object.assign(top, { kind: hit.part, section: hit.section, offset: bar - hit.section.from, home: hit.section.from, clips: clipsIn(this.song, hit.section) });
       else Object.assign(top, { kind: 'new', bar: Math.floor(bar), gap: gapAt(this.song, bar) });
     }
     this.top = top;
@@ -547,10 +547,15 @@ export class Timeline {
       top.section ||= insertSection(this.song, top.bar, top.bar + 1);
       top.section.from = Math.min(at, top.bar);
       top.section.to = Math.max(at, top.bar) + 1;
-    } else if (top.kind === 'move') moveSection(this.song, top.section, Math.round(bar - top.offset));
-    else moveEdge(this.song, top.section, top.kind, Math.round(bar));
+    } else if (top.kind === 'move') {
+      // Mit Strg gehen die Bausteine mit. Einmal gedrückt gilt es bis zum Loslassen der Maus, egal was man zuerst loslässt.
+      top.carry ||= e.ctrlKey || e.metaKey;
+      const from = Math.round(bar - top.offset);
+      if (top.carry) moveWithClips(this.song, top.section, from, top.clips, top.home);
+      else moveSection(this.song, top.section, from);
+    } else moveEdge(this.song, top.section, top.kind, Math.round(bar));
     top.changed = true;
-    this.onSectionHover({ section: top.section, clientX: e.clientX, clientY: e.clientY, dragging: true });
+    this.onSectionHover({ section: top.section, clientX: e.clientX, clientY: e.clientY, dragging: true, moving: top.kind === 'move', carried: top.carry ? top.clips.length : null });
     this.requestDraw();
   }
 
@@ -573,8 +578,11 @@ export class Timeline {
     });
   }
 
-  _endTop(released) {
+  _endTop(e) {
     const { top } = this;
+    const released = e.type === 'pointerup';
+    // Strg erst gedrückt, als die Maus schon still stand.
+    if (released && top.kind === 'move' && top.moved && !top.carry && (e.ctrlKey || e.metaKey)) { top.last.ctrlKey = true; this._applyTop(); }
     this.top = null;
     if (top.kind === 'seek') { this.onSeekEnd(); return; }
     this.onSectionHover(null);
@@ -945,7 +953,7 @@ export class Timeline {
       const h = this.rowHeight - pad * 2;
       const gap = x1 - x0 > 6 ? 1 : 0;
       const bw = Math.max(1, x1 - x0 - gap);
-      const sel = this.selection.has(clip);
+      const sel = this.selection.has(clip) || (this.top?.carry && this.top.clips.some((c) => c.clip === clip)); // geht gerade mit seinem Abschnitt mit
       const dim = hoverId && hoverId !== clip.baustein && !sel;
       const isHover = hoverId === clip.baustein;
       // Gekürzt: der ganze Baustein wird an seiner Stelle gezeichnet, zu sehen ist nur der Ausschnitt.
