@@ -61,10 +61,11 @@ const SECTIONS = [
     ] },
     { name: 'Ändern', rows: [
       ['Baustein ziehen', 'Umsetzen, auch mehrere auf einmal'],
-      ['Linken oder rechten Rand ziehen', 'Nach außen: in diese Richtung duplizieren. Zurück: wieder wegnehmen'],
-      ['`Alt` + ziehen', 'Dasselbe, egal wo man den Baustein anfasst'],
+      ['Rand nach innen ziehen', 'Kürzen, nur an dieser Stelle. Rastet auf Beats ein, mit `Strg` oder `Alt` auf Steps. Der Rest ist nur ausgeblendet und kommt beim Rausziehen zurück'],
+      ['Rand nach außen ziehen', 'Ab der vollen Länge in diese Richtung duplizieren. Zurück: wieder wegnehmen'],
+      ['`Alt` + ziehen', 'Duplizieren, egal wo man den Baustein anfasst'],
       ['Rechtsklick', 'Baustein entfernen'],
-      ['Leiste unten', 'Erscheint bei einer Auswahl: Lautstärke und Tempo nur für diese Stellen (Knöpfe oder selbst eintippen, z. B. 0,33 oder 3), Ersetzen, Wiederholen'],
+      ['Leiste unten', 'Erscheint bei einer Auswahl: Lautstärke, Tempo (Knöpfe oder selbst eintippen, z. B. 0,33 oder 3) und Länge (ganz, ½ oder ¼) nur für diese Stellen, Ersetzen, Wiederholen'],
     ] },
     { name: 'Ebenen', rows: [
       ['„+ Ebene“', 'Neue Ebene anlegen (links unter der letzten)'],

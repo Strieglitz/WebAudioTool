@@ -248,19 +248,33 @@ export class Sound {
     return input;
   }
 
+  // Einen einzelnen Klang zur Zeit until abschneiden, ganz kurz ausgeblendet, damit es nicht knackt. fadeIn: genauso weich anfangen.
+  // Echo und Hall liegen dahinter und klingen noch nach.
+  _cut(to, t, until, fadeIn = false) {
+    if (until === Infinity && !fadeIn) return to;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(fadeIn ? 0 : 1, t);
+    if (fadeIn) g.gain.linearRampToValueAtTime(1, t + 0.005);
+    if (until !== Infinity) g.gain.setTargetAtTime(0, Math.max(until, t + 0.005), 0.004);
+    g.connect(to);
+    return g;
+  }
+
   // gain: Lautstärke dieses Schlags (aus der Lautstärke des Bausteins), 1 = normal.
   // tune: Klang-Regler für diesen Schlag (siehe tune.js), fehlt = Original. fx: Effekte (siehe live-fx.js).
-  play(id, time, gain = 1, tune = undefined, fx = undefined) {
+  // until: zu dieser Zeit abschneiden. skip: die ersten Sekunden weglassen, das geht nur bei Klang-Dateien, alles andere bleibt dann still.
+  play(id, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, skip = 0) {
     const ctx = this.ensure();
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const from = sourceOf(id, tune);
     const pitch = pitchFactor(from.tune), len = lengthFactor(from.tune), hard = from.tune?.hard;
     const smp = this.sampleBuffers[from.id];
-    if (smp) { this._sample(ctx, t, smp, pitch, len, this._target(id, gain, hard, 'sample', fx, t, smp.duration / pitch)); return; }
-    if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._target(id, gain, hard, KITS[from.kit].cat, fx, t, RING_SEC * len)); return; }
+    if (skip && !(smp && skip * pitch < smp.duration * Math.min(1, len))) return;
+    if (smp) { this._sample(ctx, t, smp, pitch, len, this._cut(this._target(id, gain, hard, 'sample', fx, t, smp.duration / pitch), t, until, skip > 0), skip * pitch); return; }
+    if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._cut(this._target(id, gain, hard, KITS[from.kit].cat, fx, t, RING_SEC * len), t, until)); return; }
     const def = DRUM_BY_ID[from.id];
     if (!def) return; // Sample noch nicht geladen
-    this.dest = this._target(id, gain, hard, def.cat, fx, t, RING_SEC * len);
+    this.dest = this._cut(this._target(id, gain, hard, def.cat, fx, t, RING_SEC * len), t, until);
     if (def.engine) this['_engine_' + def.engine](ctx, t, tuneParams(def.engine, def.params, pitch, len));
     else this[from.id](ctx, t, pitch, len);
   }
@@ -320,8 +334,8 @@ export class Sound {
     return src;
   }
 
-  // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden.
-  playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined) {
+  // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden. until: siehe play().
+  playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined, until = Infinity) {
     const ctx = this.ensure();
     const from = sourceOf(soundId, tune);
     const syn = SYNTH_BY_ID[from.id];
@@ -332,14 +346,14 @@ export class Sound {
       const start = Math.max(time ?? ctx.currentTime, ctx.currentTime);
       // Auf Millisekunden gerundet, damit gleich lange Töne nur einmal ausgerechnet werden.
       const sec = Math.max(0.05, Math.round(dur * 1000) / 1000);
-      this._kit(ctx, start, soundId, { kit, params }, pitch, lengthFactor(from.tune), this._target(soundId, gain, from.tune?.hard, KITS[kit].cat, fx, start, (sec + RING_SEC) * lengthFactor(from.tune)), sec);
+      this._kit(ctx, start, soundId, { kit, params }, pitch, lengthFactor(from.tune), this._cut(this._target(soundId, gain, from.tune?.hard, KITS[kit].cat, fx, start, (sec + RING_SEC) * lengthFactor(from.tune)), start, until), sec);
       return;
     }
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const f = syn.root * Math.pow(2, p / 12) * pitchFactor(from.tune);
     const stretch = lengthFactor(from.tune);
-    this.dest = this._target(soundId, gain, from.tune?.hard, syn.type, fx, t, (dur + RING_SEC) * stretch);
+    this.dest = this._cut(this._target(soundId, gain, from.tune?.hard, syn.type, fx, t, (dur + RING_SEC) * stretch), t, until);
     const len = Math.max(0.05, dur * stretch);
     if (syn.engine) this._engine_synth(ctx, t, f, len, tuneParams('synth', syn.params, 1, stretch));
     else this['_syn_' + from.id](ctx, t, f, len, stretch);

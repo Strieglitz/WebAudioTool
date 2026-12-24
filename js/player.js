@@ -3,9 +3,9 @@
 
 import { INSTRUMENTS } from './instruments.js';
 import { STEPS_PER_BEAT } from './data.js';
-import { speedOf, volumeOf } from './placement.js';
+import { cutOf, speedOf, volumeOf } from './placement.js';
 import { tuneKey } from './tune.js';
-import { fxKey, paceFx } from './live-fx.js';
+import { fxKey, paceFx, skipFx } from './live-fx.js';
 
 const LOOKAHEAD = 0.12; // Sekunden im Voraus planen
 const TICK_MS = 25;
@@ -82,40 +82,55 @@ export class Player {
     // at = Position innerhalb dieses Steps (0 bis 1); durch das Tempo einer Stelle auch zwischen den Steps.
     const hits = new Map();
     // Derselbe Klang mit anderen Klang-Reglern oder Effekten zählt als eigener.
-    const hitAt = (id, at, v, tune, fx) => {
-      const key = `${id}|${at}|${tuneKey(tune)}|${fxKey(fx)}`;
-      if (v > (hits.get(key)?.v || 0)) hits.set(key, { id, at, v, tune, fx });
+    // until: hier wird er abgeschnitten, skip: so viel von seinem Anfang fehlt (beides in Steps, nur bei gekürzten Clips).
+    const hitAt = (id, at, v, tune, fx, until = Infinity, skip = 0) => {
+      const key = `${id}|${at}|${tuneKey(tune)}|${fxKey(fx)}|${skip}`;
+      const old = hits.get(key);
+      if (v > (old?.v || 0) || (v === old?.v && until > old.until)) hits.set(key, { id, at, v, tune, fx, until, skip });
     };
     const notes = new Map(); // Bass/Synth-Töne, die hier anfangen (doppelte nur einmal)
     // Alles spielen, was von diesem Baustein in den aktuellen Step fällt. local = Steps seit seinem Start.
-    const add = (b, local, speed, vol) => {
+    // cut: der gespielte Ausschnitt { from, to }, in Steps des Bausteins.
+    const add = (b, local, speed, vol, cut = { from: 0, to: b.steps }) => {
       // Eine Stelle kann auch mitten in einem Step anfangen (z. B. hinter einer mit Tempo 3), dann ist local erst negativ.
       // Die Grenzen liegen einen Hauch früher, damit Rundungsfehler keinen Schlag verschlucken oder verdoppeln.
-      const start = local * speed, from = start - 1e-5, to = (local + 1) * speed - 1e-5;
-      if (to <= 0) return;
+      const start = cut.from + local * speed, from = Math.max(start, cut.from) - 1e-5, to = Math.min(start + speed, cut.to) - 1e-5;
+      if (to <= from) return;
+      const until = cut.to < b.steps ? (cut.to - start) / speed : Infinity;
       const atOf = (s) => Math.max(0, Math.round(((s - start) / speed) * 1e4) / 1e4);
+      const noteAt = (n, gone) => {
+        const note = { sound: n.sound, p: n.p, len: (n.len - gone) / speed, vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: paceFx(skipFx(n.fx, gone), speed), until };
+        const key = `${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`;
+        if (note.vol > 0 && !(notes.get(key)?.until >= until)) notes.set(key, note);
+      };
       for (let i = Math.max(0, Math.floor(from)); i < to && i < b.steps; i++) {
         for (const h of b.hitsAt[i] || []) {
-          if (h.s >= from && h.s < to) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, paceFx(h.fx, speed));
+          if (h.s >= from && h.s < to) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, paceFx(h.fx, speed), until);
         }
         for (const n of b.notesAt[i] || []) {
-          if (n.s < from || n.s >= to) continue;
-          const note = { sound: n.sound, p: n.p, len: n.len / speed, vol: n.vol * vol, at: atOf(n.s), tune: n.tune, fx: paceFx(n.fx, speed) };
-          if (note.vol > 0) notes.set(`${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`, note);
+          if (n.s >= from && n.s < to) noteAt(n, 0);
         }
       }
+      // Fehlt der Anfang, klingt am Schnitt weiter, was davor angefangen hat: lange Töne und Aufnahmen.
+      if (!cut.from || start > cut.from + 1e-5) return;
+      for (const h of b.hits) {
+        if (h.s >= from) break;
+        const gone = cut.from - h.s;
+        hitAt(h.id, atOf(cut.from), h.v * vol, h.tune, paceFx(skipFx(h.fx, gone), speed), until, gone / speed);
+      }
+      for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > cut.from + 1e-5) noteAt(n, cut.from - n.s);
     };
     if (this.mode === 'baustein') {
       const b = bausteine[this.bausteinId];
       if (b) add(b, step % b.steps, 1, 1);
     } else {
-      for (const clip of clips) add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip));
+      for (const clip of clips) add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cutOf(this.song, clip));
       // Sound-Ebene: einzelne Schläge direkt im Song.
       for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
     }
     const sec = this.secPerStep;
-    for (const h of hits.values()) this.sound.play(h.id, time + h.at * sec, h.v, h.tune, paceFx(h.fx, 1 / sec));
-    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, paceFx(n.fx, 1 / sec));
+    for (const h of hits.values()) this.sound.play(h.id, time + h.at * sec, h.v, h.tune, paceFx(h.fx, 1 / sec), time + h.until * sec, h.skip * sec);
+    for (const n of notes.values()) this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, paceFx(n.fx, 1 / sec), time + n.until * sec);
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.

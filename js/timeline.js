@@ -9,13 +9,15 @@ import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
 import { drawSteps } from './preview.js';
 import { addSectionAt, clipsIn, gapAt, insertSection, moveEdge, moveSection, moveWithClips, sectionAt, sectionColor } from './sections.js';
-import { badgesOf, placeBeats, pullFill, speedOf, startFill, twinOf, volumeOf } from './placement.js';
+import { badgesOf, cutOf, edgeOf, placeBeats, pullEdge, pullFill, speedOf, startEdge, startFill, twinOf, volumeOf } from './placement.js';
 
 const RULER_H = 50;       // Höhe von Abschnitten + Takt-Lineal
 const START_COLOR = '#7ee0a1'; // Startpunkt fürs Abspielen
 const FLAG_H = 16;       // Fähnchen „Start“ im Lineal
 const SECTION_H = 24;    // Streifen ganz oben mit Intro, Aufbau, Drop …
 const EDGE_PX = 7;       // so breit ist der Rand eines Abschnitts zum Anfassen
+const SNAP_PX = 6;       // so nah springt ein gezogener Rand auf ganze Bausteine
+const CUT_PX = 60;       // ab dieser Breite kann man auch mitten in einer Reihe den linken Rand anfassen
 const SCROLL_PX = 16;    // so nah am Rand läuft die Ansicht beim Ziehen mit
 const MIN_PX_PER_BEAT_LIMIT = 0.5;
 const MAX_PX_PER_BEAT = 480; // so nah, dass man einzelne Sechzehntel sieht
@@ -50,6 +52,7 @@ export class Timeline {
     this.hover = null;      // Clip unter der Maus
     this.ghost = null;      // Vorschau beim Hineinziehen { baustein, track, start }
     this.playBeat = null;   // Abspielposition
+    this.edge = null;       // Clip, der gerade am Rand gezogen wird { …startEdge(), x0, offset, moved }
     this.top = null;        // Ziehen oben im Lineal oder bei den Abschnitten
     this.view = 'curve';    // 'curve' = Lautstärke-Kurve, 'steps' = Mini-Raster in den Bausteinen
     this.cursorBeat = 0;    // Startpunkt fürs Abspielen
@@ -252,7 +255,7 @@ export class Timeline {
     const pointers = new Map();
     let lastPinch = null;
     let move = null; // Clip(s), die gerade gezogen werden
-    let fill = null; // Clip am linken oder rechten Rand (oder mit Alt) aufziehen: füllt mit Wiederholungen
+    let fill = null; // Clip mit Alt aufziehen: füllt mit Wiederholungen
     let paint = null; // Malen in der Sound-Ebene { value, pointerId }
     let boxing = null; // Auswahl-Kästchen { pointerId, add, base }
     c.addEventListener('pointerdown', (e) => {
@@ -285,11 +288,17 @@ export class Timeline {
       c.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
       const clip = pointers.size === 1 && e.button === 0 ? this.clipAt(e.offsetX, e.offsetY) : null;
-      const left = clip && !e.altKey && this.atLeftEdge(clip, e.offsetX);
-      if (clip && (e.altKey || left || this.atRightEdge(clip, e.offsetX))) {
-        // Aufziehen: am linken oder rechten Rand anfassen (oder mit Alt irgendwo) und nach außen ziehen.
-        // Mit Alt entscheidet bei einem einzelnen Clip die Maus, ob es nach links oder rechts geht.
-        fill = startFill(this.song, this.song.clips, clip, left ? -1 : 1, e.altKey);
+      const dir = !clip || e.altKey ? 0 : this.atLeftEdge(clip, e.offsetX) ? -1 : this.atRightEdge(clip, e.offsetX) ? 1 : 0;
+      if (dir) {
+        // Am Rand: nach innen ziehen kürzt, nach außen dupliziert.
+        const offset = edgeOf(this.song, clip, dir) - (this.startBeat + e.offsetX / this.pxPerBeat);
+        this.edge = { ...startEdge(this.song, this.song.clips, clip, dir), x0: e.offsetX, offset, moved: false };
+        move = null;
+        this.select([clip]);
+        this.onHover(null);
+      } else if (clip && e.altKey) {
+        // Mit Alt irgendwo anfassen und aufziehen. Bei einem einzelnen Clip entscheidet die Maus, ob es nach links oder rechts geht.
+        fill = startFill(this.song, this.song.clips, clip, 1, true);
         move = null;
         this.select([clip]);
         this.onHover(null);
@@ -335,7 +344,17 @@ export class Timeline {
       }
       const cur = { x: e.offsetX, y: e.offsetY };
       pointers.set(e.pointerId, cur);
-      if (fill && pointers.size === 1) {
+      if (this.edge && pointers.size === 1) {
+        const { edge } = this;
+        if (!edge.moved && Math.abs(e.offsetX - edge.x0) <= 3) return;
+        edge.moved = true;
+        const beat = this.startBeat + e.offsetX / this.pxPerBeat + edge.offset;
+        if (pullEdge(this.song, this.song.clips, edge, beat, this.songBeats, Math.min(snapOf(e), 1), SNAP_PX / this.pxPerBeat)) {
+          this.selection = new Set(edge.shown);
+          this.onSelect();
+          this.requestDraw();
+        }
+      } else if (fill && pointers.size === 1) {
         // Höchstens bis Anfang oder Ende vom Song.
         if (pullFill(this.song.clips, fill, this.startBeat + e.offsetX / this.pxPerBeat, this.songBeats)) {
           this.selection = new Set([fill.first, ...fill.copies]);
@@ -402,6 +421,12 @@ export class Timeline {
           boxing = null;
           this.box = null;
           this.requestDraw();
+        }
+        if (this.edge) {
+          const { state, first } = this.edge;
+          this.edge = null;
+          this.requestDraw();
+          if (state !== first) this.onChange();
         }
         if (fill) {
           if (fill.changed) this.onChange();
@@ -632,7 +657,7 @@ export class Timeline {
     return null;
   }
 
-  // Ist die Maus am rechten Rand eines Clips (dort kann man ihn aufziehen)?
+  // Ist die Maus am rechten Rand eines Clips (dort kann man ihn kürzen und aufziehen)?
   atRightEdge(clip, x) {
     const len = placeBeats(this.song, clip);
     const x1 = this._x(clip.start + len);
@@ -640,12 +665,12 @@ export class Timeline {
     return x >= x1 - Math.min(10, Math.max(4, w * 0.35)) && x <= x1 + 1;
   }
 
-  // Dasselbe am linken Rand. Innerhalb einer Reihe gleicher Clips zählt nur der ganz linke,
-  // sonst würde man beim Verschieben aus Versehen die davor wegnehmen.
+  // Dasselbe am linken Rand. Innerhalb einer Reihe gleicher Clips zählt bei schmalen nur der ganz linke,
+  // sonst bliebe zwischen beiden Rändern kaum Platz zum Verschieben.
   atLeftEdge(clip, x) {
     const x0 = this._x(clip.start);
     const w = placeBeats(this.song, clip) * this.pxPerBeat;
-    return x <= x0 + Math.min(10, w * 0.25) && !twinOf(this.song, this.song.clips, clip, -1);
+    return x <= x0 + Math.min(10, w * 0.25) && (w >= CUT_PX || !twinOf(this.song, this.song.clips, clip, -1));
   }
 
   _updateHover(x, y, clientX, clientY) {
@@ -795,10 +820,12 @@ export class Timeline {
       const b = this.song.bausteine[clip.baustein];
       const cs = clip.start * STEPS_PER_BEAT;
       const speed = speedOf(clip);
-      if (cs > last || cs + b.steps / speed < first) continue;
+      const { from, to } = cutOf(this.song, clip);
+      if (cs > last || cs + (to - from) / speed < first) continue;
       ctx.fillStyle = withAlpha(b.color, 0.55);
       for (const hit of b.hits) {
-        const s = cs + hit.s / speed;
+        if (hit.s < from - 1e-5 || hit.s >= to - 1e-5) continue;
+        const s = cs + (hit.s - from) / speed;
         if (s < first || s > last) continue;
         ctx.fillRect(this._x(s / STEPS_PER_BEAT), rowY(rowOf[hit.id]) + 1, Math.max(1, cw * Math.min(1, hit.w / speed)), rh - 2);
       }
@@ -929,7 +956,21 @@ export class Timeline {
       const sel = this.selection.has(clip) || (this.top?.carry && this.top.clips.some((c) => c.clip === clip)); // geht gerade mit seinem Abschnitt mit
       const dim = hoverId && hoverId !== clip.baustein && !sel;
       const isHover = hoverId === clip.baustein;
+      // Gekürzt: der ganze Baustein wird an seiner Stelle gezeichnet, zu sehen ist nur der Ausschnitt.
+      const { from, to } = cutOf(this.song, clip);
+      const stepW = bw / (to - from), fullX = x0 - from * stepW, fullW = b.steps * stepW;
 
+      if (this.edge && sel && fullW > bw + 1) {
+        // Beim Ziehen am Rand sieht man, was ausgeblendet ist.
+        ctx.save();
+        roundRect(ctx, fullX + 0.5, y + 0.5, fullW - 1, h - 1, Math.min(6, fullW / 2));
+        ctx.fillStyle = withAlpha(b.color, 0.08);
+        ctx.fill();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = withAlpha(b.color, 0.6);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.save();
       ctx.globalAlpha = dim ? 0.35 : 1;
       roundRect(ctx, x0, y, bw, h, Math.min(6, bw / 2));
@@ -940,11 +981,11 @@ export class Timeline {
       if (this.view === 'steps') {
         // Mini-Raster: was im Baustein angeklickt ist
         const top = bw > 18 ? y + 21 : y + 3;
-        drawSteps(ctx, this.song, b, x0 + 1, top, bw - 2, y + h - 3 - top);
+        drawSteps(ctx, this.song, b, fullX + 1, top, fullW - 2, y + h - 3 - top);
       } else {
         // Lautstärke-Kurve
-        this._drawCurve(b, x0, y, bw, h, isHover, volumeOf(clip));
-        if (b.children.length) this._drawKombiParts(b, x0, y, bw, h);
+        this._drawCurve(b, fullX, y, fullW, h, isHover, volumeOf(clip));
+        if (b.children.length) this._drawKombiParts(b, fullX, y, fullW, h);
       }
 
       // Kopfzeile mit dem Namen, nur wenn Platz ist
@@ -960,6 +1001,14 @@ export class Timeline {
         // Name bleibt am linken Rand sichtbar, auch wenn der Anfang des Clips außerhalb liegt.
         const visibleW = Math.min(x0 + bw, w) - Math.max(x0, 0) - used;
         if (visibleW > 30) ctx.fillText(b.name, Math.max(x0, 0) + used + 5, y + 9.5);
+      }
+      // Schnittkante: gestrichelte helle Linie dort, wo etwas ausgeblendet ist.
+      if (bw > 8) {
+        ctx.fillStyle = '#ffffff';
+        for (let cy = y + 2; cy < y + h; cy += 7) {
+          if (from > 0) ctx.fillRect(x0 + 1, cy, 2, 4);
+          if (to < b.steps) ctx.fillRect(x0 + bw - 3, cy, 2, 4);
+        }
       }
       ctx.restore();
 

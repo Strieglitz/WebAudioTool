@@ -2,10 +2,13 @@
 // sind beide "Stellen". Sie zeigen auf einen Baustein und dürfen eigene Werte haben:
 //   volume: Lautstärke nur hier (1 = normal, 0 bis 1.5),
 //   speed:  Tempo nur hier (1 = normal, 1/32 bis 16, auch krumme Werte wie 1/3). Bei 2 ist die Stelle halb so lang.
+// Clips in der Zeitleiste kann man außerdem kürzen:
+//   from, to: gespielt wird nur dieser Ausschnitt, in Steps des Bausteins. Fehlen sie, geht er vom Anfang bis zum Ende.
+//             Der Rest ist nur ausgeblendet. start ist immer da, wo der Ausschnitt anfängt.
 // Normale Werte werden nicht gespeichert. Verschachtelt multiplizieren sich die Werte.
 // Kommt später eine Eigenschaft dazu (z. B. ein Effekt), gehört sie in propsOf() und cleanProps().
 
-import { STEPS_PER_BEAT } from './data.js';
+import { BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 
 const SPEEDS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8]; // als Knöpfe, alles andere über das Eingabefeld
 const MIN_SPEED = 1 / 32, MAX_SPEED = 16;
@@ -22,8 +25,30 @@ export function propsOf(p) {
   return out;
 }
 
+// Dasselbe für Clips in der Zeitleiste, mit ihrem Ausschnitt.
+export function clipProps(p) {
+  const out = propsOf(p);
+  if (p.from) out.from = p.from;
+  if (p.to) out.to = p.to;
+  return out;
+}
+
 export function sameProps(a, b) {
-  return volumeOf(a) === volumeOf(b) && speedOf(a) === speedOf(b);
+  return volumeOf(a) === volumeOf(b) && speedOf(a) === speedOf(b) && a.from === b.from && a.to === b.to;
+}
+
+// Gespielter Ausschnitt { from, to } in Steps des Bausteins. Ist der Baustein inzwischen kürzer, zählt nur, was noch passt.
+export function cutOf(song, p) {
+  const { steps } = song.bausteine[p.baustein];
+  const from = p.from > 0 && p.from < steps ? p.from : 0;
+  return { from, to: p.to > from && p.to < steps ? p.to : steps };
+}
+
+function setCut(song, p, from, to) {
+  const { steps } = song.bausteine[p.baustein];
+  const round = (v) => Math.round(v * 1e6) / 1e6;
+  if (round(from) > 0) p.from = round(from); else delete p.from;
+  if (round(to) < steps) p.to = round(to); else delete p.to;
 }
 
 // Ungültige und normale Werte entfernen (ändert p selbst, damit Verweise darauf gültig bleiben).
@@ -33,11 +58,15 @@ export function cleanProps(p) {
   if (Number.isFinite(p.speed) && p.speed > 0) p.speed = clampSpeed(p.speed);
   else delete p.speed;
   if (p.speed === 1) delete p.speed;
+  for (const key of ['from', 'to']) if (!(Number.isFinite(p[key]) && p[key] > 0)) delete p[key];
   return p;
 }
 
-// Länge einer Stelle, mit ihrem Tempo.
-export function placeSteps(song, p) { return song.bausteine[p.baustein].steps / speedOf(p); }
+// Länge einer Stelle, mit ihrem Tempo und ihrem Ausschnitt.
+export function placeSteps(song, p) {
+  const { from, to } = cutOf(song, p);
+  return (to - from) / speedOf(p);
+}
 export function placeBeats(song, p) { return placeSteps(song, p) / STEPS_PER_BEAT; }
 
 const clampSpeed = (v) => Math.max(MIN_SPEED, Math.min(MAX_SPEED, v));
@@ -140,9 +169,81 @@ export function pullFill(list, fill, beat, end, over = false) {
   return true;
 }
 
-// Regler für Lautstärke und Tempo. Wird in der Auswahl-Leiste und im Baustein-Editor benutzt.
+// ---------- Clip in der Zeitleiste am Rand ziehen: nach innen kürzen, nach außen duplizieren ----------
+
+// Wo liegt der linke (dir -1) oder rechte Rand?
+export const edgeOf = (song, p, dir) => (dir < 0 ? p.start : p.start + placeBeats(song, p));
+
+// Anfassen. row: die Reihe gleicher Clips, der angefasste ist der letzte, der erste bleibt immer stehen.
+export function startEdge(song, list, p, dir) {
+  const { first, copies } = startFill(song, list, p, dir);
+  const row = [first, ...copies];
+  return { dir, row, before: [...list], was: row.map(({ start, from, to }) => ({ start, from, to })),
+    blocked: !!twinOf(song, list, p, dir), // direkt daneben liegt schon der nächste, da wird nicht dupliziert
+    shown: row, state: '', first: '' };
+}
+
+// Den Rand auf beat ziehen. Erst kommt Ausgeblendetes zurück, ab der vollen Länge wird bis höchstens 0 oder end dupliziert.
+// Nach innen wird gekürzt. Geht es über einen ganzen Clip einer Reihe hinaus, verschwindet er und der davor ist dran.
+// Jedes Mal wird vom Anfang des Ziehens aus gerechnet. snap: Raster in Beats, near: so nah springt der Rand auf ganze Clips.
+// Gibt true zurück, wenn sich etwas geändert hat.
+export function pullEdge(song, list, drag, beat, end, snap, near) {
+  const { dir, row, was } = drag;
+  row.forEach((c, i) => {
+    c.start = was[i].start;
+    setCut(song, c, was[i].from ?? 0, was[i].to ?? Infinity);
+  });
+  const stateOf = (clips) => clips.map((c) => [c.start, c.from, c.to].join()).join('|');
+  drag.first ||= drag.state = stateOf(row);
+  near = Math.min(Math.max(near, snap / 2), placeBeats(song, row[0]) / 2);
+  let kept = row.length;
+  while (kept > 1 && (beat - edgeOf(song, row[kept - 1], -dir)) * dir <= near) kept--;
+
+  const p = row[kept - 1], { from, to } = cutOf(song, p);
+  const perBeat = STEPS_PER_BEAT * speedOf(p);
+  const still = edgeOf(song, p, -dir); // der andere Rand bleibt stehen
+  const now = placeBeats(song, p);
+  const full = (dir > 0 ? song.bausteine[p.baustein].steps - from : to) / perBeat;
+  const room = dir > 0 ? end - still : still;
+  const max = Math.max(now, Math.min(full, room));
+  const want = (beat - still) * dir;
+  const len = want >= max ? max : [now, max].find((x) => Math.abs(want - x) <= near)
+    ?? Math.max(Math.min(snap, now), Math.min(max, (Math.round(beat / snap) * snap - still) * dir));
+  if (len !== now) {
+    if (dir > 0) setCut(song, p, from, from + len * perBeat);
+    else {
+      setCut(song, p, to - len * perBeat, to);
+      p.start = Math.round((still - len) * 1e9) / 1e9;
+    }
+  }
+  const copies = [];
+  if (kept === row.length && !drag.blocked && len >= full - 1e-6) {
+    const n = Math.min(Math.floor((room - len) / len + 1e-9), Math.ceil((want - len) / len - 0.25));
+    for (let k = 1; k <= n; k++) copies.push({ ...p, start: Math.max(0, p.start + dir * len * k) });
+  }
+  const shown = [...row.slice(0, kept), ...copies], state = stateOf(shown);
+  if (state === drag.state) return false;
+  const gone = new Set(row.slice(kept));
+  list.splice(0, list.length, ...drag.before.filter((c) => !gone.has(c)), ...copies);
+  Object.assign(drag, { shown, state });
+  return true;
+}
+
+// Feld „Länge“: nur diesen Anteil vom ganzen Baustein spielen. Was schon zu hören war, bleibt an seiner Stelle.
+function setPart(song, places, part) {
+  for (const p of places) {
+    const { from } = cutOf(song, p), { steps } = song.bausteine[p.baustein];
+    const next = Math.min(from, steps * (1 - part));
+    setCut(song, p, next, next + steps * part);
+    const start = p.start - (from - next) / speedOf(p) / STEPS_PER_BEAT;
+    p.start = Math.max(0, Math.min(start, song.songBars * BEATS_PER_BAR - placeBeats(song, p)));
+  }
+}
+const PARTS = [[1, 'Ganz', 'Den ganzen Baustein spielen'], [1 / 2, '½', 'Nur die Hälfte spielen, im normalen Tempo'], [1 / 4, '¼', 'Nur ein Viertel spielen, im normalen Tempo']];
+
+// Regler für Lautstärke und Tempo, mit cut auch für die Länge. Wird in der Auswahl-Leiste und im Baustein-Editor benutzt.
 // getPlaces: liefert die Stellen, für die die Regler gerade gelten. Gibt { el, update } zurück.
-export function placementControls({ getSong, getPlaces, onChange }) {
+export function placementControls({ getSong, getPlaces, onChange, cut = false }) {
   const el = document.createElement('div');
   el.className = 'place-props';
   el.innerHTML = `
@@ -154,7 +255,11 @@ export function placementControls({ getSong, getPlaces, onChange }) {
       title="Tempo nur an den ausgewählten Stellen. 2× = doppelt so schnell und halb so lang."><span>Tempo</span>
       <input class="place-speed-own" type="text" inputmode="decimal" autocomplete="off" placeholder="z. B. 0,33" aria-label="Eigenes Tempo"
         title="Eigenes Tempo eintippen, dann Enter: 0,33 oder 1/3 = ein Drittel so schnell, 3 = dreimal so schnell. Von 1/32 bis 16.">
-    </div>`;
+    </div>
+    <div class="place-cut" role="group" aria-label="Länge an dieser Stelle"
+      title="Nur einen Teil spielen, der Rest wird abgeschnitten. Genauer geht es am Rand des Bausteins: nach innen ziehen."><span>Länge</span></div>`;
+  const cutBox = el.querySelector('.place-cut');
+  if (!cut) cutBox.remove();
   const slider = el.querySelector('.place-vol input');
   const own = el.querySelector('.place-speed-own');
   let typed = null; // Stellen, für die gerade ein Tempo eingetippt wird. Ein Klick woandershin ändert die Auswahl, bevor das Feld fertig ist.
@@ -168,6 +273,14 @@ export function placementControls({ getSong, getPlaces, onChange }) {
     val.textContent = places.every((p) => volumeOf(p) === vol) ? Math.round(vol * 100) + ' %' : 'gemischt';
     for (const b of buttons) {
       const on = places.every((p) => speedOf(p) === Number(b.dataset.speed));
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    for (const [i, b] of cutButtons.entries()) {
+      const on = places.every((p) => {
+        const { from, to } = cutOf(getSong(), p);
+        return Math.abs((to - from) / getSong().bausteine[p.baustein].steps - PARTS[i][0]) < 1e-6;
+      });
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     }
@@ -187,6 +300,15 @@ export function placementControls({ getSong, getPlaces, onChange }) {
     b.textContent = speedText(speed);
     b.addEventListener('click', () => apply((places) => setSpeed(getSong(), places, speed)));
     own.before(b);
+    return b;
+  });
+  const cutButtons = !cut ? [] : PARTS.map(([part, label, title]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.title = title;
+    b.addEventListener('click', () => apply((places) => setPart(getSong(), places, part)));
+    cutBox.append(b);
     return b;
   });
   own.addEventListener('input', () => {
