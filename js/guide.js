@@ -51,6 +51,7 @@ const SECTIONS = [
       ['Klick auf einen Abschnitt', 'Name, Farbe, ab hier abspielen, löschen'],
       ['Rand ziehen', 'Länger oder kürzer machen. Liegt der nächste direkt an, geht er mit'],
       ['Mitte ziehen', 'Verschieben, wenn daneben Platz ist. Die Bausteine bleiben, wo sie sind'],
+      ['`Strg` + Mitte ziehen', 'Verschieben und alle Bausteine mitnehmen, die darin liegen oder hineinragen'],
     ] },
     { name: 'Auswählen', rows: [
       ['Klick', 'Einen Baustein auswählen'],
