@@ -83,6 +83,7 @@ const SECTIONS = [
       ['Karte ziehen', 'In die Zeitleiste legen oder in einen offenen Baustein hinein'],
       ['►', 'Baustein anhören, in Schleife. Noch ein Klick oder die Leertaste stoppt'],
       ['✎', 'Umbenennen'],
+      ['„⧉ Duplicate“', 'Eigenständige Kopie direkt daneben, in einer neuen Farbe. Änderungen daran lassen das Original, wie es ist'],
       ['✕', 'Löschen, mit Nachfrage. Verschwindet dann auch überall aus dem Song'],
     ] },
     { name: 'Farbe', rows: [
@@ -130,7 +131,7 @@ const SECTIONS = [
       ['Übers Ende hinaus', 'Ist erlaubt, der Rest wird abgeschnitten'],
       ['Rechtsklick', 'Herausnehmen. Oder Maus darauf und `Entf`'],
     ] },
-  ], note: 'Eine Änderung am Baustein wirkt an jeder Stelle, an der er vorkommt. Soll nur eine Stelle anders sein: „Kopie anlegen“ und dort ersetzen.' },
+  ], note: 'Eine Änderung am Baustein wirkt an jeder Stelle, an der er vorkommt. Soll nur eine Stelle anders sein: Baustein duplizieren und dort ersetzen.' },
 
   { id: 'sounds', title: 'Sounds & Mixer', groups: [
     { name: 'Sound-Bibliothek', rows: [

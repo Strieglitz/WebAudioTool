@@ -830,7 +830,7 @@ function renderLibrary() {
     if (id === editor.id) card.classList.add('editing');
     card.style.setProperty('--c', b.color);
     card.dataset.id = id;
-    card.title = 'Klicken: bearbeiten · ►: anhören · ✎: umbenennen · ✕: löschen · Ziehen: in die Zeitleiste legen';
+    card.title = 'Klicken: bearbeiten · ►: anhören · ✎: umbenennen · ✕: löschen · ⧉: duplizieren · Ziehen: in die Zeitleiste legen';
     const title = document.createElement('div');
     title.className = 'card-title card-title-row';
     const tname = document.createElement('span');
@@ -871,8 +871,21 @@ function renderLibrary() {
     meta.textContent = `${lengthText(b.steps)} · ${uses[id] || 0}× im Song${b.volume !== 1 ? ` · Volume ${Math.round(b.volume * 100)} %` : ''}`;
     meta.title = `Länge: ${lengthFull(b.steps)}`;
     const kind = document.createElement('div');
+    kind.className = 'card-kind';
     kind.textContent = kindText(b) || 'Leer';
-    meta.append(kind);
+    kind.title = kind.textContent;
+    const dup = document.createElement('button');
+    dup.type = 'button';
+    dup.className = 'card-dup';
+    dup.textContent = '⧉ Duplicate';
+    dup.title = 'Eigenständige Kopie direkt daneben anlegen';
+    dup.setAttribute('aria-label', `${b.name} duplizieren`);
+    dup.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
+    dup.addEventListener('click', (e) => { e.stopPropagation(); duplicateCard(id); });
+    const foot = document.createElement('div');
+    foot.className = 'card-foot';
+    foot.append(kind, dup);
+    meta.append(foot);
     if (b.children.length) card.classList.add('kombi-card');
     card.append(title, canvas, meta);
     drawPreview(canvas, song, b, 160, 36, timeline.view);
@@ -947,6 +960,14 @@ function renameCard(id) {
 function finishRename() {
   const input = library.querySelector('.card-rename');
   if (input) input.blur();
+}
+
+// ⧉ auf der Karte: Kopie direkt daneben. Der Editor bleibt, wie er ist, damit man schnell mehrere anlegen kann.
+function duplicateCard(id) {
+  finishRename();
+  const copy = newBaustein(song, song.bausteine[id]);
+  changed();
+  library.querySelector(`.card[data-id="${CSS.escape(copy)}"]`).classList.add('fresh');
 }
 
 // ✕ auf der Karte: die Nachfrage legt sich über die Karte, gelöscht wird erst mit „Löschen“.
