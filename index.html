@@ -39,6 +39,10 @@
     <label class="tempo" title="Tempo in Beats per Minute. Techno ca. 130, Hardtech ca. 150, Gabber ab 170.">
       <input id="tempo" type="number" min="60" max="260" step="1"> <span class="muted">BPM</span>
     </label>
+    <div class="undo-group">
+      <button id="undo" class="btn" type="button" title="Undo: letzten Schritt rückgängig machen (Strg+Z)" aria-label="Undo" disabled>↶</button>
+      <button id="redo" class="btn" type="button" title="Redo: rückgängig gemachten Schritt wiederherstellen (Strg+Y)" aria-label="Redo" disabled>↷</button>
+    </div>
     <div class="mixer-menu">
       <button id="mixer-btn" class="btn" type="button" title="Mixer: Lautstärke pro Sound (Taste M)" aria-expanded="false">Mixer</button>
       <div id="mixer-panel" class="mixer-panel" hidden></div>

@@ -220,8 +220,11 @@ body {
   background: #13161d;
   border-bottom: 1px solid #232733;
 }
-.play-group { display: flex; gap: 0.4rem; }
-#rewind:disabled { opacity: 0.4; cursor: default; }
+.play-group, .undo-group { display: flex; gap: 0.4rem; }
+#rewind:disabled, .undo-group .btn:disabled { opacity: 0.4; cursor: default; }
+.undo-group { gap: 0.2rem; }
+.undo-group .btn { padding-inline: 0.55rem; font-size: 16px; line-height: 1; }
+@media (max-width: 1360px) { .transport { gap: 0.55rem; } }
 .btn.play { min-width: 8.5rem; font-weight: 600; background: #1f6f4a; border-color: #2e9a68; }
 .btn.play:hover { background: #24805a; }
 .btn.play.active { background: #e6e9f0; color: #10121a; border-color: #e6e9f0; }

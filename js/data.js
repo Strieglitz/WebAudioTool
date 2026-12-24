@@ -436,6 +436,19 @@ function serialize(song) {
   };
 }
 
+// Stand des Songs als Text, zum Rückgängig machen. Von eigenen Sounds steht nur die id darin: Wie sie klingen und heißen,
+// gehört zur Sound-Bibliothek und gilt für alle Songs.
+export function snapshot(song) {
+  return JSON.stringify({ name: song.name, ...serialize(song), samples: song.samples.map((s) => s.id) });
+}
+
+// Zurück zum Arbeits-Song. samples: Map mit allen eigenen Sounds, id -> Eintrag.
+export function fromSnapshot(text, id, samples) {
+  const { name, ...raw } = JSON.parse(text);
+  raw.samples = raw.samples.map((sid) => samples.get(sid)).filter(Boolean);
+  return Object.assign(hydrate(raw), { id, name });
+}
+
 export function saveSong(song) {
   const idx = ensureIndex();
   const entry = idx.songs.find((s) => s.id === song.id);
