@@ -102,6 +102,11 @@ export function paceFx(fx, by) {
   return fx?.curves && by !== 1 ? { ...fx, curves: fx.curves.map((c) => ({ ...c, rate: c.rate * by })) } : fx;
 }
 
+// Kurven erst `steps` Steps später anfangen lassen, für einen Klang, dessen Anfang abgeschnitten ist.
+export function skipFx(fx, steps) {
+  return fx?.curves && steps ? { ...fx, curves: fx.curves.map((c) => ({ ...c, at: c.at + steps * c.rate })) } : fx;
+}
+
 // Verlauf aller Effekte während eines Klangs von `sec` Sekunden: [{ at: Sekunden, drive, filter, echo, room, volume }].
 // Zwischen zwei Einträgen ändert sich keine Kurve um mehr als SMOOTH. Ohne Kurven ist es genau ein Eintrag.
 const SMOOTH = 0.05;

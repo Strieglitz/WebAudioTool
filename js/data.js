@@ -30,7 +30,7 @@ import { blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceF
 import { isNewer, listLibrary, soundMeta } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
-import { cleanProps, propsOf, placeBeats, speedOf, volumeOf } from './placement.js';
+import { cleanProps, clipProps, placeBeats, speedOf, volumeOf } from './placement.js';
 import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, currentSongSounds, isSynth, setSongSounds } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
@@ -428,7 +428,7 @@ function serialize(song) {
   return {
     tempo: song.tempo, songBars: song.songBars, nextId: song.nextId,
     bausteine, tracks: song.tracks, sections: song.sections,
-    clips: song.clips.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start, ...propsOf(c) })),
+    clips: song.clips.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start, ...clipProps(c) })),
     free: Object.fromEntries(Object.entries(song.free).map(([id, row]) => [id, [...row.keys()].filter((i) => row[i])])),
     soundLane: song.soundLane,
     volumes: song.volumes, muted: song.muted,

@@ -1,6 +1,6 @@
 import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
-import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, speedOf } from './placement.js';
+import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 
@@ -225,9 +225,10 @@ const timeline = new Timeline({
       `${kombi ? kombi + ' · ' : ''}${lengthFull(placeSteps(song, clip))} lang · kommt ${uses}× vor`, document.createElement('br'));
     const badges = badgesOf(clip);
     if (badges.length) tooltip.append(`Nur hier: ${badges.join(' · ')}`, document.createElement('br'));
+    if (placeSteps(song, clip) < b.steps / speedOf(clip) - 1e-6) tooltip.append(`Gekürzt, ganz wären es ${lengthFull(b.steps / speedOf(clip))}`, document.createElement('br'));
     const muted = document.createElement('span');
     muted.className = 'muted';
-    muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen · linken oder rechten Rand ziehen: duplizieren`;
+    muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen · Rand nach innen ziehen: kürzen, nach außen: duplizieren`;
     tooltip.append(muted);
     tooltip.hidden = false;
     tooltip.style.left = clientX + 14 + 'px';
@@ -644,8 +645,9 @@ function localStepInSong(id, step) {
   const b = song.bausteine[id];
   for (const c of song.clips) {
     if (c.baustein !== id) continue;
-    const local = (step - c.start * STEPS_PER_BEAT) * speedOf(c);
-    if (local >= 0 && local < b.steps) return Math.floor(local);
+    const { from, to } = cutOf(song, c);
+    const local = from + (step - c.start * STEPS_PER_BEAT) * speedOf(c);
+    if (local >= from && local < to) return Math.floor(local);
   }
   return -1;
 }
@@ -720,12 +722,15 @@ document.addEventListener('keydown', (e) => {
 // ---------- Auswahl: Leiste unten mit Bearbeiten, Ersetzen, Entfernen ----------
 
 const selBar = document.getElementById('selbar');
+// Die Leiste kann zweizeilig werden. Die Regler vom Editor rücken dann darüber.
+new ResizeObserver(() => { if (selBar.offsetHeight) document.body.style.setProperty('--selbar-h', `${selBar.offsetHeight}px`); }).observe(selBar);
 const selInfo = document.getElementById('sel-info');
 const selEdit = document.getElementById('sel-edit');
 const selReplace = document.getElementById('sel-replace');
 const selProps = placementControls({
   getSong: () => song,
   getPlaces: () => [...timeline.selection],
+  cut: true,
   onChange: () => changed(),
 });
 document.getElementById('sel-props').replaceWith(selProps.el);
@@ -778,7 +783,7 @@ function repeatSelection() {
   const to = Math.max(...sel.map((c) => c.start + placeBeats(song, c)));
   const shift = to - from;
   const end = song.songBars * BEATS_PER_BAR;
-  const copies = sel.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start + shift, ...propsOf(c) }))
+  const copies = sel.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start + shift, ...clipProps(c) }))
     .filter((c) => c.start + placeBeats(song, c) <= end + 1e-6);
   if (!copies.length) return;
   song.clips.push(...copies);
@@ -799,7 +804,7 @@ function copySelection(cut) {
   const sel = [...timeline.selection];
   const from = Math.min(...sel.map((c) => c.start));
   const row0 = Math.min(...sel.map((c) => song.tracks.findIndex((t) => t.id === c.track)));
-  clipboard = sel.map((c) => ({ baustein: c.baustein, dt: c.start - from, dr: song.tracks.findIndex((t) => t.id === c.track) - row0, ...propsOf(c) }));
+  clipboard = sel.map((c) => ({ baustein: c.baustein, dt: c.start - from, dr: song.tracks.findIndex((t) => t.id === c.track) - row0, ...clipProps(c) }));
   if (cut) timeline.removeSelected();
 }
 
@@ -824,7 +829,7 @@ function pasteClips() {
   start = Math.max(0, Math.min(start, end - span));
   const maxDr = Math.max(...items.map((it) => it.dr));
   row = Math.max(0, Math.min(row, song.tracks.length - 1 - maxDr));
-  const clips = items.map((it) => ({ track: song.tracks[Math.min(row + it.dr, song.tracks.length - 1)].id, baustein: it.baustein, start: start + it.dt, ...propsOf(it) }));
+  const clips = items.map((it) => ({ track: song.tracks[Math.min(row + it.dr, song.tracks.length - 1)].id, baustein: it.baustein, start: start + it.dt, ...clipProps(it) }));
   song.clips.push(...clips);
   timeline.select(clips);
   changed();

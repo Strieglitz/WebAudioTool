@@ -312,6 +312,152 @@ export const CHECKS = {
     await starts([24, 28, 32], 'mit Alt geht es in die Richtung der Maus');
   },
 
+  'Bausteine in der Zeitleiste am Rand kürzen': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const row = Array.from({ length: 64 }, (_, i) => (i % 4 ? 0 : 1));
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 2, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        bausteine: { a: { name: 'Lang', color: '#ff4d6d', steps: 64, instruments: ['kick'], pattern: { kick: row } } },
+        clips: [{ track: 'e1', baustein: 'a', start: 16, volume: 0.5 }],
+      });
+      // Beim Verlassen speichert das Tool noch einmal, deshalb erst danach.
+      window.addEventListener('pagehide', () => { if (!window.kept) localStorage.setItem(`webaudiotool.song.${current}`, song); });
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const box = await (await page.$('#timeline')).boundingBox();
+    const px = (beat) => box.x + (beat / 64) * box.width;
+    const drag = async (from, to) => {
+      await page.mouse.move(px(from), box.y + 90);
+      await page.mouse.down();
+      for (const beat of [].concat(to)) await page.mouse.move(px(beat), box.y + 90, { steps: 8 });
+      await page.mouse.up();
+    };
+    // Jeder Clip als [Anfang, from, to], fehlende Werte heißen: nicht gekürzt.
+    const clips = async (want, what) => {
+      const song = await saved(page);
+      assert.deepEqual(song.clips.map((c) => [c.start, c.from ?? null, c.to ?? null]).sort((a, b) => a[0] - b[0]), want, what);
+      assert.ok(song.clips.every((c) => c.volume === 0.5 && !('speed' in c)), `${what}: Lautstärke oder Tempo hat sich geändert`);
+      assert.equal(song.bausteine.a.steps, 64, `${what}: das Original hat sich geändert`);
+    };
+    const length = (label) => press(page, label, '.place-cut');
+    const on = () => page.$$eval('.place-cut button.on', (all) => all.map((b) => b.textContent).join());
+
+    await drag(31.8, 23.9);
+    await clips([[16, null, 32]], 'rechts auf die Hälfte');
+    assert.equal(await on(), '½');
+    await drag(23.8, 28.8);
+    await clips([[16, null, 52]], 'wieder herausziehen');
+    await drag(28.8, 34);
+    await clips([[16, null, null]], 'bis zur vollen Länge wird nicht dupliziert');
+    await drag(31.8, 5);
+    await clips([[16, null, 4]], 'ein Beat bleibt immer übrig');
+    await drag(16.9, 47.7);
+    await clips([[16, null, null], [32, null, null]], 'über die volle Länge hinaus wird dupliziert');
+    await drag(47.8, 40.1);
+    await clips([[16, null, null], [32, null, 32]], 'in einer Reihe wird nur der letzte gekürzt');
+    await drag(39.8, [50, 40]);
+    await clips([[16, null, null], [32, null, 32]], 'hin und zurück in einem Zug ändert nichts');
+    await drag(16.2, 24);
+    await clips([[24, 32, null], [32, null, 32]], 'links die erste Hälfte weglassen');
+    await drag(24.2, 20.1);
+    await clips([[20, 16, null], [32, null, 32]], 'links kommt der Anfang zurück');
+    await page.keyboard.press('d');
+    await clips([[20, 16, null], [32, null, 32], [32, 16, null]], 'D wiederholt den gekürzten');
+    await page.keyboard.press('Delete');
+    await drag(39.8, 47.9);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(px(26), box.y + 90);
+    await length('½');
+    await clips([[20, 16, 48], [32, null, null]], 'Knopf ½');
+    await length('¼');
+    await clips([[20, 16, 32], [32, null, null]], 'Knopf ¼');
+    assert.equal(await on(), '¼');
+
+    // Nach dem Neuladen ist alles noch da, und „Ganz“ holt den Rest an seine alte Stelle zurück.
+    await page.evaluate(() => { window.kept = true; });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await clips([[20, 16, 32], [32, null, null]], 'neu geladen');
+    await page.mouse.click(px(22), box.y + 90);
+    await length('Ganz');
+    await clips([[16, null, null], [32, null, null]], 'Knopf Ganz');
+    // Mit Strg rastet es auf Steps ein. Mitten in einer Reihe geht auch der linke Rand.
+    await drag(32.2, 36.2);
+    await clips([[16, null, null], [36, 16, null]], 'linker Rand mitten in der Reihe');
+    await page.mouse.move(px(47.8), box.y + 90);
+    await page.mouse.down();
+    await page.keyboard.down('Control');
+    await page.mouse.move(px(45.05), box.y + 90, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    const last = (await saved(page)).clips.find((c) => c.start === 36);
+    assert.equal(last.to, 53, 'mit Strg auf Steps');
+  },
+
+  'Gekürzte Bausteine klingen bis zum Schnitt wie vorher und hören dort auf': async (page) => {
+    const r = await page.evaluate(async () => {
+      const { Player } = await import('./js/player.js');
+      const { Sound } = await import('./js/sounds.js');
+      const { normalize, resolveAll } = await import('./js/data.js');
+      const { INSTRUMENTS } = await import('./js/instruments.js');
+      const RATE = 44100, SEC = 0.1; // ein Step
+      const free = Object.fromEntries(INSTRUMENTS.map((i) => [i.id, []]));
+      const kick = Array.from({ length: 32 }, (_, i) => (i % 8 ? 0 : 1));
+      const drums = normalize({ name: 'a', color: '#fff', steps: 32, instruments: ['kick'], pattern: { kick } });
+      const tone = normalize({ name: 'b', color: '#fff', steps: 32, instruments: ['hoover'], notes: [{ s: 0, p: 0, len: 32, sound: 'hoover' }],
+        fxCurves: { volume: [[0, 0], [32, 1]], filter: [[0, -1], [32, 0]] } });
+      const run = (sound, clip) => {
+        const song = { bausteine: { a: drums, b: tone }, clips: [clip], free, tempo: 150 };
+        resolveAll(song);
+        const p = new Player(sound, song);
+        p.mode = 'song';
+        for (let s = 0; s < 48; s++) p._schedule(s, s * SEC);
+      };
+      // Welche Schläge kommen wann?
+      const hits = (clip) => {
+        const out = [];
+        run({ play: (id, t, v, tune, fx, until, skip) => { if (!skip) out.push(Math.round(t * 1000) / 1000); }, playNote() {} }, { baustein: 'a', start: 0, ...clip });
+        return out;
+      };
+      const render = async (clip, buffer) => {
+        const s = new Sound();
+        s._setup(new OfflineAudioContext(1, RATE * 5, RATE));
+        if (buffer) { s.sampleBuffers.kick = s.ctx.createBuffer(1, RATE * 3.2, RATE); s.sampleBuffers.kick.getChannelData(0).forEach((_, i, d) => { d[i] = Math.sin(i / 20) * (i / d.length) * 0.3; }); }
+        run(s, { start: 0, ...clip });
+        const d = (await s.ctx.startRendering()).getChannelData(0);
+        return Array.from({ length: 48 }, (_, k) => Math.sqrt(d.slice(k * SEC * RATE, (k + 1) * SEC * RATE).reduce((m, x) => m + x * x, 0) / (SEC * RATE)));
+      };
+      const out = {
+        whole: hits({}), right: hits({ to: 16 }), left: hits({ from: 16 }), middle: hits({ from: 8, to: 24, speed: 2 }), odd: hits({ from: 8, to: 24, speed: 1 / 3 }),
+        tone: await render({ baustein: 'b' }), toneRight: await render({ baustein: 'b', to: 16 }), toneLeft: await render({ baustein: 'b', from: 16 }),
+      };
+      // Eine lange Aufnahme ist ein einziger Schlag am Anfang.
+      drums.pattern.kick.fill(0, 1);
+      out.take = await render({ baustein: 'a' }, true);
+      out.takeRight = await render({ baustein: 'a', to: 16 }, true);
+      out.takeLeft = await render({ baustein: 'a', from: 16 }, true);
+      return out;
+    });
+    assert.deepEqual(r.whole, [0, 0.8, 1.6, 2.4]);
+    assert.deepEqual(r.right, [0, 0.8]);
+    assert.deepEqual(r.left, [0, 0.8]);
+    assert.deepEqual(r.middle, [0, 0.4]);
+    assert.deepEqual(r.odd, [0, 2.4]);
+    const near = (a, b) => Math.abs(a - b) < 0.15 * Math.max(a, b) + 0.002;
+    for (const kind of ['tone', 'take']) {
+      const whole = r[kind], right = r[kind + 'Right'], left = r[kind + 'Left'];
+      assert.ok(whole[14] > 0.005 && whole[24] > 0.01, `${kind}: ungekürzt ist nichts zu hören`);
+      for (let k = 0; k < 16; k++) assert.ok(near(whole[k], right[k]), `${kind}: klingt vor dem Schnitt anders (Step ${k}: ${whole[k]} und ${right[k]})`);
+      assert.ok(Math.max(...right.slice(17)) < 0.002, `${kind}: klingt nach dem Schnitt weiter`);
+      assert.ok(Math.max(...left.slice(2, 14)) > 0.01, `${kind}: ohne Anfang ist nichts zu hören`);
+    }
+    // Ohne Anfang läuft die Kurve dort weiter, wo sie an dieser Stelle steht.
+    for (let k = 3; k < 14; k++) assert.ok(r.takeLeft[k] / r.take[k + 16] > 0.8 && r.takeLeft[k] / r.take[k + 16] < 1.25, 'die Aufnahme setzt an der falschen Stelle ein');
+    assert.ok(r.toneLeft[3] > r.tone[3] * 2, 'die Kurve fängt wieder von vorn an');
+  },
+
   'Bausteine in einem Baustein am Rand duplizieren': async (page) => {
     await page.evaluate(() => {
       const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
