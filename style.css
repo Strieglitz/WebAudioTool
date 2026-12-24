@@ -433,6 +433,11 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 }
 .kb-child:hover { border-color: #ffffff; }
 .kb-child.cut { border-right: 2px dashed #ffffff; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.kb-grip { position: absolute; top: 0; bottom: 0; width: min(10px, 30%); cursor: ew-resize; }
+.kb-grip.left { left: 0; }
+.kb-grip.right { right: 0; }
+.kb-child:hover .kb-grip.left { box-shadow: inset 3px 0 #ffffff; }
+.kb-child:hover .kb-grip.right { box-shadow: inset -3px 0 #ffffff; }
 .kb-child.moving { cursor: grabbing; opacity: 0.85; z-index: 2; }
 .kb-label {
   display: block;
@@ -772,6 +777,8 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .kb-badge { margin: 0 0.3rem 0 -0.15rem; padding: 0.05rem 0.3rem; border-radius: 4px; background: #10121a; color: #ffffff; }
 .kb-child.sel { z-index: 1; border-color: #7ee0a1; box-shadow: inset 0 0 0 1px #7ee0a1; }
 .kb-props { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; margin-top: 0.5rem; font-size: 13px; }
+/* Behält ihren Platz, sonst verrutscht die Seite beim Auswählen unter der Maus. */
+.kb-props[hidden] { display: flex !important; visibility: hidden; }
 .kb-props-name { font-weight: 600; }
 
 /* ---------- Guide: Anleitung als Spalte rechts, nur wenn man sie öffnet ---------- */

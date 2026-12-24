@@ -19,7 +19,7 @@ import { LIVE_FX, blockFx, cleanCurves, fxStripes, fxText, paceFx } from './live
 import { combineTunes, lengthFactor, tuneText } from './tune.js';
 import { listLibrary } from './samples.js';
 import { NOTE_SEC, Sound } from './sounds.js';
-import { badgesOf, placeBeats, placementControls, placeSteps, speedOf, volumeOf } from './placement.js';
+import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, pullFill, speedOf, startFill, twinOf, volumeOf } from './placement.js';
 
 export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
 
@@ -56,8 +56,8 @@ export function coloredOption(b, id) {
 }
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord });
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
@@ -153,7 +153,7 @@ export class Editor {
         <div class="ed-grid-wrap"><div class="ed-grid synth ed-notes"></div></div>
       </div>
       <div class="ed-sec ed-sec-parts">
-        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Lautstärke und Tempo dieser Stelle (mit Shift mehrere)&#10;Ziehen: verschieben (rastet auf Beats ein, mit Strg/Alt auf einzelne Steps)&#10;Darf übers Ende ragen, der Rest wird abgeschnitten&#10;Doppelklick: bearbeiten&#10;Rechtsklick: entfernen">Bausteine darin</span><span class="muted ed-sec-tip">Bausteine aus der Bibliothek hier hineinziehen</span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
+        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick auf eine freie Stelle: den zuletzt benutzten Baustein noch einmal setzen&#10;Klick auf einen Baustein: Lautstärke und Tempo dieser Stelle (mit Shift mehrere)&#10;Linken oder rechten Rand ziehen: duplizieren&#10;Strg+C, Strg+X, Strg+V: kopieren, ausschneiden, einfügen&#10;Ziehen: verschieben (rastet auf Beats ein, mit Strg/Alt auf einzelne Steps)&#10;Darf übers Ende ragen, der Rest wird abgeschnitten&#10;Doppelklick: bearbeiten&#10;Rechtsklick: entfernen">Bausteine darin</span><select class="btn small ghost ed-part-add" title="Einen Baustein an die erste freie Stelle setzen. Du kannst auch Karten aus der Bibliothek hier hineinziehen."></select><span class="muted ed-sec-tip"></span><button class="mini-btn ed-sec-hide" type="button" title="Bereich ausblenden (geht nur, wenn er leer ist)">✕</button></div>
         <div class="ed-kombi">
           <div class="kb-ruler"></div>
           <div class="kb-lanes"></div>
@@ -263,6 +263,14 @@ export class Editor {
       if (id && this.song.bausteine[id]) this._goto(id, stack);
     });
     this.childSel = new Set(); // ausgewählte Bausteine darin
+    this.brush = null;         // zuletzt angefasstes Teil, das ein Klick auf eine freie Stelle noch einmal setzt
+    this.partAdd = r.querySelector('.ed-part-add');
+    this.partAdd.addEventListener('change', () => {
+      const id = this.partAdd.value;
+      this.partAdd.blur(); // sonst gehen Tasten wie Strg+V an die Auswahlliste
+      if (id) this.pasteParts([{ baustein: id, dt: 0, dr: 0 }], this._freeSpot(0, 0));
+    });
+    this.partTip = r.querySelector('.ed-sec-tip');
     this.kbProps = r.querySelector('.kb-props');
     this.kbPropsName = r.querySelector('.kb-props-name');
     this.childProps = placementControls({
@@ -445,6 +453,7 @@ export class Editor {
       this.fxFor = null;
       this.fxCurve = undefined;
       this.childSel.clear();
+      this.brush = null;
     }
     const synths = this._synths();
     if (this.tuning && !b.instruments.includes(this.tuning.id)) this.tuning = null;
@@ -1555,9 +1564,18 @@ export class Editor {
       el.append(label, canvas);
       const w = Math.max(1, (placeBeats(this.song, c) / lenBeats) * width - 2);
       if (width) drawPreview(canvas, this.song, cb, w, LANE_H - 26, this.view, volumeOf(c));
+      // Griffe zum Aufziehen, nur an den äußeren Enden einer Reihe gleicher Teile.
+      for (const dir of [-1, 1]) {
+        if (twinOf(this.song, b.children, c, dir)) continue;
+        const grip = document.createElement('div');
+        grip.className = `kb-grip ${dir < 0 ? 'left' : 'right'}`;
+        grip.addEventListener('pointerdown', (e) => this._startFill(e, c, dir));
+        el.appendChild(grip);
+      }
       this.childEls.set(c, el);
       el.addEventListener('pointerdown', (e) => this._startMove(e, c, el));
-      el.addEventListener('dblclick', () => this._goto(c.baustein, [...this.back, this.id]));
+      // Ein Doppelklick auf eine freie Stelle hat das Teil gerade erst gesetzt und soll es nicht gleich öffnen.
+      el.addEventListener('dblclick', (e) => { if (e.timeStamp - this.placedAt > 600) this._goto(c.baustein, [...this.back, this.id]); });
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._removeChild(c); });
       el.addEventListener('pointerenter', () => { this.hoverChild = c; });
       el.addEventListener('pointerleave', () => { if (this.hoverChild === c) this.hoverChild = null; });
@@ -1572,7 +1590,19 @@ export class Editor {
     this.kbHead.hidden = this.lastStep < 0;
     if (this.lastStep >= 0) this.kbHead.style.left = (this.lastStep / b.steps) * 100 + '%';
     L.append(this.kbGhost, this.kbHead);
+    this.partAdd.innerHTML = '';
+    this.partAdd.add(new Option('＋ Baustein…', ''));
+    for (const id of replaceCandidates(this.song, this.id)) this.partAdd.add(coloredOption(this.song.bausteine[id], id));
+    this.partsHide.hidden = b.children.length > 0;
+    this._renderKombiTip();
     this._paintChildSel();
+  }
+
+  _renderKombiTip() {
+    const brush = this._brush();
+    this.partTip.textContent = brush
+      ? `Klick auf eine freie Stelle setzt „${this.song.bausteine[brush.baustein].name}“ noch einmal`
+      : 'Hier auswählen oder aus der Bibliothek hineinziehen';
   }
 
   // Auswahl zeigen, ohne die Teile neu zu bauen (sonst würde der Doppelklick nicht mehr ankommen).
@@ -1580,6 +1610,7 @@ export class Editor {
     for (const c of this.childSel) if (!this.childEls.has(c)) this.childSel.delete(c);
     for (const [c, el] of this.childEls) el.classList.toggle('sel', this.childSel.has(c));
     const sel = [...this.childSel];
+    if (sel.length) this.onSelectParts();
     this.kbProps.hidden = !sel.length;
     if (!sel.length) return;
     const cb = this.song.bausteine[sel[0].baustein];
@@ -1591,6 +1622,8 @@ export class Editor {
     const had = this.childSel.has(c);
     if (!add) this.childSel.clear();
     if (add && had) this.childSel.delete(c); else this.childSel.add(c);
+    this.brush = c;
+    this._renderKombiTip();
     this._paintChildSel();
   }
 
@@ -1624,7 +1657,7 @@ export class Editor {
     const props = badgesOf(c).length ? `\nNur hier: ${badgesOf(c).join(' · ')}` : '';
     const cut = end > lenBeats + 1e-6
       ? `\nRagt ${distText(end - lenBeats)} über das Ende hinaus, das wird abgeschnitten.` : '';
-    return `${cb.name}\nLänge: ${lengthFull(placeSteps(this.song, c))}${props}\nStart: ${posText(c.start)}${cut}\nKlick: Lautstärke und Tempo · Ziehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
+    return `${cb.name}\nLänge: ${lengthFull(placeSteps(this.song, c))}${props}\nStart: ${posText(c.start)}${cut}\nKlick: Lautstärke und Tempo · Ziehen: verschieben · Linken oder rechten Rand ziehen: duplizieren · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
   }
 
   _placeChild(el, c, cb, lenBeats) {
@@ -1639,19 +1672,126 @@ export class Editor {
   }
 
   _bindKombi() {
-    // Klick auf die freie Fläche: Auswahl aufheben.
-    this.kbLanes.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.kb-child')) return;
-      this.childSel.clear();
-      this._paintChildSel();
+    const L = this.kbLanes;
+    this.placedAt = -Infinity;
+    this.mouse = null; // { x, y } auf dem Bildschirm, solange die Maus über den Reihen steht
+    let down = null;   // hier wurde auf eine freie Stelle gedrückt
+    const isFree = (e) => !this.moving && !e.target.closest('.kb-child');
+    // Klick auf eine freie Stelle: das zuletzt benutzte Teil dort noch einmal setzen. Vorher zeigt ein Umriss, wohin.
+    L.addEventListener('pointerdown', (e) => { down = e.button === 0 && isFree(e) ? { x: e.clientX, y: e.clientY } : null; });
+    L.addEventListener('click', (e) => {
+      const at = down;
+      down = null;
+      if (!at || Math.hypot(e.clientX - at.x, e.clientY - at.y) > 4) return;
+      const brush = this._brush();
+      if (!brush) return;
+      this.placedAt = e.timeStamp;
+      this.pasteParts([{ baustein: brush.baustein, dt: 0, dr: 0, ...propsOf(brush) }], this._spotAt(e.clientX, e.clientY, placeBeats(this.song, brush)));
     });
+    L.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      this.mouse = { x: e.clientX, y: e.clientY };
+      const brush = !e.buttons && isFree(e) && this._brush();
+      this.kbGhost.hidden = !brush;
+      if (!brush) return;
+      this.kbGhost.classList.remove('bad');
+      this._showGhostAt({ ...brush, ...this._spotAt(e.clientX, e.clientY, placeBeats(this.song, brush)) });
+    });
+    L.addEventListener('pointerleave', () => { this.mouse = null; if (!this.moving) this.kbGhost.hidden = true; });
+    // Scrollt die Seite unter der Maus weg, steht sie nicht mehr über den Reihen.
+    window.addEventListener('scroll', () => { this.mouse = null; }, { passive: true });
     window.addEventListener('resize', () => { if (this.baustein && !this.secs.parts.hidden) this._renderKombi(); });
-    window.addEventListener('keydown', (e) => {
-      if ((e.key === 'Delete' || e.key === 'Backspace') && this.hoverChild && !e.target.closest('input, [contenteditable]')) {
-        e.preventDefault();
-        this._removeChild(this.hoverChild);
+  }
+
+  // Welches Teil setzt ein Klick auf eine freie Stelle? Das zuletzt benutzte, sonst das letzte im Baustein.
+  _brush() {
+    if (this.brush && this.song.bausteine[this.brush.baustein] && !contains(this.song, this.brush.baustein, this.id)) return this.brush;
+    return this.baustein.children.at(-1) || null;
+  }
+
+  // Erste freie Stelle ab hier in dieser Reihe. Ist bis zum Ende alles belegt, geht es eine Reihe tiefer weiter.
+  _freeSpot(start, lane) {
+    const { children, steps } = this.baustein;
+    for (;; lane++) {
+      const row = children.filter((c) => c.lane === lane).sort((a, b) => a.start - b.start);
+      let at = start;
+      for (const c of row) {
+        const end = c.start + placeBeats(this.song, c);
+        if (c.start <= at + 1e-6 && end > at + 1e-6) at = end;
       }
-    });
+      if (at < steps / STEPS_PER_BEAT - 1e-6) return { start: at, lane };
+    }
+  }
+
+  // Freie Stelle unter der Maus. Lange Teile rasten auf Takte ein, kurze auf Beats.
+  _spotAt(clientX, clientY, len) {
+    const r = this.kbLanes.getBoundingClientRect();
+    const lenBeats = this.baustein.steps / STEPS_PER_BEAT;
+    const snap = len >= BEATS_PER_BAR ? BEATS_PER_BAR : 1;
+    const beat = Math.floor(((clientX - r.left) / r.width) * lenBeats / snap) * snap;
+    const lane = Math.floor((clientY - r.top) / LANE_H);
+    return this._freeSpot(Math.max(0, Math.min(beat, lenBeats - 1)), Math.max(0, Math.min(lane, Math.round(r.height / LANE_H) - 1)));
+  }
+
+  get partsOpen() { return !!this.baustein && !this.root.hidden && !this.secs.parts.hidden; }
+
+  // Steht die Maus gerade über den Reihen von „Bausteine darin“?
+  get overParts() { return this.partsOpen && !!this.mouse; }
+
+  clearParts() {
+    this.childSel.clear();
+    if (this.partsOpen) this._paintChildSel();
+  }
+
+  // Ausgewählte Teile mit ihrem Abstand zueinander, passend zum Einfügen hier oder in der Zeitleiste.
+  copyParts() {
+    const sel = [...this.childSel];
+    const from = Math.min(...sel.map((c) => c.start)), lane = Math.min(...sel.map((c) => c.lane));
+    return sel.map((c) => ({ baustein: c.baustein, dt: c.start - from, dr: c.lane - lane, ...propsOf(c) }));
+  }
+
+  // Teile einsetzen: an der Stelle at, sonst unter der Maus, sonst hinter der Auswahl.
+  pasteParts(items, at = null) {
+    const ok = items.filter((it) => this.song.bausteine[it.baustein] && !contains(this.song, it.baustein, this.id));
+    if (ok.length < items.length) this._notice('Das geht nicht: Der Baustein würde sich selbst enthalten.');
+    if (!ok.length) return;
+    const span = Math.max(...ok.map((it) => it.dt + placeBeats(this.song, it)));
+    const sel = [...this.childSel];
+    if (!at && this.mouse) at = this._spotAt(this.mouse.x, this.mouse.y, span);
+    if (!at && sel.length) at = this._freeSpot(Math.max(...sel.map((c) => c.start + placeBeats(this.song, c))), Math.min(...sel.map((c) => c.lane)));
+    at ||= this._freeSpot(0, 0);
+    // Was erst hinter dem Ende anfangen würde, wäre weder zu sehen noch zu hören.
+    const parts = ok.map((it) => ({ baustein: it.baustein, start: at.start + it.dt, lane: at.lane + it.dr, ...propsOf(it) }))
+      .filter((c) => c.start < this.baustein.steps / STEPS_PER_BEAT - 1e-6);
+    this.baustein.children.push(...parts);
+    this.childSel = new Set(parts);
+    this.brush = parts.at(-1);
+    this.onChange();
+  }
+
+  // Taste D: die Auswahl direkt dahinter noch einmal.
+  repeatParts() {
+    const sel = [...this.childSel];
+    const end = Math.max(...sel.map((c) => c.start + placeBeats(this.song, c)));
+    if (end < this.baustein.steps / STEPS_PER_BEAT - 1e-6) this.pasteParts(this.copyParts(), { start: end, lane: Math.min(...sel.map((c) => c.lane)) });
+  }
+
+  removeParts() {
+    const b = this.baustein;
+    b.children = b.children.filter((c) => !this.childSel.has(c));
+    this.childSel.clear();
+    this.hoverChild = null;
+    resolveAll(this.song);
+    this.onChange();
+  }
+
+  // Entf: das Teil unter der Maus, gehört es zur Auswahl oder steht die Maus woanders, die ganze Auswahl. false = nichts zu tun.
+  deleteParts() {
+    if (!this.partsOpen) return false;
+    if (this.hoverChild && !this.childSel.has(this.hoverChild)) this._removeChild(this.hoverChild);
+    else if (this.childSel.size) this.removeParts();
+    else return false;
+    return true;
   }
 
   // Wohin käme ein Teil, wenn man es an dieser Bildschirmstelle loslässt? null = außerhalb.
@@ -1680,12 +1820,17 @@ export class Editor {
     if (!this.kbGhost) return;
     const pos = id ? this._kombiPos(clientX, clientY, placeBeats(this.song, { baustein: id }), 0, snap) : null;
     if (!pos) { this.kbGhost.hidden = true; return; }
-    const cb = this.song.bausteine[id];
     const bad = contains(this.song, id, this.id);
     this.kbGhost.hidden = false;
     this.kbGhost.classList.toggle('bad', bad);
-    this.kbGhost.textContent = bad ? 'Geht nicht: würde sich selbst enthalten' : this._childLabel(pos, cb);
-    this._placeChild(this.kbGhost, pos, cb, this.baustein.steps / STEPS_PER_BEAT);
+    this._showGhostAt({ baustein: id, ...pos });
+    if (bad) this.kbGhost.textContent = 'Geht nicht: würde sich selbst enthalten';
+  }
+
+  _showGhostAt(c) {
+    const cb = this.song.bausteine[c.baustein];
+    this.kbGhost.textContent = this._childLabel(c, cb);
+    this._placeChild(this.kbGhost, c, cb, this.baustein.steps / STEPS_PER_BEAT);
   }
 
   // Baustein aus der Bibliothek in die Kombi fallen lassen. true, wenn er dort gelandet ist.
@@ -1704,7 +1849,8 @@ export class Editor {
         : `${cb.name} enthält schon diesen Baustein, deshalb geht das nicht (sonst gäbe es eine Endlosschleife).`);
       return true; // trotzdem "verbraucht", damit nichts in der Zeitleiste landet
     }
-    this.baustein.children.push({ baustein: id, ...pos });
+    this.brush = { baustein: id, ...pos };
+    this.baustein.children.push(this.brush);
     this.showParts = true;
     this.notice = null;
     return true;
@@ -1725,6 +1871,41 @@ export class Editor {
     this.hoverChild = null;
     resolveAll(this.song);
     this.onChange();
+  }
+
+  // Am Rand aufziehen: füllt nach links oder rechts mit Wiederholungen, wie in der Zeitleiste.
+  _startFill(e, c, dir) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation(); // sonst würde das Teil verschoben
+    const L = this.kbLanes; // die Teile selbst werden beim Ziehen neu gebaut
+    const list = this.baustein.children;
+    const lenBeats = this.baustein.steps / STEPS_PER_BEAT;
+    const r = L.getBoundingClientRect();
+    const beatAt = (ev) => ((ev.clientX - r.left) / r.width) * lenBeats;
+    const edge = dir < 0 ? c.start : Math.min(lenBeats, c.start + placeBeats(this.song, c));
+    const offset = edge - beatAt(e);
+    const fill = startFill(this.song, list, c, dir);
+    L.setPointerCapture(e.pointerId);
+    this.moving = { moved: false };
+    const move = (ev) => {
+      if (ev.pointerId !== e.pointerId || !pullFill(list, fill, beatAt(ev) + offset, lenBeats, true)) return;
+      this.childSel = new Set([fill.first, ...fill.copies]);
+      this._renderKombi();
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      L.removeEventListener('pointermove', move);
+      L.removeEventListener('pointerup', up);
+      L.removeEventListener('pointercancel', up);
+      this.moving = null;
+      this.brush = c;
+      if (fill.changed) this.onChange();
+      else if (ev.type === 'pointerup') this._selectChild(c, ev.shiftKey);
+    };
+    L.addEventListener('pointermove', move);
+    L.addEventListener('pointerup', up);
+    L.addEventListener('pointercancel', up);
   }
 
   _startMove(e, c, el) {
@@ -1754,6 +1935,7 @@ export class Editor {
       el.classList.remove('moving');
       const moved = this.moving.moved;
       this.moving = null;
+      this.brush = c;
       if (moved) this.onChange();
       else if (ev.type === 'pointerup') this._selectChild(c, ev.shiftKey);
     };

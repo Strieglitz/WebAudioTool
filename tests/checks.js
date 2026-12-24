@@ -312,6 +312,122 @@ export const CHECKS = {
     await starts([24, 28, 32], 'mit Alt geht es in die Richtung der Maus');
   },
 
+  'Bausteine in einem Baustein am Rand duplizieren': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const row = Array.from({ length: 16 }, (_, i) => (i % 4 ? 0 : 1));
+      const part = (name, steps) => ({ name, color: '#ff4d6d', steps, instruments: ['kick'], pattern: { kick: row } });
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 3, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        bausteine: { a: part('Kicks', 16), lang: part('Lang', 32),
+          box: { name: 'Box', color: '#4da3ff', steps: 128, children: [{ baustein: 'a', start: 12, lane: 0, volume: 0.5 }, { baustein: 'lang', start: 0, lane: 1, speed: 2 / 3 }] } },
+        clips: [],
+      });
+      // Beim Verlassen speichert das Tool noch einmal, deshalb erst danach.
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await page.click('#library .card[data-id="box"] canvas');
+    await page.waitForSelector('.kb-child');
+    await page.$eval('.kb-lanes', (el) => el.scrollIntoView({ block: 'center' }));
+    await scrolled(page);
+    const drag = async (from, to, lane = 0) => {
+      const box = await (await page.$('.kb-lanes')).boundingBox();
+      const px = (beat) => box.x + (beat / 32) * box.width, y = box.y + 35 + lane * 58;
+      await page.mouse.move(px(from), y);
+      await page.mouse.down();
+      await page.mouse.move(px(to), y, { steps: 8 });
+      await page.mouse.up();
+    };
+    const starts = async (want, what, id = 'a') => {
+      const all = (await saved(page)).bausteine.box.children.filter((c) => c.baustein === id);
+      assert.deepEqual(all.map((c) => c.start).sort((a, b) => a - b), want, what);
+      if (id === 'a') assert.ok(all.every((c) => c.volume === 0.5 && c.lane === 0), `${what}: Lautstärke oder Reihe geht verloren`);
+      assert.equal(await page.$$eval('.kb-child', (els) => els.length), (await saved(page)).bausteine.box.children.length, `${what}: angezeigt wird etwas anderes`);
+    };
+
+    await drag(15.9, 31.9);
+    await starts([12, 16, 20, 24, 28], 'nach rechts bis zum Ende');
+    await drag(12.1, 0.1);
+    await starts([0, 4, 8, 12, 16, 20, 24, 28], 'nach links bis zum Anfang');
+    await drag(31.9, 7.9);
+    await starts([0, 4], 'zurückziehen nimmt nicht wieder weg');
+    await drag(4.2, 8.2);
+    await starts([0, 8], 'innen in der Reihe angefasst wird weiterhin verschoben');
+    await drag(8.1, 4.1);
+    await starts([0, 4, 8], 'nach links ziehen');
+    // 3 Takte in 8 Takten: der letzte ragt über das Ende hinaus.
+    await drag(11.9, 31.9, 1);
+    await starts([0, 12, 24], 'auf die volle Breite', 'lang');
+    await drag(31.9, 31.5, 1);
+    await starts([0, 12, 24], 'kurz am abgeschnittenen Rand gezogen', 'lang');
+    await hears(page, 'der gefüllte Baustein', () => press(page, 'Anhören', '#editor'));
+  },
+
+  'Bausteine in einem Baustein einsetzen: Auswahl, Klick, Tasten': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.select('.ed-len select', '128');
+    await page.click('.ed-add-btn');
+    await press(page, 'Bausteine darin', '.ed-adds');
+    const lanes = async () => (await page.$('.kb-lanes')).boundingBox();
+    const at = async (beat, lane = 0) => { const b = await lanes(); return [b.x + ((beat + 0.5) / 32) * b.width, b.y + 35 + lane * 58]; };
+    const click = async (beat, lane) => page.mouse.click(...await at(beat, lane));
+    const keys = async (key, mod = 'Control') => { await page.keyboard.down(mod); await page.keyboard.press(key); await page.keyboard.up(mod); };
+    const parts = async () => (await savedBaustein(page)).children.map((c) => [c.lane, c.start]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const songClips = (await saved(page)).clips.length;
+
+    // groove ist ein vorhandener Baustein aus dem Startsong.
+    await page.select('.ed-part-add', 'groove');
+    await page.$eval('.kb-lanes', (el) => el.scrollIntoView({ block: 'center' }));
+    await scrolled(page);
+    assert.deepEqual(await parts(), [[0, 0]], 'aus der Liste gewählt');
+    const len = await page.evaluate(() => { const s = document.querySelector('.kb-child').getBoundingClientRect().width / document.querySelector('.kb-lanes').getBoundingClientRect().width; return Math.round(s * 32); });
+    assert.ok(len <= 8, `groove ist ${len} Beats lang, der Test braucht mehr Platz`);
+
+    await page.mouse.move(...await at(17));
+    assert.ok(await page.$eval('.kb-ghost', (el) => !el.hidden), 'der Umriss zeigt nicht, wohin der Klick setzt');
+    await click(17);
+    assert.deepEqual(await parts(), [[0, 0], [0, 16]], 'Klick auf eine freie Stelle');
+    await page.mouse.click(...await at(2, 1), { count: 2 });
+    assert.deepEqual(await parts(), [[0, 0], [0, 16], [1, 0]], 'Doppelklick setzt nur einen');
+    assert.equal(await page.$$eval('.kb-child', (all) => all.length), 3, 'Doppelklick öffnet den neuen Baustein');
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await parts(), [[0, 0], [0, 16]], 'Entf');
+
+    // Kopieren und zweimal einfügen, ohne die Maus zu bewegen: landet dahinter statt übereinander.
+    await wait(700);
+    await click(1);
+    await keys('c');
+    await keys('v');
+    assert.deepEqual(await parts(), [[0, 0], [0, len], [0, 16]], 'einfügen');
+    await page.mouse.move(...await at(25, 1));
+    await keys('v');
+    assert.deepEqual(await parts(), [[0, 0], [0, len], [0, 16], [1, 24]], 'einfügen, wo die Maus steht');
+    await keys('x');
+    assert.deepEqual(await parts(), [[0, 0], [0, len], [0, 16]], 'ausschneiden');
+    await click(17);
+    await page.keyboard.press('d');
+    assert.deepEqual(await parts(), [[0, 0], [0, len], [0, 16], [0, 16 + len]], 'mit D wiederholen');
+    assert.equal((await saved(page)).clips.length, songClips, 'in der Zeitleiste hat sich etwas verändert');
+
+    // Esc hebt erst die Auswahl auf und schließt erst dann den Editor.
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$$eval('.kb-child.sel', (all) => all.length), 0);
+    assert.ok(await page.$eval('#editor', (el) => !el.hidden), 'Esc schließt den Editor zu früh');
+
+    // Von hier in die Zeitleiste, und dort ausgewählt ist hier nichts mehr ausgewählt.
+    await click(1);
+    await keys('c');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await scrolled(page);
+    const tl = await (await page.$('#timeline')).boundingBox();
+    await page.mouse.move(tl.x + tl.width / 2, tl.y + 90);
+    await keys('v');
+    assert.equal((await saved(page)).clips.length, songClips + 1, 'einfügen in die Zeitleiste');
+    assert.equal(await page.$$eval('.kb-child.sel', (all) => all.length), 0, 'an zwei Stellen gleichzeitig ausgewählt');
+  },
+
   'Tempo einer Stelle: Knöpfe und eigenes Tempo': async (page) => {
     // Vier gleiche Bausteine hintereinander und einer allein weiter hinten.
     await page.evaluate(() => {

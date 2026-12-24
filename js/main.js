@@ -315,6 +315,7 @@ const editor = new Editor({
     setSoundTab(cat);
     soundSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
+  onSelectParts: () => timeline.clearSelection(), // ausgewählt ist immer nur an einer Stelle etwas, sonst wäre unklar, was die Tasten meinen
   onInstruments: () => soundsChanged(),
   onRenameSample: (id, name) => renameSound(id, name),
   onSaveSound: (id, tune, name) => saveTunedSound(id, tune, name),
@@ -677,14 +678,17 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '0') timeline.fit();
   else if (e.key === 'Home') { e.preventDefault(); rewind(); }
   else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) setMixer(mixerPanel.hidden);
-  else if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey && timeline.selection.size) repeatSelection();
-  else if ((e.key === 'c' || e.key === 'C' || e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey) && timeline.selection.size) {
+  else if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey && (timeline.selection.size || editor.childSel.size)) {
+    if (editor.childSel.size) editor.repeatParts(); else repeatSelection();
+  }
+  else if ((e.key === 'c' || e.key === 'C' || e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey) && (timeline.selection.size || editor.childSel.size)) {
     e.preventDefault();
     copySelection(e.key.toLowerCase() === 'x');
   } else if ((e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     pasteClips();
   } else if ((e.key === 'v' || e.key === 'V') && !e.altKey) setView(timeline.view === 'steps' ? 'curve' : 'steps');
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && editor.deleteParts()) e.preventDefault();
   else if (e.key === 'ArrowRight') timeline.panBy(timeline.visibleBeats * 0.2);
   else if (e.key === 'ArrowLeft') timeline.panBy(-timeline.visibleBeats * 0.2);
   else if ((e.key === 'Delete' || e.key === 'Backspace') && timeline.selection.size) {
@@ -703,6 +707,7 @@ window.addEventListener('keydown', (e) => {
     else if (guide.open) guide.toggle(false);
     else if (editor.closeTune()) { /* erst die Klang-Regler zu, dann der Rest */ }
     else if (timeline.selection.size) timeline.clearSelection();
+    else if (editor.childSel.size) editor.clearParts();
     else if (editor.id) editor.close();
   }
 });
@@ -745,6 +750,7 @@ function renderSelection() {
   const sel = [...timeline.selection];
   selBar.hidden = !sel.length;
   if (!sel.length) return;
+  editor.clearParts();
   const type = selectedType();
   const b = type && song.bausteine[type];
   selInfo.textContent = b ? `${b.name} × ${sel.length} ausgewählt` : `${sel.length} Bausteine ausgewählt`;
@@ -785,6 +791,11 @@ document.getElementById('sel-rep').addEventListener('click', repeatSelection);
 // Gemerkt werden die ausgewählten Clips mit ihrem Abstand zueinander (Zeit und Ebenen).
 let clipboard = null;
 function copySelection(cut) {
+  if (editor.childSel.size) {
+    clipboard = editor.copyParts();
+    if (cut) editor.removeParts();
+    return;
+  }
   const sel = [...timeline.selection];
   const from = Math.min(...sel.map((c) => c.start));
   const row0 = Math.min(...sel.map((c) => song.tracks.findIndex((t) => t.id === c.track)));
@@ -796,6 +807,8 @@ function copySelection(cut) {
 // sonst direkt hinter der aktuellen Auswahl, sonst am grünen Startpunkt.
 function pasteClips() {
   if (!clipboard || !clipboard.length) return;
+  // Im Baustein-Editor, wenn die Maus dort über „Bausteine darin“ steht oder dort etwas ausgewählt ist.
+  if (editor.overParts || (editor.childSel.size && !timeline.mouseSpot())) { editor.pasteParts(clipboard); return; }
   const items = clipboard.filter((it) => song.bausteine[it.baustein]);
   if (!items.length) return;
   const span = Math.max(...items.map((it) => it.dt + placeBeats(song, it)));

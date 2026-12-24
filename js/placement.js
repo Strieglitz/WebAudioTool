@@ -98,6 +98,48 @@ export function setSpeed(song, places, speed) {
   }
 }
 
+// ---------- Am Rand aufziehen: mit Wiederholungen füllen ----------
+// list: die Stellen, zu denen p gehört (Clips im Song oder Bausteine in einem Baustein).
+
+// Die gleiche Stelle direkt daneben: dir -1 = davor, 1 = dahinter.
+export function twinOf(song, list, p, dir) {
+  const start = p.start + dir * placeBeats(song, p);
+  return list.find((q) => q.track === p.track && q.lane === p.lane && q.baustein === p.baustein && sameProps(q, p) && Math.abs(q.start - start) < 1e-6);
+}
+
+// Anfassen. dir: an welchem Rand. Gehört p zu einer Reihe direkt aneinanderliegender Wiederholungen, zählt die ganze Reihe:
+// die Stelle am anderen Ende (first) bleibt stehen, die übrigen (copies) kann man durch Zurückziehen wieder wegnehmen.
+// free: Bei einer einzelnen Stelle entscheidet die Maus über die Richtung.
+export function startFill(song, list, p, dir, free = false) {
+  const chain = [p];
+  for (let next = twinOf(song, list, p, -dir); next && !chain.includes(next); next = twinOf(song, list, next, -dir)) chain.unshift(next);
+  return { first: chain[0], len: placeBeats(song, p), dir, copies: chain.slice(1), free: free && chain.length === 1, changed: false };
+}
+
+// Ziehen: so viele Wiederholungen, bis beat erreicht ist, höchstens von 0 bis end. Gibt true zurück, wenn sich etwas geändert hat.
+// over: Die letzte darf über das Ende hinausragen.
+export function pullFill(list, fill, beat, end, over = false) {
+  const { first, len, copies } = fill;
+  const drop = () => list.splice(list.indexOf(copies.pop()), 1);
+  const dir = fill.free ? (beat < first.start ? -1 : 1) : fill.dir;
+  const turned = dir !== fill.dir && copies.length > 0;
+  if (turned) while (copies.length) drop();
+  fill.dir = dir;
+  const room = (dir < 0 ? first.start : end - first.start - len) / len;
+  const max = Math.max(0, over && dir > 0 ? Math.ceil(room - 1e-9) : Math.floor(room + 1e-9));
+  const pulled = (dir < 0 ? first.start - beat : beat - first.start - len) / len;
+  const want = over && dir > 0 && beat >= end - 1e-6 ? max : Math.max(0, Math.min(max, Math.ceil(pulled - 0.25)));
+  if (!turned && want === copies.length) return false;
+  while (copies.length > want) drop();
+  while (copies.length < want) {
+    const copy = { ...first, start: Math.max(0, first.start + dir * len * (copies.length + 1)) };
+    copies.push(copy);
+    list.push(copy);
+  }
+  fill.changed = true;
+  return true;
+}
+
 // Regler für Lautstärke und Tempo. Wird in der Auswahl-Leiste und im Baustein-Editor benutzt.
 // getPlaces: liefert die Stellen, für die die Regler gerade gelten. Gibt { el, update } zurück.
 export function placementControls({ getSong, getPlaces, onChange }) {
