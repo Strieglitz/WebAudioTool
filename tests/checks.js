@@ -260,6 +260,116 @@ export const CHECKS = {
     }
   },
 
+  'Tempo einer Stelle: Knöpfe und eigenes Tempo': async (page) => {
+    // Vier gleiche Bausteine hintereinander und einer allein weiter hinten.
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const row = Array.from({ length: 16 }, (_, i) => (i % 4 ? 0 : 1));
+      window.testSong = [`webaudiotool.song.${current}`, JSON.stringify({
+        tempo: 150, songBars: 64, nextId: 2, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        bausteine: { a: { name: 'Kicks', color: '#ff4d6d', steps: 16, instruments: ['kick'], pattern: { kick: row } } },
+        clips: [0, 4, 8, 12, 200].map((start) => ({ track: 'e1', baustein: 'a', start })),
+      })];
+      // Beim Verlassen speichert das Tool noch einmal, deshalb erst danach.
+      window.addEventListener('pagehide', () => localStorage.setItem(...window.testSong));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const own = '#selbar .place-speed-own';
+    const box = await (await page.$('#timeline')).boundingBox();
+    const click = (beat) => page.mouse.click(box.x + (beat / 256) * box.width, box.y + 90);
+    const clips = async () => (await saved(page)).clips.map((c) => [c.speed ?? 1, c.start]);
+    const type = async (value, key = 'Enter') => {
+      await page.click(own);
+      await page.keyboard.type(value);
+      if (key) await page.keyboard.press(key);
+    };
+    const near = async (speed, starts, what) => {
+      const now = (await clips()).slice(0, 4);
+      now.forEach(([v, start], i) => assert.ok(Math.abs(v - speed) < 1e-9 && Math.abs(start - starts[i]) < 1e-6, `${what}: ${JSON.stringify(now)}`));
+    };
+    const on = () => page.$$eval('#selbar .place-speed .on', (all) => all.map((el) => el.value || el.textContent));
+
+    // Alle vier auswählen (die Reihe bleibt lückenlos).
+    await click(2);
+    await page.keyboard.down('Shift');
+    for (const beat of [6, 10, 14]) await click(beat);
+    await page.keyboard.up('Shift');
+    assert.match(await text(page, '#sel-info'), /× 4/);
+    assert.deepEqual(await page.$$eval('#selbar .place-speed button', (all) => all.map((b) => b.textContent)),
+      ['1/16×', '1/8×', '1/4×', '1/2×', '1×', '2×', '4×', '8×']);
+
+    await press(page, '1/8×', '#selbar');
+    await near(1 / 8, [0, 32, 64, 96], '1/8');
+    assert.deepEqual(await on(), ['1/8×']);
+    await type('0,33');
+    await near(1 / 3, [0, 12, 24, 36], '0,33'); // genau ein Drittel, also genau drei Takte
+    assert.deepEqual(await on(), ['1/3']);
+    await type('3.0');
+    await near(3, [0, 4 / 3, 8 / 3, 4], '3.0');
+    assert.deepEqual(await on(), ['3']);
+    await type('0,7');
+    await near(0.7, [0, 4 / 0.7, 8 / 0.7, 12 / 0.7], '0,7');
+    await type('quatsch', null);
+    assert.ok(await page.$eval(own, (el) => el.classList.contains('bad')), 'Unsinn wird nicht rot');
+    await page.keyboard.press('Enter');
+    await near(0.7, [0, 4 / 0.7, 8 / 0.7, 12 / 0.7], 'nach Unsinn');
+    assert.deepEqual(await on(), ['0,7']);
+    await type('5', 'Escape');
+    await near(0.7, [0, 4 / 0.7, 8 / 0.7, 12 / 0.7], 'nach Escape');
+    await type('99');
+    await near(16, [0, 0.25, 0.5, 0.75], 'zu groß');
+    await press(page, '1×', '#selbar .place-speed');
+    await near(1, [0, 4, 8, 12], 'zurück');
+
+    // Tippen und dann direkt einen anderen Baustein anklicken: gilt für den, für den es getippt wurde.
+    await click(202);
+    await type('1,5', null);
+    await click(2);
+    const after = await clips();
+    assert.deepEqual(after.map(([v]) => v), [1, 1, 1, 1, 1.5]);
+    assert.deepEqual(await on(), ['1×']);
+
+    // Bleibt nach dem Neuladen, auch krumme Werte.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await click(201);
+    assert.deepEqual(await on(), ['1,5']);
+  },
+
+  'Bei jedem Tempo kommt jeder Schlag genau einmal und pünktlich': async (page) => {
+    const wrong = await page.evaluate(async () => {
+      const { Player } = await import('./js/player.js');
+      const { normalize, resolveAll } = await import('./js/data.js');
+      const { INSTRUMENTS } = await import('./js/instruments.js');
+      const bad = [];
+      // inside: die Stellen stecken in einem Baustein statt direkt im Song.
+      for (const inside of [false, true]) {
+        for (const speed of [1 / 16, 1 / 8, 0.3, 1 / 3, 0.7, 1, 1.5, 3, 7, 16]) {
+          const len = 4 / speed, places = [0, 1, 2, 3].map((i) => ({ track: 'e1', baustein: 'a', lane: 0, start: i * len, speed }));
+          const a = normalize({ steps: 16, pattern: { kick: Array(16).fill(1) }, notes: [0, 5, 10, 15].map((s) => ({ s, p: 0, len: 1, sound: 'acid' })) });
+          const box = normalize({ steps: 256, children: places });
+          const song = { tempo: 150, songBars: 64, BEATS_PER_BAR: 4, bausteine: { a, box }, clips: inside ? [{ track: 'e1', baustein: 'box', start: 0 }] : places,
+            free: Object.fromEntries(INSTRUMENTS.map((i) => [i.id, []])) };
+          resolveAll(song);
+          const got = [], tones = [];
+          const player = new Player({ play: (id, t) => got.push(t), playNote: (id, p, dur, t) => tones.push(t) }, song);
+          player.mode = 'song';
+          const sec = player.secPerStep;
+          for (let step = 0; step < 1024; step++) player._schedule(step, step * sec);
+          const end = inside ? 256 : 1024;
+          const times = (list) => places.flatMap((c) => list.map((s) => c.start * 4 + s / speed)).filter((s) => s < end - 1e-6);
+          for (const [what, all, want] of [['Schläge', got, times([...Array(16).keys()])], ['Töne', tones, times([0, 5, 10, 15])]]) {
+            all.sort((x, y) => x - y);
+            if (all.length !== want.length || want.some((s, i) => Math.abs(all[i] / sec - s) > 0.001)) bad.push(`${what} ×${speed}${inside ? ' im Baustein' : ''}: ${all.length} statt ${want.length}`);
+          }
+        }
+      }
+      return bad;
+    });
+    assert.deepEqual(wrong, []);
+  },
+
   'Abschnitte anlegen, benennen, ändern und löschen': async (page) => {
     const saved = async () => {
       await wait(500); // gespeichert wird kurz danach

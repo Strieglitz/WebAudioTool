@@ -1622,7 +1622,7 @@ export class Editor {
     const lenBeats = this.baustein.steps / STEPS_PER_BEAT;
     const end = c.start + placeBeats(this.song, c);
     const props = badgesOf(c).length ? `\nNur hier: ${badgesOf(c).join(' · ')}` : '';
-    const cut = end > lenBeats
+    const cut = end > lenBeats + 1e-6
       ? `\nRagt ${distText(end - lenBeats)} über das Ende hinaus, das wird abgeschnitten.` : '';
     return `${cb.name}\nLänge: ${lengthFull(placeSteps(this.song, c))}${props}\nStart: ${posText(c.start)}${cut}\nKlick: Lautstärke und Tempo · Ziehen: verschieben · Doppelklick: bearbeiten · Rechtsklick: entfernen`;
   }
@@ -1633,7 +1633,7 @@ export class Editor {
     const beats = cb.steps / speedOf(c) / STEPS_PER_BEAT;
     const shown = Math.min(beats, lenBeats - c.start);
     el.style.width = `calc(${(shown / lenBeats) * 100}% - 2px)`;
-    el.classList.toggle('cut', shown < beats);
+    el.classList.toggle('cut', shown < beats - 1e-6);
     el.style.top = c.lane * LANE_H + 4 + 'px';
     el.style.height = LANE_H - 8 + 'px';
   }
