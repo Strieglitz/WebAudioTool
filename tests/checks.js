@@ -95,6 +95,8 @@ async function saved(page) {
 }
 const savedBaustein = async (page) => Object.values((await saved(page)).bausteine).at(-1);
 
+const REFERENCE_STYLES = ['Techno', 'Hardtech', 'Gabber', 'Happy Hardcore', 'Frenchcore', 'Psytrance', 'Industrial'];
+
 export const CHECKS = {
   'Song abspielen und stoppen': async (page) => {
     await hears(page, 'Song', () => page.click('#play'));
@@ -1835,7 +1837,7 @@ export const CHECKS = {
     assert.deepEqual(merged, [{ filter: -0.4, room: 0.75 }, null]);
   },
 
-  'Referenz zeigt und spielt alle Stile, ohne den Song zu ändern': async (page) => {
+  'Referenz öffnen und schließen ändert den Song nicht': async (page) => {
     const stored = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
     // Im Song ist der Kick stumm. In der Referenz muss man ihn trotzdem hören.
     await page.click('#mixer-btn');
@@ -1848,26 +1850,8 @@ export const CHECKS = {
     await page.waitForSelector('#ref[open]');
     assert.match(await text(page, '#play'), /Abspielen/, 'der Song läuft hinter der Referenz weiter');
     const styles = await page.$$eval('.ref-tab strong', (all) => all.map((x) => x.textContent));
-    assert.deepEqual(styles, ['Techno', 'Hardtech', 'Gabber', 'Happy Hardcore']);
-    for (const [i, name] of styles.entries()) {
-      await page.click(`.ref-tab:nth-child(${i + 1})`);
-      await press(page, 'Nur Kick', '#ref');
-      assert.equal(await page.$$eval('.ref-row[data-id]:not(.off)', (all) => all.length), 1);
-      await hears(page, `${name}, nur Kick`, () => page.keyboard.press('Space'));
-      await page.waitForSelector('.ref-cells i.now');
-      await page.keyboard.press('Space');
-      for (const row of await page.$$('.ref-listen')) {
-        await hears(page, `${name}: ${await row.evaluate((b) => b.title)}`, () => row.click());
-      }
-      // Ein Teil vom Aufbau schaltet genau seine Sounds ein und spielt los.
-      await hears(page, `${name}, Pause`, async () => {
-        const at = await page.$$eval('.ref-block', (all) => all.findIndex((b) => b.textContent.startsWith('Pause')));
-        await (await page.$$('.ref-block'))[at].click();
-      });
-      assert.match(await text(page, '.ref-section'), /^Pause: /);
-      assert.ok(await page.$('.ref-row[data-id].off'), 'in der Pause spielt noch alles');
-      await page.keyboard.press('Space');
-    }
+    assert.deepEqual(styles, REFERENCE_STYLES);
+    await hears(page, 'Referenz mit stummem Kick im Song', async () => { await press(page, 'Nur Kick', '#ref'); await page.keyboard.press('Space'); });
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('#ref').open);
     await quiet(page, 'nach dem Schließen');
@@ -1879,6 +1863,28 @@ export const CHECKS = {
     assert.equal(await stored(), before, 'der gespeicherte Song hat sich geändert');
     assert.equal(await page.$eval('#tempo', (i) => i.value), bpm);
   },
+
+  // Pro Stil ein eigener Test, zusammen würden sie zu lange dauern.
+  ...Object.fromEntries(REFERENCE_STYLES.map((name, i) => [`Referenz: ${name} ist zu hören`, async (page) => {
+    await page.click('#ref-btn');
+    await page.click(`.ref-tab:nth-child(${i + 1})`);
+    assert.equal(await text(page, '.ref-tab.on strong'), name);
+    await press(page, 'Nur Kick', '#ref');
+    assert.equal(await page.$$eval('.ref-row[data-id]:not(.off)', (all) => all.length), 1);
+    await hears(page, 'nur Kick', () => page.keyboard.press('Space'));
+    await page.waitForSelector('.ref-cells i.now');
+    await page.keyboard.press('Space');
+    for (const row of await page.$$('.ref-listen')) {
+      await hears(page, await row.evaluate((b) => b.title), () => row.click());
+    }
+    // Ein Teil vom Aufbau schaltet genau seine Sounds ein und spielt los.
+    await hears(page, 'Pause', async () => {
+      const at = await page.$$eval('.ref-block', (all) => all.findIndex((b) => b.textContent.startsWith('Pause')));
+      await (await page.$$('.ref-block'))[at].click();
+    });
+    assert.match(await text(page, '.ref-section'), /^Pause: /);
+    assert.ok(await page.$('.ref-row[data-id].off'), 'in der Pause spielt noch alles');
+  }])),
 
   'Referenz: Schnelldurchlauf geht durch den ganzen Aufbau': async (page) => {
     const bad = await page.evaluate(async () => {
@@ -1902,7 +1908,7 @@ export const CHECKS = {
     });
     assert.deepEqual(bad, []);
     await page.click('#ref-btn');
-    await page.click('.ref-tab:nth-child(3)'); // Gabber, das schnellste
+    await page.click('.ref-tab:nth-child(3)'); // Gabber, da ist der Drop schon der zweite Teil
     await press(page, 'Schnelldurchlauf', '#ref');
     const now = () => page.$eval('.ref-block.on strong', (b) => b.textContent);
     assert.equal(await now(), 'Intro');
