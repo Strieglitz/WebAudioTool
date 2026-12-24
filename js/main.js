@@ -672,6 +672,7 @@ function updateTransport() {
   playBtn.classList.toggle('active', on);
   updateStart();
   if (editor.id) editor.updatePlayButton();
+  updateSelPlay();
   for (const button of library.querySelectorAll('.card-play')) updateCardPlay(button);
 }
 
@@ -717,6 +718,9 @@ function frame() {
     const b = song.bausteine[editor.id];
     editor.setPlayStep(b ? Math.floor(step) % b.steps : -1);
     along.setStep(step);
+  } else if (player.mode === 'clips' && timeline.selection.size) {
+    timeline.playBeat = Math.min(...[...timeline.selection].map((c) => c.start)) + (step % player.clipLoop.len) / STEPS_PER_BEAT;
+    timeline.requestDraw();
   }
 }
 requestAnimationFrame(frame);
@@ -752,7 +756,7 @@ window.addEventListener('keydown', (e) => {
   if (reference.open) { reference.key(e); return; } // sonst würde hinter dem Fenster der Song bedient
   if (e.key === ' ') {
     e.preventDefault();
-    if (player.mode === 'baustein' || player.mode === 'loop') { player.stop(); updateTransport(); } else toggleSong();
+    if (player.playing && player.mode !== 'song') { player.stop(); updateTransport(); } else toggleSong();
   } else if (e.key === '+' || e.key === '=') zoomCenter(1.6);
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '?') guide.toggle();
@@ -810,6 +814,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!clickedBelow && selBar.classList.contains('empty')) selBar.hidden = true;
 }, true);
 const selInfo = document.getElementById('sel-info');
+const selPlay = document.getElementById('sel-play');
 const selEdit = document.getElementById('sel-edit');
 const selReplace = document.getElementById('sel-replace');
 const selProps = placementControls({
@@ -838,6 +843,7 @@ function bausteinOptions(select, placeholder, ids) {
 
 function renderSelection() {
   const sel = [...timeline.selection];
+  updateListening();
   if (!sel.length) {
     if (!clickedBelow) selBar.hidden = true;
     selBar.classList.add('empty');
@@ -851,8 +857,38 @@ function renderSelection() {
   selInfo.textContent = b ? `${b.name} × ${sel.length} ausgewählt` : `${sel.length} Bausteine ausgewählt`;
   selInfo.style.color = b ? b.color : '';
   selEdit.hidden = !b;
+  updateSelPlay();
   selProps.update();
   bausteinOptions(selReplace, '⇄ Ersetzen durch…', Object.keys(song.bausteine).filter((id) => id !== type));
+}
+
+// ► in der Leiste: spielt die ausgewählten Clips in Schleife, mit allem, was an diesen Stellen eingestellt ist.
+selPlay.addEventListener('click', () => {
+  if (player.mode === 'clips') player.stop();
+  else player.playClips([...timeline.selection]);
+});
+
+function updateSelPlay() {
+  const on = player.mode === 'clips';
+  selPlay.textContent = on ? '■ Stopp' : '► Anhören';
+  selPlay.classList.toggle('active', on);
+  selPlay.disabled = !on && [...timeline.selection].every((c) => isSilent(song.bausteine[c.baustein]));
+  selPlay.title = on ? 'Stopp (Leertaste)' : 'Nur die Auswahl anhören, in Schleife und mit Volume, Tempo und Länge von hier';
+}
+
+// Läuft die Auswahl gerade, sind Änderungen daran gleich zu hören. Bei neuem Tempo, neuer Länge oder anderer Auswahl geht es
+// von vorn los, kurz verzögert: Beim Ziehen mit der Maus ändert sich ständig etwas, und bei Strg+Z ist sie einen Moment leer.
+let listenTimer = 0;
+function updateListening() {
+  clearTimeout(listenTimer);
+  if (player.mode !== 'clips') return;
+  const same = () => timeline.selection.size > 0 && player.updateClips([...timeline.selection]);
+  if (same()) return;
+  listenTimer = setTimeout(() => {
+    if (player.mode !== 'clips' || same()) return;
+    if (timeline.selection.size) player.playClips([...timeline.selection]);
+    else player.stop();
+  }, 100);
 }
 
 selEdit.addEventListener('click', () => { if (selectedType()) openEditor(selectedType()); });
@@ -1019,12 +1055,14 @@ function renderLibrary() {
   library.appendChild(adds);
 }
 
+const isSilent = (b) => ![b.hitsAt, b.notesAt].some((steps) => Object.values(steps).some((all) => all?.length));
+
 // ► auf der Karte: spielt den Baustein in Schleife, genau wie „Anhören“ im Editor. Noch ein Klick stoppt.
 function updateCardPlay(button, id = button.closest('.card').dataset.id) {
   const b = song.bausteine[id];
   if (!b) return;
   const on = player.mode === 'baustein' && player.bausteinId === id;
-  const empty = ![b.hitsAt, b.notesAt].some((steps) => Object.values(steps).some((all) => all?.length));
+  const empty = isSilent(b);
   button.textContent = on ? '■' : '►';
   button.classList.toggle('active', on);
   button.disabled = empty && !on;

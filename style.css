@@ -193,6 +193,8 @@ body {
 .selbar.empty { visibility: hidden; }
 .sel-info { font-weight: 600; }
 .selbar select { max-width: 14rem; }
+.sel-play { min-width: 7.5em; } /* gleich breit bei „Anhören“ und „Stopp“ */
+.sel-play:disabled { opacity: 0.4; pointer-events: none; }
 
 /* ---------- Knöpfe ---------- */
 .btn {

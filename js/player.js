@@ -1,20 +1,22 @@
 // Abspielen: plant die Schläge ein kleines Stück im Voraus, damit das Timing exakt bleibt.
-// Drei Arten: den ganzen Song ab einer Stelle, einen einzelnen Baustein in Schleife, oder eine freie Schleife (Baukasten).
+// Vier Arten: den ganzen Song ab einer Stelle, einen einzelnen Baustein in Schleife, ausgewählte Clips in Schleife,
+// oder eine freie Schleife (Baukasten).
 
 import { INSTRUMENTS } from './instruments.js';
 import { STEPS_PER_BEAT } from './data.js';
-import { cutOf, speedOf, volumeOf } from './placement.js';
+import { cutOf, placeSteps, speedOf, volumeOf } from './placement.js';
 import { tuneKey } from './tune.js';
 import { fxKey, paceFx, skipFx } from './live-fx.js';
 
 const LOOKAHEAD = 0.12; // Sekunden im Voraus planen
 const TICK_MS = 25;
+const CLIPS = Symbol('clips'); // daran erkennt sound.silence() die Klänge der Clip-Schleife
 
 export class Player {
   constructor(sound, song) {
     this.sound = sound;
     this.song = song;
-    this.mode = null;       // null | 'song' | 'baustein' | 'loop'
+    this.mode = null;       // null | 'song' | 'baustein' | 'clips' | 'loop'
     this.bausteinId = null;
     this.queue = [];        // geplante Schritte { step, time }
     this.along = () => [];  // Bausteine, die beim Anhören von diesem mitlaufen (siehe along.js)
@@ -34,6 +36,33 @@ export class Player {
     this._start('baustein', 0);
   }
 
+  // Clips so, wie sie in der Zeitleiste liegen, mit ihrem Tempo, ihrer Lautstärke und Länge. Die Pause davor fällt weg.
+  playClips(clips) {
+    this.clipLoop = this._clipLoop(clips);
+    this._start('clips', 0);
+  }
+
+  // Die Clips haben sich geändert. Eine neue Lautstärke gilt ab dem nächsten Schlag.
+  // Gibt false zurück, wenn sich am Ablauf etwas geändert hat: Dann muss die Schleife neu anfangen.
+  updateClips(clips) {
+    const loop = this._clipLoop(clips);
+    if (loop.key !== this.clipLoop.key) return false;
+    this.clipLoop = loop;
+    return true;
+  }
+
+  // start: wo der erste Clip anfängt, len: Länge der Schleife, beides in Steps.
+  _clipLoop(clips) {
+    const start = Math.min(...clips.map((c) => c.start * STEPS_PER_BEAT));
+    const items = clips.map((c) => ({ ...c, at: c.start * STEPS_PER_BEAT - start, steps: placeSteps(this.song, c) }));
+    const round = (v) => Math.round(v * 1e4) / 1e4;
+    return {
+      items,
+      len: Math.max(...items.map((c) => c.at + c.steps)),
+      key: items.map((c) => [c.baustein, round(c.at), speedOf(c), c.from, c.to, round(c.steps)].join()).sort().join('|'),
+    };
+  }
+
   // play(step, time) wird für jeden Step aufgerufen und spielt selbst.
   playLoop(play) {
     this.loop = play;
@@ -43,6 +72,8 @@ export class Player {
   stop() {
     if (!this.mode) return;
     clearInterval(this._timer);
+    // Bei langsamem Tempo können Töne sehr lang sein. Sie sollen nicht in die nächste Runde hineinklingen.
+    if (this.mode === 'clips') this.sound.silence(CLIPS);
     this.mode = null;
     this.queue = [];
     this.onStop();
@@ -127,6 +158,13 @@ export class Player {
       if (b) add(b, step % b.steps, 1, 1);
       // Jeder in seiner eigenen Länge, alle vom selben Anfang aus gezählt. So bleiben sie im Takt.
       for (owner of this.along(this.bausteinId)) add(bausteine[owner], step % bausteine[owner].steps, 1, 1);
+    } else if (this.mode === 'clips') {
+      const { items, len } = this.clipLoop;
+      owner = CLIPS;
+      // Die Schleife kann auch mitten in einem Step enden (z. B. bei Tempo 3), dann fängt in ihm schon die nächste Runde an.
+      for (let at = step % len; at > -1; at -= len) {
+        for (const c of items) if (bausteine[c.baustein]) add(bausteine[c.baustein], at - c.at, speedOf(c), volumeOf(c), cutOf(this.song, c));
+      }
     } else {
       for (const clip of clips) add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cutOf(this.song, clip));
       // Sound-Ebene: einzelne Schläge direkt im Song.
