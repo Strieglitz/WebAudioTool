@@ -35,11 +35,11 @@ function drawn(effect, line, left, right, zero) {
   ];
 }
 
-// effect: Eintrag aus LIVE_FX. get(): Punkte oder null. start(): fester Wert, solange es keine Kurve gibt.
+// effect: Eintrag aus CURVE_FX. get(): Punkte oder null. start(): fester Wert, solange es keine Kurve gibt.
 // set(points): Kurve ändern, null = löschen. done(step): fertig gezogen, step = wo.
 // Gibt { el, cells, paint } zurück.
 export function curveLane({ effect, steps, vars, get, start, set, done }) {
-  const { both } = effect;
+  const { both, rest } = effect;
   const el = document.createElement('div');
   el.className = 'ed-row fx-curve';
   el.dataset.curve = effect.key;
@@ -60,10 +60,11 @@ export function curveLane({ effect, steps, vars, get, start, set, done }) {
   };
   for (const [label, title, shape] of SHAPES) {
     // Beim Filter heißt „rauf“: aus dem Dumpfen heraus aufgehen.
-    const points = () => shape.map((v, i) => [(steps * i) / (shape.length - 1), both ? (v - 1) * 0.9 : v * 0.8]);
-    button(label, both ? { Rauf: 'Von dumpf zu offen', Runter: 'Von offen zu dumpf' }[label] || 'Geht auf und wieder zu' : title, () => { set(points()); done(0); });
+    const points = () => shape.map((v, i) => [(steps * i) / (shape.length - 1), both ? (v - 1) * 0.9 : rest ? v : v * 0.8]);
+    const names = rest ? { Rauf: 'Von still zu voll', Runter: 'Von voll zu still' } : null;
+    button(label, names ? names[label] || title : both ? { Rauf: 'Von dumpf zu offen', Runter: 'Von offen zu dumpf' }[label] || 'Geht auf und wieder zu' : title, () => { set(points()); done(0); });
   }
-  const remove = button('Kurve löschen', 'Zurück zum festen Regler', () => set(null));
+  const remove = button('Kurve löschen', rest ? 'Zurück zu durchgehend 100 %' : 'Zurück zum festen Regler', () => set(null));
   remove.classList.add('fx-curve-del');
   el.appendChild(side);
 
@@ -82,7 +83,7 @@ export function curveLane({ effect, steps, vars, get, start, set, done }) {
   const tip = document.createElement('div');
   tip.className = 'fx-curve-tip';
   tip.hidden = true;
-  const marks = (both ? [[1, both[1]], [0, 'aus'], [-1, both[0]]] : [[1, 'viel'], [0, 'aus']]).map(([v, label]) => {
+  const marks = (both ? [[1, both[1]], [0, 'aus'], [-1, both[0]]] : rest ? [[1, '100 %'], [0, 'still']] : [[1, 'viel'], [0, 'aus']]).map(([v, label]) => {
     const mark = document.createElement('span');
     mark.className = 'fx-curve-mark';
     mark.textContent = label;

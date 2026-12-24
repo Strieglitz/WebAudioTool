@@ -14,8 +14,9 @@ import {
 } from './data.js';
 import { drawPreview } from './preview.js';
 import { tunePanel } from './tune-panel.js';
+import { miniCurve } from './fx-curve.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
-import { LIVE_FX, blockFx, cleanCurves, fxStripes, fxText, paceFx } from './live-fx.js';
+import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
 import { combineTunes, lengthFactor, tuneText } from './tune.js';
 import { listLibrary } from './samples.js';
 import { NOTE_SEC, Sound } from './sounds.js';
@@ -137,6 +138,7 @@ export class Editor {
         <span class="muted ed-sample-msg" role="status"></span>
       </div>
       <p class="ed-empty" hidden>Noch leer. Über „＋ Hinzufügen“ holst du Drums, Bass, Synths oder eigene Sounds herein.</p>
+      <div class="ed-fxview" hidden><div class="ed-fxview-rows"></div><div class="ed-fxview-time"><div class="ed-fxview-head" hidden></div></div></div>
       <div class="ed-sec ed-sec-drums">
         <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Schlag an oder aus&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Rechtsklick auf einen Schlag: nur diesen verändern">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button></div>
         <div class="ed-grid-wrap"><div class="ed-grid ed-drums"></div></div>
@@ -172,6 +174,7 @@ export class Editor {
     this.playBtn = r.querySelector('.ed-play');
     this.fxBtn = r.querySelector('.ed-fx');
     this.fxBtn.addEventListener('click', () => { if (this.fxFor) this.closeTune(); else this._openFx(WHOLE); });
+    this.fxView = r.querySelector('.ed-fxview');
     this.volInput = r.querySelector('.ed-vol input');
     this.volVal = r.querySelector('.ed-vol-val');
     const setVol = (v) => {
@@ -717,11 +720,12 @@ export class Editor {
     return scope === WHOLE ? !!(b.fx || b.fxCurves) : !!b.hitFx[scope] || b.notes.some((n) => n.sound === scope && n.fx);
   }
 
-  // Effekte zum Anspielen: Kurven laufen im Tempo des Songs mit.
-  _live(fx) { return paceFx(fx, (this.song.tempo * STEPS_PER_BEAT) / 60); }
+  // Effekte zum Anspielen: Kurven laufen im Tempo des Songs mit. Die Lautstärke bleibt dabei voll, sonst wäre ein Schlag
+  // an einer leisen Stelle stumm. Nur wer gerade an der Volume-Kurve zeichnet, will genau das hören.
+  _live(fx) { return paceFx(this.fxFor === WHOLE && this.fxCurve === VOLUME.key ? fx : fullVolume(fx), (this.song.tempo * STEPS_PER_BEAT) / 60); }
 
   // Effekte für etwas ohne feste Stelle im Baustein: so, wie es am Anfang klingt.
-  _startFx() { return this._live(blockFx(this.baustein, 0)); }
+  _startFx() { return this._live(fullVolume(blockFx(this.baustein, 0))); }
 
   _renderFx() {
     const b = this.baustein;
@@ -729,7 +733,7 @@ export class Editor {
     // Ohne Raster darüber (nur Bausteine darin) passt sich die Kurve an die Breite an, wie die Zeitleiste der Bausteine.
     const noGrid = this.secs.drums.hidden && this.secs.notes.hidden;
     const vars = { '--steps': String(b.steps), '--cell': noGrid ? '0px' : this.drumGrid.style.getPropertyValue('--cell') };
-    const curve = this.fxCurve === undefined ? LIVE_FX.find(({ key }) => b.fxCurves?.[key])?.key : this.fxCurve;
+    const curve = this.fxCurve === undefined ? CURVE_FX.find(({ key }) => b.fxCurves?.[key])?.key : this.fxCurve;
     this.fx = fxPanel({
       scope, steps: b.steps,
       sounds: [...this._synths(), ...this._drums().map((i) => ({ id: i.id, name: i.name, color: b.color }))],
@@ -791,14 +795,50 @@ export class Editor {
     const b = this.baustein;
     this.fxBtn.setAttribute('aria-expanded', String(!!this.fxFor));
     this.fxBtn.classList.toggle('changed', [WHOLE, ...b.instruments].some((id) => this._hasFx(id)));
-    this.fxBtn.title = 'Verzerrung, Filter, Echo und Hall: über den ganzen Baustein oder auf einzelne Schläge und Töne' + (this._hasFx(WHOLE) ? `\nGanzer Baustein: ${this._wholeText()}` : '');
+    this.fxBtn.title = 'Verzerrung, Filter, Echo, Hall und Volume-Kurve: über den ganzen Baustein oder auf einzelne Schläge und Töne' + (this._hasFx(WHOLE) ? `\nGanzer Baustein: ${this._wholeText()}` : '');
     this.fx?.paint();
+    this._paintFxView();
+  }
+
+  // Aktive Effekte des ganzen Bausteins oben im Editor: eine Zeile pro Effekt mit seinem Verlauf, so breit wie das Raster.
+  // Ein Klick öffnet ihn. Ist das Feld „Effekte“ dafür schon offen, stehen sie dort.
+  _paintFxView() {
+    const b = this.baustein;
+    const used = CURVE_FX.filter(({ key }) => b.fxCurves?.[key] || b.fx?.[key]);
+    this.fxView.hidden = !used.length || this.fxFor === WHOLE;
+    this.fxView.style.setProperty('--beats', b.steps / STEPS_PER_BEAT);
+    this.fxView.style.setProperty('--bars', b.steps / STEPS_PER_BAR);
+    this.fxView.firstElementChild.replaceChildren(...used.map((effect) => {
+      const { key, name, color } = effect;
+      const points = b.fxCurves?.[key], v = b.fx?.[key];
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'ed-fxview-row';
+      row.dataset.fx = key;
+      row.style.setProperty('--fc', color);
+      row.title = `${name} über dem ganzen Baustein. Klicken zum Ändern`;
+      const label = document.createElement('span');
+      label.className = 'ed-fxview-label';
+      const value = document.createElement('span');
+      value.className = 'muted';
+      value.textContent = points ? 'Kurve' : fxValue(effect, v);
+      label.append(name, value);
+      const lane = document.createElement('span');
+      lane.className = 'ed-fxview-lane';
+      lane.appendChild(miniCurve(effect, points || [[0, v], [b.steps, v]]));
+      row.append(label, lane);
+      row.addEventListener('click', () => {
+        this.fxCurve = points ? key : null;
+        this._openFx(WHOLE);
+      });
+      return row;
+    }));
   }
 
   _wholeText() {
     const { fx, fxCurves = {} } = this.baustein;
     const fixed = Object.fromEntries(Object.entries(fx || {}).filter(([key]) => !fxCurves[key]));
-    return [fxText(fixed), ...LIVE_FX.filter(({ key }) => fxCurves[key]).map((e) => `${e.name} als Kurve`)].filter(Boolean).join(' · ');
+    return [fxText(fixed), ...CURVE_FX.filter(({ key }) => fxCurves[key]).map((e) => `${e.name} als Kurve`)].filter(Boolean).join(' · ');
   }
 
   // Nach dem Loslassen einmal anspielen: den veränderten Schlag, beim ganzen Baustein den letzten vor dieser Stelle oder den ersten. Läuft schon etwas, hört man es dort.
@@ -1505,6 +1545,11 @@ export class Editor {
     if (this.kbHead && this.baustein && !this.secs.parts.hidden) {
       this.kbHead.hidden = step < 0;
       this.kbHead.style.left = (step / this.baustein.steps) * 100 + '%';
+    }
+    if (this.baustein) {
+      const head = this.fxView.querySelector('.ed-fxview-head');
+      head.hidden = step < 0;
+      head.style.left = (step / this.baustein.steps) * 100 + '%';
     }
     for (const row of [...this.drumCells, ...this.noteCells, this.levelCells, ...(this.fx?.cells || [])]) {
       if (this.lastStep >= 0 && row[this.lastStep]) row[this.lastStep].classList.remove('now');

@@ -9,7 +9,7 @@
 //   - tunes: Klang-Regler pro Sound nur in diesem Baustein ({ kick: { pitch: 3 } }, siehe tune.js),
 //   - hitTunes: dasselbe für einzelne Schläge ({ kick: { 4: { hard: 0.5 } } }, die Zahl ist der Step). Ein Ton hat seine Regler direkt dabei (tune),
 //   - fx: Effekte über dem ganzen Baustein ({ room: 0.4 }, siehe live-fx.js),
-//   - fxCurves: Effekte, die sich im Verlauf des Bausteins ändern ({ filter: [[0, -0.8], [16, 0]] }: Step und Wert). Eine Kurve gilt statt des festen Werts in fx,
+//   - fxCurves: Effekte, die sich im Verlauf des Bausteins ändern ({ filter: [[0, -0.8], [16, 0]] }: Step und Wert). Auch die Lautstärke (volume). Eine Kurve gilt statt des festen Werts in fx,
 //   - hitFx: Effekte einzelner Schläge ({ kick: { 4: { echo: 0.5 } } }). Ein Ton hat seine direkt dabei (fx),
 //   - instruments: welche Instrumente im Editor zu sehen sind (Drum-Zeilen, eigene Sounds und Bass/Synth-Klangfarben),
 //   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
@@ -26,7 +26,7 @@
 
 import { cleanSections } from './sections.js';
 import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
-import { blockFx, cleanCurves, cleanLiveFx, combineFx, fxKey, paceFx } from './live-fx.js';
+import { blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
 import { isNewer, listLibrary, soundMeta } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
@@ -838,7 +838,7 @@ function curveOf(b) {
     for (let i = start; i < n; i++) {
       const v = Math.min(1, inst.peak * h.v) * Math.exp(-(i - start) / decay);
       if (v < 0.01) break;
-      if (v > curve[i]) curve[i] = v;
+      curve[i] = Math.max(curve[i], v * curveVolume(h.fx, (i - start) / RES_PER_STEP));
     }
   }
   // Töne: ein Block, so lang wie der Ton, der leicht abfällt.
@@ -847,7 +847,7 @@ function curveOf(b) {
     const end = Math.min(n, Math.max(start + 1, (note.s + note.len) * RES_PER_STEP));
     for (let i = start; i < end; i++) {
       const v = (0.55 - 0.15 * ((i - start) / Math.max(1, end - start)) + (i === start ? 0.1 : 0)) * Math.min(1.5, note.vol);
-      if (v > curve[i]) curve[i] = v;
+      curve[i] = Math.max(curve[i], v * curveVolume(note.fx, (i - start) / RES_PER_STEP));
     }
   }
   return curve;
