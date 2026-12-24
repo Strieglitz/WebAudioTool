@@ -433,6 +433,11 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 }
 .kb-child:hover { border-color: #ffffff; }
 .kb-child.cut { border-right: 2px dashed #ffffff; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.kb-grip { position: absolute; top: 0; bottom: 0; width: min(10px, 30%); cursor: ew-resize; }
+.kb-grip.left { left: 0; }
+.kb-grip.right { right: 0; }
+.kb-child:hover .kb-grip.left { box-shadow: inset 3px 0 #ffffff; }
+.kb-child:hover .kb-grip.right { box-shadow: inset -3px 0 #ffffff; }
 .kb-child.moving { cursor: grabbing; opacity: 0.85; z-index: 2; }
 .kb-label {
   display: block;

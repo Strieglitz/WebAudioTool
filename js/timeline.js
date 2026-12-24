@@ -9,7 +9,7 @@ import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
 import { drawSteps } from './preview.js';
 import { addSectionAt, gapAt, insertSection, moveEdge, moveSection, sectionAt, sectionColor } from './sections.js';
-import { badgesOf, placeBeats, propsOf, sameProps, speedOf, volumeOf } from './placement.js';
+import { badgesOf, placeBeats, pullFill, speedOf, startFill, twinOf, volumeOf } from './placement.js';
 
 const RULER_H = 50;       // Höhe von Abschnitten + Takt-Lineal
 const START_COLOR = '#7ee0a1'; // Startpunkt fürs Abspielen
@@ -288,13 +288,8 @@ export class Timeline {
       const left = clip && !e.altKey && this.atLeftEdge(clip, e.offsetX);
       if (clip && (e.altKey || left || this.atRightEdge(clip, e.offsetX))) {
         // Aufziehen: am linken oder rechten Rand anfassen (oder mit Alt irgendwo) und nach außen ziehen.
-        // Gehört der Clip zu einer Reihe direkt aneinanderliegender Wiederholungen? Dann zählt die ganze Reihe:
-        // der Clip am anderen Ende bleibt stehen, die übrigen kann man durch Zurückziehen wieder wegnehmen.
-        const dir = left ? -1 : 1;
-        const chain = [clip];
-        for (let next = this._twin(clip, -dir); next && !chain.includes(next); next = this._twin(next, -dir)) chain.unshift(next);
-        // Mit Alt an einem einzelnen Clip entscheidet die Maus, ob es nach links oder rechts geht.
-        fill = { clip: chain[0], len: placeBeats(this.song, clip), dir, copies: chain.slice(1), free: e.altKey && chain.length === 1, changed: false };
+        // Mit Alt entscheidet bei einem einzelnen Clip die Maus, ob es nach links oder rechts geht.
+        fill = startFill(this.song, this.song.clips, clip, left ? -1 : 1, e.altKey);
         move = null;
         this.select([clip]);
         this.onHover(null);
@@ -341,27 +336,9 @@ export class Timeline {
       const cur = { x: e.offsetX, y: e.offsetY };
       pointers.set(e.pointerId, cur);
       if (fill && pointers.size === 1) {
-        // So viele Wiederholungen direkt hintereinander, bis die Maus erreicht ist (höchstens bis Anfang oder Ende vom Song).
-        const { clip, len } = fill;
-        const beat = this.startBeat + e.offsetX / this.pxPerBeat;
-        const drop = () => this.song.clips.splice(this.song.clips.indexOf(fill.copies.pop()), 1);
-        const dir = fill.free ? (beat < clip.start ? -1 : 1) : fill.dir;
-        const turned = dir !== fill.dir && fill.copies.length > 0;
-        if (turned) while (fill.copies.length) drop();
-        fill.dir = dir;
-        const room = dir < 0 ? clip.start : this.songBeats - clip.start - len;
-        const pulled = dir < 0 ? clip.start - beat : beat - clip.start - len;
-        const want = clamp(Math.ceil(pulled / len - 0.25), 0, Math.max(0, Math.floor(room / len + 1e-9)));
-        if (turned || want !== fill.copies.length) {
-          while (fill.copies.length > want) drop();
-          while (fill.copies.length < want) {
-            const start = Math.max(0, clip.start + dir * len * (fill.copies.length + 1));
-            const cp = { track: clip.track, baustein: clip.baustein, start, ...propsOf(clip) };
-            fill.copies.push(cp);
-            this.song.clips.push(cp);
-          }
-          fill.changed = true;
-          this.selection = new Set([clip, ...fill.copies]);
+        // Höchstens bis Anfang oder Ende vom Song.
+        if (pullFill(this.song.clips, fill, this.startBeat + e.offsetX / this.pxPerBeat, this.songBeats)) {
+          this.selection = new Set([fill.first, ...fill.copies]);
           this.onSelect();
           this.requestDraw();
         }
@@ -660,13 +637,7 @@ export class Timeline {
   atLeftEdge(clip, x) {
     const x0 = this._x(clip.start);
     const w = placeBeats(this.song, clip) * this.pxPerBeat;
-    return x <= x0 + Math.min(10, w * 0.25) && !this._twin(clip, -1);
-  }
-
-  // Der gleiche Clip direkt daneben: dir -1 = davor, 1 = dahinter.
-  _twin(clip, dir) {
-    const start = clip.start + dir * placeBeats(this.song, clip);
-    return this.song.clips.find((c) => c.track === clip.track && c.baustein === clip.baustein && sameProps(c, clip) && Math.abs(c.start - start) < 1e-6);
+    return x <= x0 + Math.min(10, w * 0.25) && !twinOf(this.song, this.song.clips, clip, -1);
   }
 
   _updateHover(x, y, clientX, clientY) {

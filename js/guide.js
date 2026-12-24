@@ -125,8 +125,12 @@ const SECTIONS = [
       ['Bunter Streifen im Kästchen', 'Dieser Schlag oder Ton hat eigene Effekte'],
     ] },
     { name: 'Bausteine darin', rows: [
-      ['Klick', 'Lautstärke und Tempo nur für diese Stelle (mit `Shift` mehrere auswählen)'],
+      ['„＋ Baustein…“', 'Einen Baustein auswählen, er landet an der ersten freien Stelle. Oder eine Karte aus der Bibliothek hineinziehen'],
+      ['Klick auf eine freie Stelle', 'Den zuletzt benutzten Baustein dort noch einmal setzen'],
+      ['`Strg` + `C` / `X` / `V`, `D`', 'Kopieren, ausschneiden, einfügen, dahinter wiederholen. Geht auch von der Zeitleiste hierher und zurück'],
+      ['Klick auf einen Baustein', 'Lautstärke und Tempo nur für diese Stelle (mit `Shift` mehrere auswählen)'],
       ['Ziehen', 'Verschieben. Rastet auf Beats ein, mit `Strg` oder `Alt` auf Steps'],
+      ['Linken oder rechten Rand ziehen', 'Nach außen: in diese Richtung duplizieren. Zurück: wieder wegnehmen'],
       ['Doppelklick', 'Diesen Baustein bearbeiten'],
       ['Übers Ende hinaus', 'Ist erlaubt, der Rest wird abgeschnitten'],
       ['Rechtsklick', 'Herausnehmen. Oder Maus darauf und `Entf`'],
