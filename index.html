@@ -51,27 +51,30 @@
     <button id="guide-btn" class="btn guide-btn" type="button" title="Anleitung und alle Tastenkürzel (Taste ?)" aria-expanded="false" aria-controls="guide">? Guide</button>
   </header>
 
-  <main class="arranger">
-    <aside class="track-heads" id="track-heads"></aside>
-    <div class="lanes">
-      <canvas id="timeline"></canvas>
-      <div id="section-panel" class="section-panel" role="dialog" aria-label="Abschnitt" hidden></div>
+  <!-- Hauptansicht: Zeitleiste, Übersicht und die Leiste für die Auswahl darin -->
+  <div id="song-view">
+    <main class="arranger">
+      <aside class="track-heads" id="track-heads"></aside>
+      <div class="lanes">
+        <canvas id="timeline"></canvas>
+        <div id="section-panel" class="section-panel" role="dialog" aria-label="Abschnitt" hidden></div>
+      </div>
+    </main>
+
+    <section class="overview">
+      <div class="overview-label">Übersicht</div>
+      <canvas id="minimap"></canvas>
+    </section>
+
+    <div id="selbar" class="selbar" hidden>
+      <span id="sel-info" class="sel-info"></span>
+      <button id="sel-edit" class="btn small" type="button" title="Diesen Baustein bearbeiten (Enter)">✎ Bearbeiten</button>
+      <div id="sel-props"></div>
+      <select id="sel-replace" class="btn small" title="Nur die ausgewählten Stellen durch einen anderen Baustein ersetzen"></select>
+      <button id="sel-rep" class="btn small" type="button" title="Die Auswahl noch einmal direkt dahinter setzen (Taste D). Mehrmals klicken = mehrmals wiederholen.">⟳ Wiederholen</button>
+      <button id="sel-del" class="btn small danger" type="button" title="Ausgewählte Bausteine aus dem Song entfernen (Entf)">Entfernen</button>
+      <button id="sel-clear" class="mini-btn" type="button" title="Auswahl aufheben (Esc)">✕</button>
     </div>
-  </main>
-
-  <section class="overview">
-    <div class="overview-label">Übersicht</div>
-    <canvas id="minimap"></canvas>
-  </section>
-
-  <div id="selbar" class="selbar" hidden>
-    <span id="sel-info" class="sel-info"></span>
-    <button id="sel-edit" class="btn small" type="button" title="Diesen Baustein bearbeiten (Enter)">✎ Bearbeiten</button>
-    <div id="sel-props"></div>
-    <select id="sel-replace" class="btn small" title="Nur die ausgewählten Stellen durch einen anderen Baustein ersetzen"></select>
-    <button id="sel-rep" class="btn small" type="button" title="Die Auswahl noch einmal direkt dahinter setzen (Taste D). Mehrmals klicken = mehrmals wiederholen.">⟳ Wiederholen</button>
-    <button id="sel-del" class="btn small danger" type="button" title="Ausgewählte Bausteine aus dem Song entfernen (Entf)">Entfernen</button>
-    <button id="sel-clear" class="mini-btn" type="button" title="Auswahl aufheben (Esc)">✕</button>
   </div>
 
   <section class="library">

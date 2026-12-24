@@ -65,7 +65,7 @@ const SECTIONS = [
       ['Rand nach außen ziehen', 'Ab der vollen Länge in diese Richtung duplizieren. Zurück: wieder wegnehmen'],
       ['`Alt` + ziehen', 'Duplizieren, egal wo man den Baustein anfasst'],
       ['Rechtsklick', 'Baustein entfernen'],
-      ['Leiste unten', 'Erscheint bei einer Auswahl: Lautstärke, Tempo (Knöpfe oder selbst eintippen, z. B. 0,33 oder 3) und Länge (ganz, ½ oder ¼) nur für diese Stellen, Ersetzen, Wiederholen'],
+      ['Leiste unter der Übersicht', 'Erscheint bei einer Auswahl und bleibt im Bild, solange die Zeitleiste zu sehen ist: Lautstärke, Tempo (Knöpfe oder selbst eintippen, z. B. 0,33 oder 3) und Länge (ganz, ½ oder ¼) nur für diese Stellen, Ersetzen, Wiederholen'],
     ] },
     { name: 'Ebenen', rows: [
       ['„+ Ebene“', 'Neue Ebene anlegen (links unter der letzten)'],

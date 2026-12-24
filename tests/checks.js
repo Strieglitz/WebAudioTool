@@ -576,6 +576,74 @@ export const CHECKS = {
     assert.equal(await page.$$eval('.kb-child.sel', (all) => all.length), 0, 'an zwei Stellen gleichzeitig ausgewählt');
   },
 
+  'Leiste für die Auswahl hängt an der Hauptansicht': async (page) => {
+    await page.setViewport({ width: 1337, height: 640 }); // wie bei Gabor mit 190 % Zoom, die Leiste ist zweizeilig
+    const box = (sel) => page.$eval(sel, (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+    const scrollTo = async (y) => { await page.evaluate((to) => window.scrollTo(0, to), y); await scrolled(page); };
+    const selectAll = async () => {
+      await scrollTo(0);
+      const tl = await (await page.$('#timeline')).boundingBox();
+      await page.mouse.move(tl.x + tl.width / 2, tl.y + 90);
+      await page.keyboard.down('Control');
+      await page.keyboard.press('a');
+      await page.keyboard.up('Control');
+      await page.waitForSelector('#selbar', { visible: true });
+    };
+    const count = () => text(page, '#sel-info');
+
+    await page.click('#library .card');
+    await page.waitForSelector('#editor', { visible: true });
+    await scrolled(page);
+    await selectAll();
+    const chosen = await count();
+
+    // Nirgends auf der Seite liegt sie über Bibliothek, Sounds oder Editor.
+    const end = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    for (let y = 0; y <= end; y += 120) {
+      await scrollTo(y);
+      const bar = await box('#selbar'), lib = await box('.library');
+      assert.ok(bar.bottom <= lib.top + 0.5, `bei ${y} px verdeckt die Leiste, was unter der Hauptansicht liegt`);
+    }
+    await scrollTo(end + 500);
+    assert.ok((await box('#selbar')).bottom < 0, 'die Leiste ist ganz unten noch im Bild');
+    const last = await box('#editor');
+    assert.ok(last.bottom <= 640, 'das Ende vom Editor lässt sich nicht ins Bild scrollen');
+    assert.equal(await count(), chosen, 'die Auswahl ist beim Scrollen verloren gegangen');
+
+    // Eine Hauptansicht mit vielen Ebenen: die Leiste bleibt an jeder Stelle davon im Bild.
+    for (let i = 0; i < 12; i++) await page.$eval('.track-add', (b) => b.click());
+    await selectAll();
+    const over = await box('.overview');
+    assert.ok(over.bottom > 900, 'die Hauptansicht ist für diesen Test zu klein');
+    for (let y = 0; y < over.bottom - 200; y += 100) {
+      await scrollTo(y);
+      const bar = await box('#selbar');
+      assert.ok(bar.top >= 0 && bar.bottom <= 640, `bei ${y} px ist die Leiste nicht im Bild`);
+    }
+  },
+
+  'Auswahl aufheben verschiebt nichts unter der Maus': async (page) => {
+    await page.setViewport({ width: 1337, height: 900 });
+    const top = (sel) => page.$eval(sel, (el) => el.getBoundingClientRect().top + window.scrollY);
+    const tl = await (await page.$('#timeline')).boundingBox();
+    const free = await top('.library');
+    await page.mouse.move(tl.x + tl.width / 2, tl.y + 90);
+    await page.keyboard.down('Control');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Control');
+    await page.waitForSelector('#selbar', { visible: true });
+    const pushed = await top('.library');
+    assert.ok(pushed > free, 'die Leiste hat keinen eigenen Platz');
+    const head = await (await page.$('.library h2')).boundingBox();
+    await page.mouse.click(head.x + 5, head.y + 5);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('#selbar', (el) => getComputedStyle(el).visibility), 'hidden', 'die Leiste ist noch zu sehen');
+    assert.equal(await top('.library'), pushed, 'die Seite ist verrutscht');
+    // Der nächste Klick in die Hauptansicht räumt den leeren Platz weg.
+    await page.mouse.click(tl.x + tl.width / 2, tl.y + 38);
+    assert.equal(await top('.library'), free, 'der leere Platz bleibt');
+  },
+
   'Tempo einer Stelle: Knöpfe und eigenes Tempo': async (page) => {
     // Vier gleiche Bausteine hintereinander und einer allein weiter hinten.
     await page.evaluate(() => {
