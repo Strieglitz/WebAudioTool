@@ -1,4 +1,4 @@
-import { loadSong, saveSong, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
@@ -25,6 +25,7 @@ import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
 import { cleanFx } from './fx.js';
 import { Along } from './along.js';
+import { History, bindHistory } from './history.js';
 import { Editor, SOUND_DRAG_TYPE, coloredOption } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
@@ -50,8 +51,67 @@ function changed() {
   if (editor.id) editor.refresh();
   along.render();
   renderLibrary();
+  saveSoon();
+}
+
+function saveSoon() {
+  history.touch();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { saveTimer = 0; saveSong(song); }, 300);
+  saveTimer = setTimeout(() => { saveTimer = 0; saveSong(song); updateUndo(); }, 300);
+}
+
+// ---------- Rückgängig und Wiederherstellen ----------
+
+const knownSamples = new Map(); // jeder eigene Sound, der seit dem Laden einmal im Song war
+const history = new History(() => {
+  for (const s of song.samples) knownSamples.set(s.id, s);
+  return snapshot(song);
+});
+const undoBtn = document.getElementById('undo');
+const redoBtn = document.getElementById('redo');
+const undo = () => history.undo(showStep);
+const redo = () => history.redo(showStep);
+undoBtn.addEventListener('click', undo);
+redoBtn.addEventListener('click', redo);
+bindHistory(history, { onUndo: undo, onRedo: redo });
+
+function updateUndo() {
+  const can = history.state;
+  undoBtn.disabled = !can.undo;
+  redoBtn.disabled = !can.redo;
+}
+
+// Einen gemerkten Stand zeigen. Ansicht, Startpunkt und der offene Baustein bleiben, der Song läuft weiter.
+function showStep(text) {
+  const fresh = fromSnapshot(text, song.id, knownSamples);
+  // Was ausgewählt war, bleibt es. Beim Verschieben oder Ändern bleibt die Reihenfolge gleich, sonst zählt die Stelle.
+  const place = (c) => [c.track, c.lane, c.baustein, c.start].join();
+  const keep = (selected, before, after) => {
+    if (before.length === after.length) return after.filter((_, i) => selected.has(before[i]));
+    const places = new Set([...selected].map(place));
+    return after.filter((c) => places.has(place(c)));
+  };
+  const clips = keep(timeline.selection, song.clips, fresh.clips);
+  const parts = fresh.bausteine[editor.id] && keep(editor.childSel, editor.baustein.children, fresh.bausteine[editor.id].children);
+  if (player.mode === 'baustein' && !fresh.bausteine[player.bausteinId]) player.stop();
+  sectionPanel.close();
+  swapSong(fresh);
+  editor.back = editor.back.filter((id) => song.bausteine[id]);
+  if (parts) {
+    editor.childSel = new Set(parts);
+    editor.hoverChild = null;
+    editor.flash = '';
+    editor.render();
+  } else if (editor.id) editor.close();
+  if (clips.length) timeline.select(clips);
+  along.render();
+  renderLibrary();
+  renderSounds();
+  renderSongMenu();
+  updatePosition(timeline.cursorBeat);
+  saveSoon();
+  // Erst nach diesem Schritt steht fest, was noch geht.
+  queueMicrotask(updateUndo);
 }
 
 // ---------- Ebenen links ----------
@@ -1167,22 +1227,27 @@ function openSong(id) {
   player.stop();
   along.close();
   editor.close();
-  const fresh = loadSong(id);
+  swapSong(loadSong(id));
+  timeline.setStart(0);
+  timeline.fit();
+  renderLibrary();
+  renderSongMenu();
+  renderSounds();
+  history.reset();
+  updateUndo();
+}
+
+function swapSong(fresh) {
   Object.keys(song).forEach((k) => delete song[k]);
   Object.assign(song, fresh);
   tempoInput.value = song.tempo;
   tempoChanged();
   timeline.setSong(song);
   timeline.resize();
-  timeline.setStart(0);
-  timeline.fit();
   renderHeads();
-  renderLibrary();
-  renderSongMenu();
   sound.setVolumes(song.volumes, song.muted);
   renderMixer();
   loadSongSamples();
-  renderSounds();
 }
 
 const songBtn = document.getElementById('song-btn');
@@ -1354,8 +1419,7 @@ const mixerPanel = document.getElementById('mixer-panel');
 
 function mixerChanged() {
   sound.setVolumes(song.volumes, song.muted);
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { saveTimer = 0; saveSong(song); }, 300);
+  saveSoon();
   markMixer();
 }
 

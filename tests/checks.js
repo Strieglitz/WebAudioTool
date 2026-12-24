@@ -18,6 +18,24 @@ async function press(page, label, within = 'body') {
   await handle.click();
 }
 
+// Der Beispiel-Song steht erst nach der ersten Änderung so im Speicher, wie das Tool ihn schreibt.
+async function savedOnce(page) {
+  await page.click('#mixer-btn');
+  await page.click('.mix-mute');
+  await page.click('.mix-mute');
+  await saved(page);
+  await page.reload();
+  await page.waitForSelector('#sound-list .card');
+  return saved(page);
+}
+
+async function ctrl(page, key, shift = false) {
+  const held = shift ? ['Control', 'Shift'] : ['Control'];
+  for (const k of held) await page.keyboard.down(k);
+  await page.keyboard.press(key);
+  for (const k of held.reverse()) await page.keyboard.up(k);
+}
+
 // Wartet, bis das sanfte Scrollen fertig ist. Vorher treffen Klicks daneben.
 async function scrolled(page) {
   for (let last = -1, now; ; last = now) {
@@ -1984,6 +2002,157 @@ export const CHECKS = {
     await page.waitForFunction(() => document.querySelector('.ref-block.on strong').textContent === 'Pause', { timeout: 9000 });
     await page.keyboard.press('Escape');
     await quiet(page, 'nach dem Schließen');
+  },
+
+  'Rückgängig: viele verschiedene Schritte zurück und wieder vor': async (page) => {
+    const can = () => page.evaluate(() => ['undo', 'redo'].map((id) => !document.getElementById(id).disabled));
+    const start = await savedOnce(page);
+    assert.deepEqual(await can(), [false, false], 'am Anfang gibt es nichts rückgängig zu machen');
+    await ctrl(page, 'z');
+    assert.deepEqual(await saved(page), start, 'Strg+Z ohne Schritt ändert den Song');
+
+    // Verschiedene Schritte nacheinander, jeder hinterlässt einen anderen Stand.
+    const states = [start];
+    const step = async (what, action) => {
+      await action();
+      const now = await saved(page);
+      assert.notDeepEqual(now, states.at(-1), `${what}: ändert nichts`);
+      states.push(now);
+    };
+    const drag = async (from, to) => {
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...to, { steps: 12 });
+      await page.mouse.up();
+    };
+    const box = await (await page.$('#timeline')).boundingBox();
+    await step('Tempo', async () => {
+      await page.click('#tempo', { count: 3 });
+      await page.keyboard.type('171');
+      await page.keyboard.press('Enter');
+    });
+    await step('Alles löschen', async () => {
+      await page.mouse.click(box.x + box.width / 2, box.y + 38); // aus dem Feld heraus, ins Lineal
+      await page.$eval('#tempo', (el) => el.blur());
+      await ctrl(page, 'a');
+      await page.keyboard.press('Delete');
+    });
+    await step('Neuer Baustein', () => press(page, 'Neuer Baustein', '#library'));
+    await scrolled(page);
+    await page.click('.ed-add-btn');
+    await step('Kick dazu', () => press(page, 'Kick', '.ed-adds'));
+    await scrolled(page);
+    const cells = await page.$$('.ed-drums .cell');
+    await step('Schlag', () => cells[0].click());
+    await step('Schläge malen', async () => {
+      const [a, b] = [await cells[4].boundingBox(), await cells[8].boundingBox()];
+      await drag([a.x + 5, a.y + 5], [b.x + 5, b.y + 5]);
+    });
+    await step('Volume ziehen', async () => {
+      const r = await (await page.$('.ed-vol input')).boundingBox();
+      await drag([r.x + r.width * 0.6, r.y + r.height / 2], [r.x + r.width * 0.2, r.y + r.height / 2]);
+    });
+    await step('Volume mit Doppelklick zurück', () => page.click('.ed-vol input', { count: 2 }));
+    await page.evaluate(() => scrollTo(0, 0));
+    await step('Mixer', async () => {
+      await page.click('#mixer-btn');
+      await page.click('.mix-mute');
+      await page.click('#mixer-btn');
+    });
+    await step('Ebene', () => press(page, '+ Ebene', '#track-heads'));
+
+    // Alle zurück, auch direkt aus einem Feld heraus, in das noch nichts getippt wurde. Dann alle wieder vor.
+    for (let i = states.length - 2; i >= 0; i--) {
+      await ctrl(page, 'z');
+      assert.deepEqual(await saved(page), states[i], `Strg+Z führt nicht zu Stand ${i} zurück`);
+    }
+    assert.deepEqual(await can(), [false, true]);
+    assert.equal(await page.$eval('#tempo', (el) => Number(el.value)), start.tempo, 'das Tempo-Feld zeigt noch den alten Wert');
+    assert.ok(await page.$eval('#editor', (el) => el.hidden), 'der Editor zeigt einen Baustein, den es nicht mehr gibt');
+    for (let i = 1; i < states.length; i++) {
+      if (i % 2) await ctrl(page, 'y'); else await ctrl(page, 'z', true);
+      assert.deepEqual(await saved(page), states[i], `Wiederherstellen führt nicht zu Stand ${i}`);
+    }
+    assert.deepEqual(await can(), [true, false]);
+
+    // Knöpfe. Nach einer neuen Änderung gibt es nichts mehr wiederherzustellen.
+    await page.click('#undo');
+    await page.click('#undo');
+    assert.deepEqual(await saved(page), states.at(-3), 'der Knopf „Undo“ geht nicht zwei Schritte zurück');
+    await page.click('#redo');
+    assert.deepEqual(await saved(page), states.at(-2), 'der Knopf „Redo“ geht nicht');
+    await press(page, '+ Ebene', '#track-heads');
+    await saved(page);
+    assert.deepEqual(await can(), [true, false], 'nach einer neuen Änderung geht Redo noch');
+
+    // Ein anderer Song fängt neu an.
+    await page.click('#song-btn');
+    await press(page, 'New song', '#song-panel');
+    await saved(page);
+    assert.deepEqual(await can(), [false, false], 'Undo reicht in einen anderen Song');
+  },
+
+  'Rückgängig: Klang, Tippen im Feld und Auswahl': async (page) => {
+    const before = await savedOnce(page);
+    // Der offene Baustein bleibt offen, und der Schlag ist wieder zu hören.
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    const on = () => page.$$eval('.ed-drums .cell.on', (all) => all.length);
+    await page.click('.ed-drums .cell');
+    await page.click('.ed-drums .cell');
+    assert.equal(await on(), 0);
+    await ctrl(page, 'z');
+    assert.equal(await on(), 1, 'der Schlag ist nicht wieder da');
+    await hears(page, 'Baustein nach Strg+Z', () => page.click('.ed-play'));
+    // Während er läuft zurück, bis es ihn nicht mehr gibt: es wird still.
+    for (let i = 0; i < 3; i++) await ctrl(page, 'z');
+    assert.ok(await page.$eval('#editor', (el) => el.hidden));
+    await quiet(page, 'nachdem es den Baustein nicht mehr gibt');
+    assert.deepEqual(await saved(page), before);
+
+    // Im Feld getippt: Strg+Z gehört dem Feld, der Song bleibt.
+    await page.evaluate(() => scrollTo(0, 0));
+    await press(page, '+ Ebene', '#track-heads');
+    const more = await saved(page);
+    await page.click('#song-btn');
+    await page.click('#song-name');
+    await page.keyboard.type('abc');
+    await ctrl(page, 'z');
+    assert.deepEqual(await saved(page), more, 'Strg+Z beim Tippen ändert den Song');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+
+    // Alle ausgewählten Stellen ändern und zurück: sie bleiben ausgewählt.
+    await ctrl(page, 'a');
+    const info = await text(page, '#sel-info');
+    await page.click('#selbar input[type=range]', { offset: { x: 12, y: 8 } });
+    assert.notDeepEqual((await saved(page)).clips, more.clips);
+    await ctrl(page, 'z');
+    assert.deepEqual(await saved(page), more);
+    assert.ok(await page.$eval('#selbar', (el) => !el.hidden && !el.classList.contains('empty')));
+    assert.equal(await text(page, '#sel-info'), info, 'die Auswahl ist weg');
+  },
+
+  'Rückgängig: eigenen Sound zurück in den Song holen': async (page) => {
+    await page.evaluate((base64) => {
+      const files = new DataTransfer();
+      files.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], 'Testton.wav', { type: 'audio/wav' }));
+      const input = document.querySelector('#sound-file');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change'));
+    }, sineWav().toString('base64'));
+    await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.startsWith('✓'));
+    await press(page, 'in Song', '#sound-list');
+    const inSong = await saved(page);
+    assert.equal(inSong.samples.length, 1);
+    await press(page, 'aus Song', '#sound-list');
+    await press(page, 'überall weg?', '#sound-list');
+    assert.equal((await saved(page)).samples.length, 0);
+    await ctrl(page, 'z');
+    assert.deepEqual(await saved(page), inSong, 'der Sound kommt nicht zurück in den Song');
+    await hears(page, 'zurückgeholter Sound', () => press(page, 'Testton', '.sound-names'));
   },
 
   'Nirgends Emojis': async (page) => {

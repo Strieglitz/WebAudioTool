@@ -17,6 +17,12 @@ const SECTIONS = [
       ['`R`', 'Referenz auf / zu: wie Techno, Gabber, Psytrance und andere Stile gebaut sind'],
       ['`?`', 'Diesen Guide auf / zu'],
     ] },
+    { name: 'Rückgängig', rows: [
+      ['`Strg` + `Z`', 'Letzten Schritt rückgängig machen, auch mehrmals. Oder oben der Knopf ↶. Geht für alles am offenen Song, bis du die Seite schließt oder den Song wechselst'],
+      ['`Strg` + `Y`', 'Doch wiederherstellen (auch `Strg` + `Shift` + `Z`). Oder oben der Knopf ↷'],
+      ['Beim Tippen in einem Feld', '`Strg` + `Z` ändert erst einmal nur den Text im Feld'],
+      ['Sound-Bibliothek', 'Aufnehmen, bauen, umbenennen und löschen von eigenen Sounds lässt sich nicht rückgängig machen'],
+    ] },
     { name: 'Auswahl in der Zeitleiste', rows: [
       ['`Strg` + `A`', 'Alles auswählen'],
       ['`D`', 'Auswahl direkt dahinter wiederholen'],
