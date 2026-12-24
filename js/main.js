@@ -24,6 +24,7 @@ import { KitPanel } from './kit-panel.js';
 import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
 import { cleanFx } from './fx.js';
+import { Along } from './along.js';
 import { Editor, SOUND_DRAG_TYPE, coloredOption } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
@@ -47,6 +48,7 @@ function changed() {
   renderSelection();
   timeline.requestDraw();
   if (editor.id) editor.refresh();
+  along.render();
   renderLibrary();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { saveTimer = 0; saveSong(song); }, 300);
@@ -309,7 +311,7 @@ const editor = new Editor({
   song, sound, player,
   onChange: changed,
   onOpen: (id) => openEditor(id),
-  onClose: () => { renderLibrary(); renderSounds(); },
+  onClose: () => { along.render(); renderLibrary(); renderSounds(); },
   useCount: () => timeline.useCount,
   onAddSample: (file) => uploadFiles([file], true),
   onUseSound: (id) => useSound(id),
@@ -326,7 +328,21 @@ const editor = new Editor({
     if (meta.fx) openRecorder(meta); else openKit(meta);
   },
   onRecord: () => openRecorder(),
+  onLayout: () => along.layout(),
 });
+
+// ---------- Mithören: andere Bausteine beim Anhören mitlaufen lassen ----------
+
+const along = new Along({
+  root: document.getElementById('along'),
+  button: editor.root.querySelector('.ed-along'),
+  song,
+  getId: () => editor.id,
+  getGrid: () => editor.gridAt(),
+  onSilence: (id) => sound.silence(id),
+});
+player.along = (id) => along.audible(id);
+new ResizeObserver(() => along.layout()).observe(editor.root);
 
 // ---------- Eigene Samples ----------
 
@@ -543,6 +559,7 @@ loadSongSamples();
 
 function openEditor(id, behavior = 'smooth') {
   editor.open(id);
+  along.render();
   renderLibrary();
   renderSounds();
   editor.root.scrollIntoView({ behavior, block: 'nearest' });
@@ -585,6 +602,7 @@ player.onStop = () => {
   kitPanel.playStopped();
   recPanel.playStopped();
   editor.setPlayStep(-1);
+  along.setStep(null);
   updatePosition(timeline.cursorBeat);
   updateTransport();
 };
@@ -638,6 +656,7 @@ function frame() {
   } else if (player.mode === 'baustein' && editor.id === player.bausteinId) {
     const b = song.bausteine[editor.id];
     editor.setPlayStep(b ? Math.floor(step) % b.steps : -1);
+    along.setStep(step);
   }
 }
 requestAnimationFrame(frame);
@@ -1075,6 +1094,7 @@ function startCardDrag(e, id, card) {
       dragGhost.hidden = false;
       document.body.classList.add('drag-card');
       timeline.hover = { baustein: id };
+      along.setDragging(true);
     }
     // Am oberen Fensterrand automatisch hochscrollen, damit die Zeitleiste erreichbar ist.
     if (ev.clientY < 60) window.scrollBy(0, -20);
@@ -1084,6 +1104,7 @@ function startCardDrag(e, id, card) {
     timeline.ghost = ghostAt(ev);
     timeline.requestDraw();
     editor.showGhost(id, ev.clientX, ev.clientY, snapOf(ev));
+    along.dragOver(ev.clientX, ev.clientY);
   };
   const up = (ev) => {
     card.removeEventListener('pointermove', move);
@@ -1091,6 +1112,7 @@ function startCardDrag(e, id, card) {
     card.removeEventListener('pointercancel', up);
     const wasActive = drag.active;
     const g = wasActive ? ghostAt(ev) : null;
+    const heard = wasActive && ev.type === 'pointerup' && along.dragOver(ev.clientX, ev.clientY);
     const k = wasActive && ev.type === 'pointerup' ? editor.dropAt(id, ev.clientX, ev.clientY, snapOf(ev)) : false;
     editor.showGhost(null);
     drag = null;
@@ -1098,7 +1120,10 @@ function startCardDrag(e, id, card) {
     document.body.classList.remove('drag-card');
     timeline.ghost = null;
     timeline.hover = null;
-    if (k) {
+    if (wasActive) along.setDragging(false);
+    if (heard) {
+      along.add(id);
+    } else if (k) {
       changed();
     } else if (g && ev.type === 'pointerup') {
       song.clips.push({ track: g.track, baustein: id, start: g.start });
@@ -1140,6 +1165,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) flush
 function openSong(id) {
   flushSave();
   player.stop();
+  along.close();
   editor.close();
   const fresh = loadSong(id);
   Object.keys(song).forEach((k) => delete song[k]);

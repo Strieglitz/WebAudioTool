@@ -31,8 +31,9 @@ export function drawCurve(canvas, b, w, h, vol = 1) {
 // Mini-Raster: was im Baustein steckt. Oben die Drum-Schläge (eine Zeile pro Sound),
 // unten die Töne (ein Balken pro Ton, höher = weiter oben). Gibt es nur eins von beiden, nimmt es die ganze Höhe.
 // Enthaltene Bausteine werden in ihrer eigenen Farbe gezeigt und bekommen einen dünnen Rahmen.
-export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = true } = {}) {
-  const n = INSTRUMENTS.length;
+// rows: die Sounds, die eine Zeile bekommen.
+export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = true, rows = INSTRUMENTS } = {}) {
+  const n = rows.length || 1;
   const sw = w / b.steps;
   const cw = Math.max(1, sw >= 4 ? sw - 1 : sw);
   const hasDrums = b.hits.length > 0;
@@ -54,7 +55,7 @@ export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = t
       for (let s = 0; s < b.steps; s += STEPS_PER_BEAT) ctx.fillRect(x + s * sw, noteY, Math.max(1, sw * STEPS_PER_BEAT - 1), noteH);
     }
   }
-  const rowOf = Object.fromEntries(INSTRUMENTS.map((inst, r) => [inst.id, r]));
+  const rowOf = Object.fromEntries(rows.map((inst, r) => [inst.id, r]));
   const paint = (src, off, color, speed = 1) => {
     if (!drumH) return;
     ctx.fillStyle = color;
