@@ -227,7 +227,7 @@ const timeline = new Timeline({
     if (badges.length) tooltip.append(`Nur hier: ${badges.join(' · ')}`, document.createElement('br'));
     const muted = document.createElement('span');
     muted.className = 'muted';
-    muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen · rechten Rand ziehen: auffüllen`;
+    muted.textContent = `startet bei ${startBar} · Doppelklick: alle ${uses} auswählen · linken oder rechten Rand ziehen: duplizieren`;
     tooltip.append(muted);
     tooltip.hidden = false;
     tooltip.style.left = clientX + 14 + 'px';

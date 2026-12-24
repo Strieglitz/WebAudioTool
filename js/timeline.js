@@ -252,7 +252,7 @@ export class Timeline {
     const pointers = new Map();
     let lastPinch = null;
     let move = null; // Clip(s), die gerade gezogen werden
-    let fill = null; // Clip am rechten Rand (oder mit Alt) nach rechts aufziehen: füllt mit Wiederholungen
+    let fill = null; // Clip am linken oder rechten Rand (oder mit Alt) aufziehen: füllt mit Wiederholungen
     let paint = null; // Malen in der Sound-Ebene { value, pointerId }
     let boxing = null; // Auswahl-Kästchen { pointerId, add, base }
     c.addEventListener('pointerdown', (e) => {
@@ -285,15 +285,16 @@ export class Timeline {
       c.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
       const clip = pointers.size === 1 && e.button === 0 ? this.clipAt(e.offsetX, e.offsetY) : null;
-      if (clip && (e.altKey || this.atRightEdge(clip, e.offsetX))) {
-        // Aufziehen: am rechten Rand anfassen (oder mit Alt irgendwo) und nach rechts ziehen.
-        const len = placeBeats(this.song, clip);
+      const left = clip && !e.altKey && this.atLeftEdge(clip, e.offsetX);
+      if (clip && (e.altKey || left || this.atRightEdge(clip, e.offsetX))) {
+        // Aufziehen: am linken oder rechten Rand anfassen (oder mit Alt irgendwo) und nach außen ziehen.
         // Gehört der Clip zu einer Reihe direkt aneinanderliegender Wiederholungen? Dann zählt die ganze Reihe:
-        // der erste Clip bleibt stehen, die übrigen kann man durch Ziehen nach links wieder wegnehmen.
-        const same = (start) => this.song.clips.find((c) => c.track === clip.track && c.baustein === clip.baustein && sameProps(c, clip) && Math.abs(c.start - start) < 1e-6);
+        // der Clip am anderen Ende bleibt stehen, die übrigen kann man durch Zurückziehen wieder wegnehmen.
+        const dir = left ? -1 : 1;
         const chain = [clip];
-        for (let prev = same(clip.start - len); prev && !chain.includes(prev); prev = same(prev.start - len)) chain.unshift(prev);
-        fill = { clip: chain[0], len, copies: chain.slice(1) };
+        for (let next = this._twin(clip, -dir); next && !chain.includes(next); next = this._twin(next, -dir)) chain.unshift(next);
+        // Mit Alt an einem einzelnen Clip entscheidet die Maus, ob es nach links oder rechts geht.
+        fill = { clip: chain[0], len: placeBeats(this.song, clip), dir, copies: chain.slice(1), free: e.altKey && chain.length === 1, changed: false };
         move = null;
         this.select([clip]);
         this.onHover(null);
@@ -340,21 +341,26 @@ export class Timeline {
       const cur = { x: e.offsetX, y: e.offsetY };
       pointers.set(e.pointerId, cur);
       if (fill && pointers.size === 1) {
-        // So viele Wiederholungen direkt hintereinander, bis die Maus erreicht ist (höchstens bis Song-Ende).
+        // So viele Wiederholungen direkt hintereinander, bis die Maus erreicht ist (höchstens bis Anfang oder Ende vom Song).
         const { clip, len } = fill;
         const beat = this.startBeat + e.offsetX / this.pxPerBeat;
-        const max = Math.floor((this.songBeats - clip.start - len) / len + 1e-9);
-        const want = clamp(Math.ceil((beat - clip.start - len) / len - 0.25), 0, Math.max(0, max));
-        if (want !== fill.copies.length) {
-          while (fill.copies.length > want) {
-            const cp = fill.copies.pop();
-            this.song.clips.splice(this.song.clips.indexOf(cp), 1);
-          }
+        const drop = () => this.song.clips.splice(this.song.clips.indexOf(fill.copies.pop()), 1);
+        const dir = fill.free ? (beat < clip.start ? -1 : 1) : fill.dir;
+        const turned = dir !== fill.dir && fill.copies.length > 0;
+        if (turned) while (fill.copies.length) drop();
+        fill.dir = dir;
+        const room = dir < 0 ? clip.start : this.songBeats - clip.start - len;
+        const pulled = dir < 0 ? clip.start - beat : beat - clip.start - len;
+        const want = clamp(Math.ceil(pulled / len - 0.25), 0, Math.max(0, Math.floor(room / len + 1e-9)));
+        if (turned || want !== fill.copies.length) {
+          while (fill.copies.length > want) drop();
           while (fill.copies.length < want) {
-            const cp = { track: clip.track, baustein: clip.baustein, start: clip.start + len * (fill.copies.length + 1), ...propsOf(clip) };
+            const start = Math.max(0, clip.start + dir * len * (fill.copies.length + 1));
+            const cp = { track: clip.track, baustein: clip.baustein, start, ...propsOf(clip) };
             fill.copies.push(cp);
             this.song.clips.push(cp);
           }
+          fill.changed = true;
           this.selection = new Set([clip, ...fill.copies]);
           this.onSelect();
           this.requestDraw();
@@ -421,7 +427,7 @@ export class Timeline {
           this.requestDraw();
         }
         if (fill) {
-          if (fill.copies.length) this.onChange();
+          if (fill.changed) this.onChange();
           fill = null;
         }
         if (move && move.moved) this.onChange();
@@ -649,12 +655,26 @@ export class Timeline {
     return x >= x1 - Math.min(10, Math.max(4, w * 0.35)) && x <= x1 + 1;
   }
 
+  // Dasselbe am linken Rand. Innerhalb einer Reihe gleicher Clips zählt nur der ganz linke,
+  // sonst würde man beim Verschieben aus Versehen die davor wegnehmen.
+  atLeftEdge(clip, x) {
+    const x0 = this._x(clip.start);
+    const w = placeBeats(this.song, clip) * this.pxPerBeat;
+    return x <= x0 + Math.min(10, w * 0.25) && !this._twin(clip, -1);
+  }
+
+  // Der gleiche Clip direkt daneben: dir -1 = davor, 1 = dahinter.
+  _twin(clip, dir) {
+    const start = clip.start + dir * placeBeats(this.song, clip);
+    return this.song.clips.find((c) => c.track === clip.track && c.baustein === clip.baustein && sameProps(c, clip) && Math.abs(c.start - start) < 1e-6);
+  }
+
   _updateHover(x, y, clientX, clientY) {
     const clip = this.clipAt(x, y);
     const sound = this.inSound(y);
     const strip = y < SECTION_H;
     const hit = strip ? this.sectionHit(x) : null;
-    this.canvas.style.cursor = hit ? (hit.part === 'move' ? 'pointer' : 'ew-resize') : strip ? 'copy' : y < RULER_H ? 'pointer' : clip ? (this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
+    this.canvas.style.cursor = hit ? (hit.part === 'move' ? 'pointer' : 'ew-resize') : strip ? 'copy' : y < RULER_H ? 'pointer' : clip ? (this.atLeftEdge(clip, x) || this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
     this.canvas.title = sound && this.stepPx < MIN_CELL_PX ? 'Klicken zum Hineinzoomen, dann kannst du einzelne Kästchen setzen' : '';
     this._setHover(clip, clientX, clientY);
     if (strip) this.onSectionHover({ section: hit?.section || null, clientX, clientY, dragging: false });
