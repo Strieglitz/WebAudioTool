@@ -168,11 +168,12 @@ body {
 [hidden] { display: none !important; }
 
 /* ---------- Auswahl in der Zeitleiste ---------- */
+/* Hängt unten an der Hauptansicht und hat dort eigenen Platz. Ist die Hauptansicht höher als das Fenster,
+   bleibt die Leiste am unteren Bildrand, bis man ganz an ihr vorbeigescrollt hat. */
 .selbar {
-  position: fixed;
-  left: 50%;
-  bottom: 1rem;
-  transform: translateX(-50%);
+  position: sticky;
+  bottom: 0.5rem;
+  margin: 0.5rem auto;
   z-index: 40;
   display: flex;
   align-items: center;
@@ -189,6 +190,7 @@ body {
   width: max-content;
   max-width: calc(100vw - 2rem);
 }
+.selbar.empty { visibility: hidden; }
 .sel-info { font-weight: 600; }
 .selbar select { max-width: 14rem; }
 
@@ -834,8 +836,6 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 /* ---------- Sound verändern (Regler am unteren Rand des Baustein-Editors) ---------- */
 /* Bleibt beim Scrollen unten im Bild, solange der Editor zu sehen ist. Der Rand gleicht das Innenmaß aus, damit die Schläge genau unter den Kästchen stehen. */
 .ed-dock { position: sticky; bottom: 0.4rem; z-index: 20; margin: 0.7rem calc(-0.7rem - 1px) 0; }
-/* Die Leiste für ausgewählte Stellen im Song liegt auch unten, dann rücken die Regler darüber. */
-body:has(#selbar:not([hidden])) .ed-dock { bottom: calc(var(--selbar-h, 2.9rem) + 1.5rem); }
 .ed-row.tuning .ed-label-wrap { background: color-mix(in srgb, var(--c) 22%, transparent); border-radius: 5px; box-shadow: inset 3px 0 0 var(--c); }
 .ed-row.tuning .ed-label { color: #ffffff; font-weight: 600; }
 .cell.picked { outline: 2px solid #ffffff; outline-offset: -1px; }

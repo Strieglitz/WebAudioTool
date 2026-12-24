@@ -720,11 +720,16 @@ document.addEventListener('keydown', (e) => {
   if (e.key === ' ' && e.target.tagName === 'BUTTON') { e.preventDefault(); e.target.blur(); }
 }, true);
 
-// ---------- Auswahl: Leiste unten mit Bearbeiten, Ersetzen, Entfernen ----------
+// ---------- Auswahl: Leiste unter der Hauptansicht mit Bearbeiten, Ersetzen, Entfernen ----------
 
 const selBar = document.getElementById('selbar');
-// Die Leiste kann zweizeilig werden. Die Regler vom Editor rücken dann darüber.
-new ResizeObserver(() => { if (selBar.offsetHeight) document.body.style.setProperty('--selbar-h', `${selBar.offsetHeight}px`); }).observe(selBar);
+// Hebt ein Klick weiter unten auf der Seite die Auswahl auf, bleibt der Platz der Leiste erst einmal leer stehen.
+// Sonst würde alles darunter mitten im Klick nach oben rutschen. Der nächste Klick in die Hauptansicht räumt ihn weg.
+let clickedBelow = false;
+document.addEventListener('pointerdown', (e) => {
+  clickedBelow = !e.target.closest('#song-view, .transport');
+  if (!clickedBelow && selBar.classList.contains('empty')) selBar.hidden = true;
+}, true);
 const selInfo = document.getElementById('sel-info');
 const selEdit = document.getElementById('sel-edit');
 const selReplace = document.getElementById('sel-replace');
@@ -754,8 +759,13 @@ function bausteinOptions(select, placeholder, ids) {
 
 function renderSelection() {
   const sel = [...timeline.selection];
-  selBar.hidden = !sel.length;
-  if (!sel.length) return;
+  if (!sel.length) {
+    if (!clickedBelow) selBar.hidden = true;
+    selBar.classList.add('empty');
+    return;
+  }
+  selBar.hidden = false;
+  selBar.classList.remove('empty');
   editor.clearParts();
   const type = selectedType();
   const b = type && song.bausteine[type];
