@@ -1,9 +1,11 @@
-// Inhalt der Referenz (reference.js): wie Techno, Hardtech, Gabber und Happy Hardcore typischerweise gebaut sind.
+// Inhalt der Referenz (reference.js): wie Techno, Gabber, Psytrance und die anderen Stile typischerweise gebaut sind.
 // Alle Sounds sind eingebaute aus instruments.js und library.js, man findet sie also genauso in der Sound-Bibliothek.
 //
 // Eine Zeile: id = Sound, p = ein Takt mit 16 Steps (x = Schlag oder Ton, - = Ton hält an, . = Pause), v = Lautstärke,
-//   m = Tonhöhen der Reihe nach (0 = Grundton). m und p dürfen auch eine Liste mit 4 Takten sein, sonst ist jeder Takt gleich.
+//   m = Tonhöhen der Reihe nach (0 = Grundton). m und p dürfen auch eine Liste mit 2 oder 4 Takten sein, sonst ist jeder Takt gleich.
+//   fx = Effekte wie im Baustein (live-fx.js).
 // Ein Abschnitt: rows = was darin spielt, bars = Länge in Takten, energy = 0 bis 1.
+//   color = eigene Farbe, sonst entscheidet der Name (sections.js).
 //   fill = eigene Muster nur für diesen Abschnitt, gap = am Ende eine Viertel Stille.
 
 const ROLL = ['x...x...x...x...', 'x...x...x...x...', 'x.x.x.x.x.x.x.x.', 'xxxxxxxxxxxxxxxx'];
@@ -128,5 +130,99 @@ export const STYLES = [
       ['Finger weg von', 'düsteren, krummen Tönen. „Nur passende Töne“ im Baustein anlassen.'],
     ],
     listen: ['Charly Lownoise & Mental Theo Wonderful Days', 'DJ Paul Elstak Rainbow in the Sky', 'Dune Hardcore Vibes'],
+  },
+  {
+    id: 'frenchcore', name: 'Frenchcore', color: '#9b8cff', bpm: 200, range: '180 bis 220 BPM',
+    text: 'Noch schneller als Gabber, aber hüpfend. Kurze Kick auf den Schlag, verzerrter Bass genau dazwischen. Darüber oft große, fast klassische Melodien.',
+    rows: [
+      { id: 'kick_tek', p: 'x...x...x...x...', v: 1, tip: 'Hart, aber kurz. Bei dem Tempo muss sie sofort wieder weg sein, sonst ist kein Platz für den Bass.' },
+      { id: 'hardbass', p: '..x...x...x...x.', m: [[0], [0], [-4], [-2]], v: 0.6, tip: 'Der verzerrte Bass zwischen den Kicks. Er macht Frenchcore zu Frenchcore und wandert mit der Melodie mit.' },
+      { id: 'hat_open909', p: '..x...x...x...x.', v: 0.9, tip: 'Zusammen mit dem Bass, damit man das Hüpfen auch oben hört.' },
+      { id: 'hat_ride', p: 'x...x...x...x...', v: 0.7, tip: 'Klingelt auf jedem Beat mit. Erst im Drop dazunehmen, das schiebt noch mal.' },
+      { id: 'clap_hard', p: '....x.......x...', v: 0.9, tip: 'Beat 2 und 4. Im Build-up wird daraus der Wirbel.' },
+      { id: 'syn_gabberlead', p: 'x-x-x-x-x-x-x---', m: [[0, 3, 7, 3, 12, 7, 3], [0, 3, 7, 3, 10, 7, 3], [-4, 0, 3, 0, 8, 3, 0], [-2, 2, 5, 2, 10, 5, 2]], v: 0.55, tip: 'Die Melodie läuft auf und ab wie in einem Klassik-Stück, nur verzerrt.' },
+      { id: 'syn_piano', p: 'x-x-x-x-x-x-x---', m: [[0, 3, 7, 3, 12, 7, 3], [0, 3, 7, 3, 10, 7, 3], [-4, 0, 3, 0, 8, 3, 0], [-2, 2, 5, 2, 10, 5, 2]], v: 0.6, tip: 'Dieselbe Melodie auf dem Klavier. In der Pause spielt sie allein, danach kommt sie hart zurück.' },
+      { id: 'syn_dark', p: 'x---------------', m: [[0], [0], [-4], [-2]], v: 0.4, tip: 'Fläche unter dem Klavier. Macht die Pause groß.' },
+    ],
+    sections: [
+      { name: 'Intro', bars: 16, energy: 0.45, rows: ['kick_tek', 'hardbass'], text: 'Nur Kick und Bass. Das Hüpfen ist sofort da.' },
+      { name: 'Aufbau', bars: 16, energy: 0.6, rows: ['kick_tek', 'hardbass', 'hat_open909', 'clap_hard'], text: 'Hi-Hat und Clap dazu. Die Melodie noch nicht verraten.' },
+      { name: 'Pause', bars: 32, energy: 0.25, rows: ['syn_piano', 'syn_dark'], text: 'Lang und groß wie Filmmusik. Hier hört man die Melodie zum ersten Mal, ganz ohne Beat.' },
+      { name: 'Build-up', bars: 8, energy: 0.65, rows: ['clap_hard', 'syn_piano', 'syn_dark'], fill: { clap_hard: ROLL }, gap: true, text: 'Wirbel unter dem Klavier, dann ein Beat Stille.' },
+      { name: 'Drop 1', bars: 32, energy: 0.92, rows: ['kick_tek', 'hardbass', 'hat_open909', 'clap_hard', 'syn_gabberlead'], text: 'Dieselbe Melodie, jetzt verzerrt über dem vollen Beat.' },
+      { name: 'Pause 2', bars: 16, energy: 0.3, rows: ['syn_piano'], text: 'Kurz durchatmen. Guter Platz für Stimme oder ein Film-Zitat.' },
+      { name: 'Drop 2', bars: 32, energy: 1, rows: ['kick_tek', 'hardbass', 'hat_open909', 'hat_ride', 'clap_hard', 'syn_gabberlead', 'syn_dark'], fill: { kick_tek: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', 'x...x...x.x.xxxx'] }, text: 'Mit Ride und einem Kick-Wirbel am Ende von jedem vierten Takt.' },
+      { name: 'Outro', bars: 16, energy: 0.4, rows: ['kick_tek', 'hardbass', 'hat_open909'], text: 'Melodie weg, das Hüpfen bleibt zum Rausmischen.' },
+    ],
+    fits: [
+      ['Kicks', 'Tek-Kick oder Punch-Kick. Lange Kicks wie die Gabber-Kick mit „Edit“ kürzer machen.'],
+      ['Synths', 'Gabber-Lead, Supersaw, Screech, für die Pausen Rave-Piano oder Glocke.'],
+      ['Stimme', 'Kurze Rufe oder ein ruhig gesprochener Satz in der Pause, mit viel Hall.'],
+      ['Finger weg von', 'vielen kleinen Schlägen dazwischen. Bei 200 BPM wird daraus nur Rauschen.'],
+    ],
+    listen: ['Dr. Peacock frenchcore', 'Sefa Leven is Lijden', 'Maissouille frenchcore'],
+  },
+  {
+    id: 'psy', name: 'Psytrance', color: '#06d6a0', bpm: 145, range: '138 bis 150 BPM',
+    text: 'Ein Bass, der ohne Pause galoppiert, und darüber verspulte Klänge, die sich ständig verändern. Eher Reise als Drop.',
+    rows: [
+      { id: 'kick_punch', p: 'x...x...x...x...', v: 1, tip: 'Kurz, trocken und immer gerade durch. Den Bauch übernimmt der Bass.' },
+      { id: 'bass_offbeat', p: '.xxx.xxx.xxx.xxx', m: [0], v: 0.75, tip: 'Das Herz: drei kurze Töne nach jeder Kick, fast immer derselbe Ton. So entsteht das Galoppieren.' },
+      { id: 'openhat', p: '..x...x...x...x.', v: 0.7, tip: 'Zischt genau zwischen zwei Kicks.' },
+      { id: 'hat_tight', p: 'xx.xxx.xxx.xxx.x', v: 0.55, tip: 'Feines Ticken auf den anderen Feldern. Leise halten.' },
+      { id: 'clap_tight', p: '....x.......x...', v: 0.7, tip: 'Kurz und trocken auf Beat 2 und 4.' },
+      { id: 'acid', p: ['x..x..x.x..x..x.', 'x..x..x.x..x..x.', 'x..x..x.x..x..x.', 'x.xx.xx.xxx.xxxx'], m: [[0, 1, 0, 12, 0, 3], [0, 1, 0, 12, 0, -2], [0, 1, 0, 12, 0, 3], [0, 12, 1, 0, 12, 3, 1, 0, 12, 7, 3, 1]], v: 0.45, fx: { echo: 0.3 }, tip: 'Blubbert und quietscht gegen den Beat, mit Echo. Im vierten Takt dreht es kurz durch.' },
+      { id: 'syn_pluck', p: 'x.xxx.xxx.xxx.xx', m: [[0, 7, 12, 0, 8, 12, 0, 7, 12, 0, 5, 3], [0, 7, 12, 0, 8, 12, 0, 7, 12, 1, 5, 1]], v: 0.4, fx: { echo: 0.25 }, tip: 'Schnelle kleine Tonfolge, die im Kreis läuft. Sie macht den hypnotischen Teil.' },
+      { id: 'syn_laser', p: ['......x.........', '................', '..........x..x..', '................'], m: [[0], [0], [7, -5], [0]], v: 0.45, fx: { echo: 0.5, room: 0.3 }, tip: 'Einzelne Effekte, die durch den Raum fliegen. Jedes Mal woanders, nie im selben Muster.' },
+      { id: 'syn_dark', p: 'x---------------', m: [0], v: 0.4, tip: 'Weite Fläche, vor allem für Intro und Pause.' },
+    ],
+    sections: [
+      { name: 'Intro', bars: 32, energy: 0.25, rows: ['syn_dark', 'syn_laser'], text: 'Fläche und Effekte, noch kein Beat. Hier passt ein gesprochener Satz aus einem Film.' },
+      { name: 'Aufbau', bars: 32, energy: 0.6, rows: ['kick_punch', 'bass_offbeat', 'hat_tight', 'syn_laser'], text: 'Kick und Bass kommen zusammen rein und laufen ab jetzt fast durch.' },
+      { name: 'Teil 1', color: '#ff4d6d', bars: 32, energy: 0.8, rows: ['kick_punch', 'bass_offbeat', 'openhat', 'hat_tight', 'clap_tight', 'acid', 'syn_laser'], text: 'Das Blubbern übernimmt. Alle 8 Takte ändert sich eine Kleinigkeit, der Bass bleibt stur.' },
+      { name: 'Pause', bars: 16, energy: 0.3, rows: ['syn_pluck', 'syn_laser', 'syn_dark'], text: 'Beat weg, die kleine Tonfolge schwebt allein und wird langsam heller.' },
+      { name: 'Build-up', bars: 8, energy: 0.6, rows: ['clap_tight', 'syn_pluck', 'syn_dark'], fill: { clap_tight: ROLL }, gap: true, text: 'Der Wirbel wird dichter, dann ein Beat Stille.' },
+      { name: 'Höhepunkt', color: '#ff4d6d', bars: 48, energy: 1, rows: ['kick_punch', 'bass_offbeat', 'openhat', 'hat_tight', 'clap_tight', 'acid', 'syn_pluck', 'syn_laser'], text: 'Alles läuft ineinander. Der längste Teil, Psytrance nimmt sich Zeit.' },
+      { name: 'Outro', bars: 32, energy: 0.4, rows: ['kick_punch', 'bass_offbeat', 'hat_tight'], text: 'Zurück auf Kick und Bass, zum Rausmischen.' },
+    ],
+    fits: [
+      ['Kicks', 'Punch-Kick oder 909-Kick. Kurz ist wichtiger als hart.'],
+      ['Synths', 'Acid, Hard-Acid, Pluck, Laser, 8-Bit, Growl-Bass für lange Knurrer.'],
+      ['Effekte', 'Echo auf fast alles außer Kick und Bass. Filter als Kurve im Baustein zeichnen, damit sich die Klänge langsam öffnen und schließen.'],
+      ['Finger weg von', 'Echo oder Hall auf dem Bass. Er muss trocken bleiben, sonst galoppiert nichts mehr.'],
+    ],
+    listen: ['Infected Mushroom I Wish', 'Astrix Deep Jungle Walk', 'Hallucinogen LSD'],
+  },
+  {
+    id: 'industrial', name: 'Industrial', color: '#b8c0cc', bpm: 135, range: '125 bis 145 BPM, härter auch schneller',
+    text: 'Klingt nach Fabrikhalle. Dreckige Kick, Metall, Rauschen und viel Hall. Fast keine Melodie, dafür Maschinen, die gegeneinander arbeiten.',
+    rows: [
+      { id: 'kick_schranz', p: 'x...x...x...x...', v: 1, tip: 'Dumpf, verzerrt und mit Rauschen drin. Sie darf ruhig kaputt klingen.' },
+      { id: 'rumble', p: '.x--.x--.x--.x--', v: 0.5, tip: 'Grollen in den Lücken, wie eine Maschine im Keller.' },
+      { id: 'hat_dirty', p: '..x...x...x...x.', v: 1, tip: 'Blechern und verzerrt zwischen den Kicks.' },
+      { id: 'hat_noise', p: 'xx.xxx.xxx.xxx.x', v: 0.55, tip: 'Zischt durch wie Dampf aus einem Ventil.' },
+      { id: 'snare_noise', p: '....x.......x...', v: 0.7, tip: 'Rauschen auf Beat 2 und 4, statt einem sauberen Clap.' },
+      { id: 'syn_metal', p: ['x..x..x...x..x..', 'x..x..x...x..x..', 'x..x..x...x..x..', 'x..x..x.x.xx.xxx'], m: [[0, 0, -5, 0, 7], [0, 0, -5, 0, 1], [0, 0, -5, 0, 7], [0, 0, -5, 0, 7, 1, 0, -5, 7, 1]], v: 0.5, fx: { room: 0.45 }, tip: 'Hammer auf Stahl, mit viel Hall. Läuft im Dreier-Abstand gegen den geraden Beat.' },
+      { id: 'snare_rim', p: '...x......x....x', v: 0.7, fx: { drive: 0.4, room: 0.3 }, tip: 'Kleine, harte Schläge auf krummen Stellen. Wie Werkzeug, das herunterfällt.' },
+      { id: 'bass_growl', p: ['x-------........', '................', 'x-----------....', '................'], m: [0], v: 0.5, tip: 'Knurrt nur alle zwei Takte. Die Pausen dazwischen machen ihn bedrohlich.' },
+      { id: 'syn_dark', p: 'x---------------', m: [[0], [0], [1], [0]], v: 0.45, tip: 'Dröhnt darunter. Im dritten Takt rutscht es ein kleines Stück hoch, das klingt schief und soll so sein.' },
+    ],
+    sections: [
+      { name: 'Intro', bars: 32, energy: 0.35, rows: ['kick_schranz', 'hat_noise', 'syn_dark'], text: 'Kick, Dampf und Dröhnen. Erst einmal nur die Halle.' },
+      { name: 'Aufbau', bars: 16, energy: 0.55, rows: ['kick_schranz', 'rumble', 'hat_noise', 'snare_rim', 'syn_dark'], text: 'Eine Maschine nach der anderen geht an.' },
+      { name: 'Drop 1', bars: 32, energy: 0.85, rows: ['kick_schranz', 'rumble', 'hat_dirty', 'hat_noise', 'snare_noise', 'syn_metal'], text: 'Der Hammer setzt ein und trägt den ganzen Teil. Eine Melodie braucht es nicht.' },
+      { name: 'Pause', bars: 16, energy: 0.25, rows: ['syn_metal', 'bass_growl', 'syn_dark'], text: 'Kick weg, nur Hall, Metall und Knurren. Darf ungemütlich sein.' },
+      { name: 'Build-up', bars: 8, energy: 0.6, rows: ['snare_noise', 'syn_metal', 'syn_dark'], fill: { snare_noise: ROLL }, gap: true, text: 'Das Rauschen wird immer dichter, dann ein Beat Stille.' },
+      { name: 'Broken Beat', color: '#ff4d6d', bars: 16, energy: 0.9, rows: ['kick_schranz', 'hat_dirty', 'hat_noise', 'snare_noise', 'syn_metal', 'bass_growl'], fill: { kick_schranz: ['x..x..x...x.x...', 'x..x..x...x..x..', 'x..x..x...x.x...', 'x..x..x.x.x.x.xx'] }, text: 'Die Kick stolpert, statt gerade durchzulaufen. Typisch Industrial und ein guter Schock in der Mitte.' },
+      { name: 'Drop 2', bars: 32, energy: 1, rows: ['kick_schranz', 'rumble', 'hat_dirty', 'hat_noise', 'snare_noise', 'syn_metal', 'snare_rim', 'bass_growl', 'syn_dark'], text: 'Wieder gerade durch, jetzt mit allen Maschinen gleichzeitig.' },
+      { name: 'Outro', bars: 32, energy: 0.3, rows: ['kick_schranz', 'rumble', 'hat_noise'], text: 'Eine Maschine nach der anderen geht aus.' },
+    ],
+    fits: [
+      ['Kicks', 'Schranz-Kick, Raw-Kick oder Hard-Kick. Im Baukasten unter „Mehr Regler“ gibt es Zerhacken und Krach.'],
+      ['Synths', 'Metall, Growl-Bass, Dub-Chord, Screech. Lieber Geräusche als Melodien.'],
+      ['Eigene Sounds', 'Topf, Heizung, Schlüsselbund: unter „Sounds aufnehmen“ aufnehmen und verzerren. Das klingt oft echter als jeder Synth.'],
+      ['Finger weg von', 'fröhlichen Melodien und zu viel Hall auf der Kick. Sonst wird alles zu Brei.'],
+    ],
+    listen: ['Ansome Copper', 'Perc Look What Your Love Has Done To Me', 'Regis industrial techno'],
   },
 ];
