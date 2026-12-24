@@ -260,6 +260,58 @@ export const CHECKS = {
     }
   },
 
+  'Bausteine am linken und rechten Rand duplizieren': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const row = Array.from({ length: 16 }, (_, i) => (i % 4 ? 0 : 1));
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 2, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        bausteine: { a: { name: 'Kicks', color: '#ff4d6d', steps: 16, instruments: ['kick'], pattern: { kick: row } } },
+        clips: [{ track: 'e1', baustein: 'a', start: 32, volume: 0.5 }],
+      });
+      // Beim Verlassen speichert das Tool noch einmal, deshalb erst danach.
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const box = await (await page.$('#timeline')).boundingBox();
+    const px = (beat) => box.x + (beat / 64) * box.width;
+    const drag = async (from, to) => {
+      await page.mouse.move(px(from), box.y + 90);
+      await page.mouse.down();
+      for (const beat of [].concat(to)) await page.mouse.move(px(beat), box.y + 90, { steps: 8 });
+      await page.mouse.up();
+    };
+    const starts = async (want, what) => {
+      const { clips } = await saved(page);
+      assert.deepEqual(clips.map((c) => c.start).sort((a, b) => a - b), want, what);
+      assert.ok(clips.every((c) => c.volume === 0.5), `${what}: die Lautstärke der Stelle geht verloren`);
+    };
+
+    await page.mouse.move(px(32.2), box.y + 90);
+    assert.equal(await page.$eval('#timeline', (el) => el.style.cursor), 'ew-resize', 'der Mauszeiger zeigt den linken Rand nicht an');
+    await drag(32.2, 20.5);
+    await starts([20, 24, 28, 32], 'nach links ziehen');
+    await drag(20.2, 28.2);
+    await starts([28, 32], 'zurückziehen nimmt nicht wieder weg');
+    await drag(28.2, 32.5);
+    await starts([32], 'bis auf den letzten zurückziehen');
+    await drag(35.8, 43.5);
+    await starts([32, 36, 40], 'nach rechts ziehen');
+    await drag(32.2, 24.5);
+    await starts([24, 28, 32, 36, 40], 'eine Reihe nach links verlängern');
+    await drag(24.2, -3);
+    await starts([0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40], 'am Song-Anfang ist Schluss');
+    await drag(0.2, 40.5);
+    await starts([40], 'die ganze Reihe zurückziehen');
+    await drag(42, 34);
+    await starts([32], 'in der Mitte angefasst wird weiterhin verschoben');
+    await page.keyboard.down('Alt');
+    await drag(34, [43.5, 24.5]);
+    await page.keyboard.up('Alt');
+    await starts([24, 28, 32], 'mit Alt geht es in die Richtung der Maus');
+  },
+
   'Tempo einer Stelle: Knöpfe und eigenes Tempo': async (page) => {
     // Vier gleiche Bausteine hintereinander und einer allein weiter hinten.
     await page.evaluate(() => {

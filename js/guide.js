@@ -60,7 +60,7 @@ const SECTIONS = [
     ] },
     { name: 'Ändern', rows: [
       ['Baustein ziehen', 'Umsetzen, auch mehrere auf einmal'],
-      ['Rechten Rand ziehen', 'Nach rechts: mit Wiederholungen auffüllen. Nach links: wieder wegnehmen'],
+      ['Linken oder rechten Rand ziehen', 'Nach außen: in diese Richtung duplizieren. Zurück: wieder wegnehmen'],
       ['`Alt` + ziehen', 'Dasselbe, egal wo man den Baustein anfasst'],
       ['Rechtsklick', 'Baustein entfernen'],
       ['Leiste unten', 'Erscheint bei einer Auswahl: Lautstärke und Tempo nur für diese Stellen (Knöpfe oder selbst eintippen, z. B. 0,33 oder 3), Ersetzen, Wiederholen'],
