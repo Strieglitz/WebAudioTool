@@ -246,7 +246,7 @@ const timeline = new Timeline({
   onSection: (s) => sectionPanel.open(s),
   onSectionHover: (info) => {
     if (!info || (sectionPanel.section && !info.dragging)) { tooltip.hidden = true; return; }
-    const { section: s, clientX, clientY, dragging } = info;
+    const { section: s, clientX, clientY, dragging, moving, carried } = info;
     tooltip.innerHTML = '';
     if (s) {
       const title = document.createElement('strong');
@@ -254,10 +254,11 @@ const timeline = new Timeline({
       title.textContent = s.name;
       tooltip.append(title, document.createElement('br'), sectionText(s, song.tempo));
     }
-    if (!dragging) {
+    if (!dragging || moving) {
       const hint = document.createElement('span');
       hint.className = 'muted';
-      hint.textContent = s ? 'Klick: Name und Farbe · Rand ziehen: länger / kürzer' : 'Ziehen: neuen Abschnitt anlegen, z. B. Intro oder Drop';
+      hint.textContent = moving ? (carried == null ? 'Strg dazu: Bausteine mitnehmen' : `nimmt ${carried} ${carried === 1 ? 'Baustein' : 'Bausteine'} mit`)
+        : s ? 'Klick: Name und Farbe · Ziehen: verschieben, mit Strg samt Bausteinen · Rand ziehen: länger / kürzer' : 'Ziehen: neuen Abschnitt anlegen, z. B. Intro oder Drop';
       if (s) tooltip.append(document.createElement('br'));
       tooltip.append(hint);
     }

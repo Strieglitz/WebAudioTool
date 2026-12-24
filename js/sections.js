@@ -2,6 +2,9 @@
 // Ein Abschnitt ist { name, from, to, color? } in ganzen Takten (ab 0, `to` gehört nicht mehr dazu).
 // Sie liegen sortiert und ohne Überlappung in song.sections.
 
+import { BEATS_PER_BAR } from './data.js';
+import { placeBeats } from './placement.js';
+
 export const MAX_NAME = 24;
 const NEW_BARS = 8; // so lang wird ein neuer Abschnitt ohne Ziehen
 
@@ -81,6 +84,24 @@ export function moveEdge(song, s, edge, bar) {
   const at = Math.min(max, Math.max(min, bar));
   if (edge === 'from' || touching) right.from = at;
   if (edge === 'to' || touching) left.to = at;
+}
+
+// Bausteine, die im Abschnitt liegen oder hineinragen: [{ clip, start }] mit ihrem jetzigen Anfang.
+export function clipsIn(song, s) {
+  const from = s.from * BEATS_PER_BAR, to = s.to * BEATS_PER_BAR;
+  return song.clips
+    .filter((c) => c.start < to - 1e-6 && c.start + placeBeats(song, c) > from + 1e-6)
+    .map((clip) => ({ clip, start: clip.start }));
+}
+
+// Wie moveSection, aber die Bausteine aus clipsIn() gehen mit. home: Takt, an dem der Abschnitt dabei anfing.
+// Es geht nur so weit, dass alle im Song bleiben.
+export function moveWithClips(song, s, from, clips, home) {
+  const end = song.songBars * BEATS_PER_BAR;
+  const back = Math.min(home, ...clips.map((c) => Math.floor(c.start / BEATS_PER_BAR + 1e-6)));
+  const ahead = Math.min(Infinity, ...clips.map((c) => Math.floor((end - c.start - placeBeats(song, c.clip)) / BEATS_PER_BAR + 1e-6)));
+  moveSection(song, s, Math.max(home - back, Math.min(home + Math.max(0, ahead), from)));
+  for (const c of clips) c.clip.start = c.start + (s.from - home) * BEATS_PER_BAR;
 }
 
 // Ganzen Abschnitt verschieben, so weit bis zum Nachbarn Platz ist.
