@@ -51,18 +51,24 @@ export function snapOf(e) {
 export const LENGTHS = [4, 8, 12, 16, 32, 64, 128, 256];
 
 // Länge als Text: "1 Beat", "3 Beats", "1 Takt", "4 Takte".
+// Bei krummem Tempo (z. B. 3×) sind es keine ganzen Steps: "5,33 Steps".
 export function lengthText(steps) {
+  steps = tidySteps(steps);
   const beats = steps / STEPS_PER_BEAT;
-  if (!Number.isInteger(beats)) return `${steps} ${steps === 1 ? 'Step' : 'Steps'}`;
+  if (!Number.isInteger(beats)) return stepsText(steps);
   const bars = steps / STEPS_PER_BAR;
   if (!Number.isInteger(bars)) return `${beats} ${beats === 1 ? 'Beat' : 'Beats'}`;
   return `${bars} ${bars === 1 ? 'Takt' : 'Takte'}`;
 }
 
+const tidySteps = (steps) => Math.round(steps * 100) / 100;
+const stepsText = (steps) => `${String(steps).replace('.', ',')} ${steps === 1 ? 'Step' : 'Steps'}`;
+
 // Länge mit allen Einheiten: "2 Beats = 8 Steps", "1 Takt = 4 Beats = 16 Steps".
 export function lengthFull(steps) {
+  steps = tidySteps(steps);
   const beats = steps / STEPS_PER_BEAT;
-  const st = `${steps} ${steps === 1 ? 'Step' : 'Steps'}`;
+  const st = stepsText(steps);
   if (!Number.isInteger(beats)) return st;
   const bt = `${beats} ${beats === 1 ? 'Beat' : 'Beats'}`;
   if (beats % BEATS_PER_BAR) return `${bt} = ${st}`;
@@ -71,6 +77,7 @@ export function lengthFull(steps) {
 
 // Position (in Beats ab 0) als Text: "Takt 1", "Takt 1 · Beat 4", "Takt 2 · Beat 1 · Step 3".
 export function posText(beat) {
+  beat = Math.round(beat * STEPS_PER_BEAT) / STEPS_PER_BEAT; // auf den nächsten Step
   const bar = Math.floor(beat / BEATS_PER_BAR + 1e-9) + 1;
   const inBar = beat - (bar - 1) * BEATS_PER_BAR;
   const beatNo = Math.floor(inBar + 1e-9) + 1;
@@ -784,16 +791,18 @@ export function resolveAll(song) {
       const inner = resolve(c.baustein, stack);
       const off = c.start * STEPS_PER_BEAT;
       const speed = speedOf(c), cvol = volumeOf(c);
+      // Gerundet, damit gleichzeitige Schläge auch bei krummem Tempo als gleichzeitig zählen.
+      const at = (s) => Math.round((off + s / speed) * 1e6) / 1e6;
       for (const h of inner.hits) {
-        const s = off + h.s / speed;
+        const s = at(h.s);
         if (s < b.steps) addHit(h.id, s, h.v * cvol, h.w / speed, h.tune, combineFx(blockFx(b, s), paceFx(h.fx, speed)));
       }
       for (const n of inner.notes) {
-        const s = off + n.s / speed;
+        const s = at(n.s);
         if (s >= b.steps) continue;
         // Ragt der enthaltene Baustein selbst über das Ende, wird dort abgeschnitten. Sonst klingen seine Töne ganz aus.
         const inside = Math.min(n.len, song.bausteine[c.baustein].steps - n.s) / speed;
-        notes.push({ ...n, s, len: s + inside > b.steps + 1e-9 ? b.steps - s : n.len / speed, vol: n.vol * cvol * vol, fx: combineFx(blockFx(b, s), paceFx(n.fx, speed)) });
+        notes.push({ ...n, s, len: s + inside > b.steps + 1e-5 ? b.steps - s : n.len / speed, vol: n.vol * cvol * vol, fx: combineFx(blockFx(b, s), paceFx(n.fx, speed)) });
       }
     }
     stack.delete(id);

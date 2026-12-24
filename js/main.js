@@ -773,7 +773,7 @@ function repeatSelection() {
   const shift = to - from;
   const end = song.songBars * BEATS_PER_BAR;
   const copies = sel.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start + shift, ...propsOf(c) }))
-    .filter((c) => c.start + placeBeats(song, c) <= end);
+    .filter((c) => c.start + placeBeats(song, c) <= end + 1e-6);
   if (!copies.length) return;
   song.clips.push(...copies);
   timeline.select(copies);

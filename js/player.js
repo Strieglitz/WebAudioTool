@@ -89,15 +89,18 @@ export class Player {
     const notes = new Map(); // Bass/Synth-Töne, die hier anfangen (doppelte nur einmal)
     // Alles spielen, was von diesem Baustein in den aktuellen Step fällt. local = Steps seit seinem Start.
     const add = (b, local, speed, vol) => {
-      const from = local * speed, to = from + speed;
-      if (from < 0) return;
-      for (let i = Math.floor(from); i < to && i < b.steps; i++) {
+      // Eine Stelle kann auch mitten in einem Step anfangen (z. B. hinter einer mit Tempo 3), dann ist local erst negativ.
+      // Die Grenzen liegen einen Hauch früher, damit Rundungsfehler keinen Schlag verschlucken oder verdoppeln.
+      const start = local * speed, from = start - 1e-5, to = (local + 1) * speed - 1e-5;
+      if (to <= 0) return;
+      const atOf = (s) => Math.max(0, Math.round(((s - start) / speed) * 1e4) / 1e4);
+      for (let i = Math.max(0, Math.floor(from)); i < to && i < b.steps; i++) {
         for (const h of b.hitsAt[i] || []) {
-          if (h.s >= from && h.s < to) hitAt(h.id, (h.s - from) / speed, h.v * vol, h.tune, paceFx(h.fx, speed));
+          if (h.s >= from && h.s < to) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, paceFx(h.fx, speed));
         }
         for (const n of b.notesAt[i] || []) {
           if (n.s < from || n.s >= to) continue;
-          const note = { sound: n.sound, p: n.p, len: n.len / speed, vol: n.vol * vol, at: (n.s - from) / speed, tune: n.tune, fx: paceFx(n.fx, speed) };
+          const note = { sound: n.sound, p: n.p, len: n.len / speed, vol: n.vol * vol, at: atOf(n.s), tune: n.tune, fx: paceFx(n.fx, speed) };
           if (note.vol > 0) notes.set(`${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`, note);
         }
       }
