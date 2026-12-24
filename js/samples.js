@@ -1,6 +1,9 @@
 // Eigene Samples: die Klang-Dateien liegen in der Browser-Datenbank (IndexedDB),
 // weil sie für den normalen Speicher zu groß sind. Im Song steht nur Name und Kennung.
 
+import { sourceOf } from './instruments.js';
+import { lengthFactor, pitchFactor } from './tune.js';
+
 const DB_NAME = 'webaudiotool';
 const STORE = 'samples';
 
@@ -60,6 +63,44 @@ export function shapeOf(buffer) {
   for (let i = d.length - 1; i >= 0; i--) if (Math.abs(d[i]) > peak * 0.05) { last = i; break; }
   const seconds = last / buffer.sampleRate;
   return { peak: 0.85, decay: Math.max(1, Math.min(60, seconds / 0.025 / 3)) };
+}
+
+// ---------- Echte Lautstärke-Kurven der Klang-Dateien ----------
+// Für die Zeitleiste: wie laut die Datei wann ist, alle 10 ms ein Wert von 0 bis 1. Kommt dazu, sobald die Datei geladen ist.
+
+const WAVE_RATE = 100;
+const waves = new Map(); // id -> { levels, seconds }, seconds ohne Stille am Ende
+
+export function rememberWave(id, buffer) {
+  const d = buffer.getChannelData(0), per = buffer.sampleRate / WAVE_RATE;
+  const levels = new Float32Array(Math.ceil(d.length / per));
+  let peak = 0;
+  for (let i = 0; i < d.length; i++) {
+    const v = Math.abs(d[i]), k = Math.floor(i / per);
+    if (v > levels[k]) levels[k] = v;
+    if (v > peak) peak = v;
+  }
+  if (peak) for (let k = 0; k < levels.length; k++) levels[k] /= peak;
+  let end = levels.length;
+  while (end > 1 && levels[end - 1] < 0.02) end--;
+  waves.set(id, { levels, seconds: Math.min(end / WAVE_RATE, buffer.duration) });
+}
+
+// Kurve eines Sounds mit seinen Klang-Reglern: { seconds, level(von, bis) } in Sekunden. null, wenn er keine geladene Klang-Datei ist.
+export function waveOf(id, tune) {
+  const src = sourceOf(id, tune), wave = waves.get(src.id);
+  if (!wave) return null;
+  const pitch = pitchFactor(src.tune);
+  const seconds = (wave.seconds * Math.min(1, lengthFactor(src.tune))) / pitch;
+  return {
+    seconds,
+    level: (from, to) => {
+      let v = 0;
+      const end = Math.min(to, seconds) * pitch * WAVE_RATE;
+      for (let k = Math.floor(from * pitch * WAVE_RATE); k < end && k < wave.levels.length; k++) v = Math.max(v, wave.levels[k]);
+      return v;
+    },
+  };
 }
 
 // ---------- Sound-Bibliothek ----------

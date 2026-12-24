@@ -1,4 +1,4 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
@@ -6,6 +6,7 @@ import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 
 // Kurzer Hinweis, was im Baustein steckt: Drums, Töne, andere Bausteine.
 const kindText = (b) => {
+  if (isSolo(b)) return 'Sound';
   const parts = [];
   if (Object.values(b.pattern).some((row) => row.some((v) => v))) parts.push('Drums');
   if (b.notes.length) parts.push('Synth');
@@ -29,7 +30,7 @@ import { History, bindHistory } from './history.js';
 import { Editor, SOUND_DRAG_TYPE, coloredOption } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
-  listLibrary, addToLibrary, soundMeta, renameInLibrary, removeFromLibrary,
+  listLibrary, addToLibrary, soundMeta, renameInLibrary, removeFromLibrary, rememberWave,
 } from './samples.js';
 
 const ROW_H = 76;
@@ -39,6 +40,14 @@ const sound = new Sound();
 sound.setVolumes(song.volumes, song.muted);
 sound.tempo = song.tempo;
 const player = new Player(sound, song);
+// Klang-Datei geladen: ihre echte Kurve in den Bausteinen zeigen.
+sound.onLoaded = (id, buffer) => {
+  rememberWave(id, buffer);
+  if (!song.samples.some((s) => s.id === id)) return;
+  resolveAll(song);
+  timeline.requestDraw();
+  for (const canvas of library.querySelectorAll('.card-curve')) drawCard(canvas);
+};
 
 // ---------- Speichern (kurz verzögert, damit nicht bei jedem Klick geschrieben wird) ----------
 
@@ -463,17 +472,23 @@ async function uploadFiles(files, toSong) {
     : `✓ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek.`);
 }
 
-// Sound aus der Bibliothek (eingebaut oder eigener) in den offenen Baustein nehmen.
-// Ist keiner offen, kommen Drums und eigene Sounds nur in den Song: als Zeile in der Sound-Ebene.
-function useSound(id) {
-  const builtIn = DRUM_BY_ID[id] || SYNTH_BY_ID[id];
-  const meta = builtIn || listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
-  if (!meta) return;
-  if (builtIn) addVariant(song, id);
+const findSound = (id) => DRUM_BY_ID[id] || SYNTH_BY_ID[id] || listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
+
+// Sound beim offenen Song anmelden, falls er dort noch fehlt.
+function takeSound(id, meta) {
+  if (DRUM_BY_ID[id] || SYNTH_BY_ID[id]) addVariant(song, id);
   else if (!song.samples.some((x) => x.id === id)) {
     addSampleSound(song, soundMeta(meta));
     loadSongSamples();
   }
+}
+
+// Sound aus der Bibliothek (eingebaut oder eigener) in den offenen Baustein nehmen.
+// Ist keiner offen, kommen Drums und eigene Sounds nur in den Song: als Zeile in der Sound-Ebene.
+function useSound(id) {
+  const meta = findSound(id);
+  if (!meta) return;
+  takeSound(id, meta);
   if (editor.id) {
     const text = `✓ „${meta.name}" ist jetzt im Baustein „${editor.baustein.name}".`;
     editor.sampleNote(text);
@@ -484,6 +499,87 @@ function useSound(id) {
     soundNote(`✓ „${meta.name}" ist jetzt eine Zeile in der Sound-Ebene der Zeitleiste. Für einen Baustein: erst den Baustein öffnen.`);
   }
 }
+
+// ---------- Sounds direkt in die Zeitleiste ziehen ----------
+// Der Sound bekommt einen Baustein, in dem nur er selbst steckt (siehe soundBaustein). Klang-Dateien vom Computer gehen genauso.
+
+let soundDrag = null; // Kennung des Sounds, der gerade gezogen wird. Beim Ziehen verrät der Browser sie nicht.
+const songView = document.getElementById('song-view');
+const FILE_GHOST = 16; // Länge einer Datei in Steps, solange sie noch keiner kennt
+const dragsFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+
+// Wo würde er landen? null, wenn die Maus nicht über einer Ebene ist.
+function soundSpot(e, steps) {
+  const r = timeline.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x < 0 || x > r.width || y < timeline.tracksTop || y > r.height || timeline.inSound(y)) return null;
+  return { ...timeline.positionAt(x, y, steps / STEPS_PER_BEAT, 0, snapOf(e)), steps, color: '#ffd166' };
+}
+
+function setSoundGhost(spot) {
+  timeline.ghost = spot;
+  timeline.requestDraw();
+}
+
+// Setzt den Sound an die Stelle { track, start } und gibt den Clip zurück.
+async function placeSound(id, { track, start }) {
+  const meta = findSound(id);
+  if (!meta) return null;
+  const own = !DRUM_BY_ID[id] && !SYNTH_BY_ID[id] && !meta.base && !meta.kit;
+  const target = song.id;
+  if (own && !(await soundBuffer(id, meta.fx && cleanFx(meta.fx)))) throw new Error(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`);
+  if (song.id !== target || !song.tracks.some((t) => t.id === track)) return null; // inzwischen anderer Song oder Ebene weg
+  history.commit(); // jeder Sound ist ein eigener Schritt, auch wenn das Laden gedauert hat
+  takeSound(id, meta);
+  const clip = { track, baustein: soundBaustein(song, id, meta.name), start };
+  clip.start = Math.max(0, Math.min(start, song.songBars * BEATS_PER_BAR - placeBeats(song, clip)));
+  song.clips.push(clip);
+  soundsChanged();
+  return clip;
+}
+
+// Dateien vom Computer: in die Bibliothek legen und hintereinander einsetzen, jede ab dem nächsten freien Takt.
+async function placeFiles(files, { track, start }) {
+  const target = song.id;
+  setSoundTab(OWN_TAB);
+  for (const f of files) {
+    soundNote(`Lade „${f.name}" …`);
+    const meta = await uploadSound(f);
+    if (song.id !== target) { renderSounds(); return; }
+    const clip = await placeSound(meta.id, { track, start });
+    if (!clip) return;
+    start = Math.ceil((clip.start + placeBeats(song, clip)) / BEATS_PER_BAR) * BEATS_PER_BAR;
+    soundNote(`✓ „${meta.name}" liegt in der Zeitleiste und in der Sound-Bibliothek.`);
+  }
+}
+
+document.addEventListener('dragstart', (e) => { soundDrag = e.target.closest?.('.sound-card')?.dataset.id || null; });
+document.addEventListener('dragend', () => { soundDrag = null; setSoundGhost(null); });
+document.addEventListener('dragover', (e) => {
+  // Die Sounds stehen weiter unten auf der Seite: am oberen Rand hochscrollen, damit die Zeitleiste erreichbar ist.
+  if (soundDrag && e.clientY < 60) window.scrollBy(0, -20);
+});
+songView.addEventListener('dragover', (e) => {
+  if (!soundDrag && !dragsFiles(e)) return;
+  e.preventDefault(); // auch daneben, sonst öffnet der Browser eine Datei statt der Seite
+  const spot = soundSpot(e, soundDrag ? soloSteps(song, soundDrag) : FILE_GHOST);
+  e.dataTransfer.dropEffect = spot ? 'copy' : 'none';
+  setSoundGhost(spot);
+});
+songView.addEventListener('dragleave', (e) => { if (!songView.contains(e.relatedTarget)) setSoundGhost(null); });
+songView.addEventListener('drop', (e) => {
+  const id = soundDrag, files = [...e.dataTransfer.files];
+  if (!id && !files.length) return;
+  e.preventDefault();
+  soundDrag = null;
+  setSoundGhost(null);
+  const spot = soundSpot(e, id ? soloSteps(song, id) : FILE_GHOST);
+  if (!spot) return;
+  (id ? placeSound(id, spot) : placeFiles(files, spot)).catch((err) => {
+    soundsChanged();
+    soundNote(err.message);
+    soundSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+});
 
 function renameSound(id, name) {
   renameInLibrary(id, name);
@@ -543,6 +639,7 @@ function soundSaved(meta, { isNew, use }) {
   waves.delete(meta.id);
   registerCustom(meta);
   updateSampleSound(song, meta);
+  fitSolos(song);
   setSoundTab(OWN_TAB);
   soundsChanged();
   if (use) useSound(meta.id);
@@ -637,6 +734,7 @@ tempoInput.addEventListener('change', () => {
   const v = Math.round(Number(tempoInput.value));
   song.tempo = Number.isFinite(v) ? Math.min(260, Math.max(60, v)) : song.tempo;
   tempoInput.value = song.tempo;
+  fitSolos(song);
   tempoChanged();
   changed();
 });
@@ -965,6 +1063,10 @@ document.getElementById('sel-clear').addEventListener('click', () => timeline.cl
 // ---------- Bibliothek ----------
 
 const library = document.getElementById('library');
+function drawCard(canvas) {
+  const b = song.bausteine[canvas.closest('.card').dataset.id];
+  if (b) drawPreview(canvas, song, b, 160, 36, timeline.view);
+}
 function renderLibrary() {
   const uses = timeline.useCount;
   library.innerHTML = '';
@@ -1032,7 +1134,7 @@ function renderLibrary() {
     meta.append(foot);
     if (b.children.length) card.classList.add('kombi-card');
     card.append(title, canvas, meta);
-    drawPreview(canvas, song, b, 160, 36, timeline.view);
+    drawCard(canvas);
     card.addEventListener('mouseenter', () => { if (!drag) { timeline.hover = { baustein: id }; timeline.requestDraw(); } });
     card.addEventListener('mouseleave', () => { if (!drag) { timeline.hover = null; timeline.requestDraw(); } });
     card.addEventListener('pointerdown', (e) => startCardDrag(e, id, card));
@@ -1698,7 +1800,7 @@ function renderSounds() {
       listen: () => (def.type ? sound.playNote(def.id, 0, NOTE_SEC) : sound.play(def.id)),
       removable: !def.core && !def.type,
     });
-    card.title = 'Klicken: anhören · Auf den offenen Baustein ziehen: hineinnehmen';
+    card.title = 'Klicken: anhören · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: hineinnehmen';
     title.title = def.name;
     const tip = document.createElement('div');
     tip.className = 'sound-tip';
@@ -1806,7 +1908,7 @@ function ownCard(meta) {
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
     removable: !isSynth(meta.id),
   });
-  card.title = 'Klicken: anhören · Doppelklick auf den Namen: umbenennen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
+  card.title = 'Klicken: anhören · Doppelklick auf den Namen: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
   const source = DRUM_BY_ID[meta.base] || SYNTH_BY_ID[meta.base];
   if (meta.tune) {
     const tip = document.createElement('div');

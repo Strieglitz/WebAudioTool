@@ -12,6 +12,7 @@
 //   - fxCurves: Effekte, die sich im Verlauf des Bausteins ändern ({ filter: [[0, -0.8], [16, 0]] }: Step und Wert). Auch die Lautstärke (volume). Eine Kurve gilt statt des festen Werts in fx,
 //   - hitFx: Effekte einzelner Schläge ({ kick: { 4: { echo: 0.5 } } }). Ein Ton hat seine direkt dabei (fx),
 //   - instruments: welche Instrumente im Editor zu sehen sind (Drum-Zeilen, eigene Sounds und Bass/Synth-Klangfarben),
+//   - solo: Kennung eines Sounds. Der Baustein ist entstanden, weil dieser Sound direkt in die Zeitleiste gezogen wurde (siehe soundBaustein),
 //   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
 //     ein Baustein kann also auch Bausteine enthalten, die wieder Bausteine enthalten.
 // Alte Songs mit getrennten Sorten (kind 'drum', 'synth', 'kombi') werden beim Laden umgewandelt.
@@ -27,7 +28,7 @@
 import { cleanSections } from './sections.js';
 import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
 import { blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
-import { isNewer, listLibrary, soundMeta } from './samples.js';
+import { isNewer, listLibrary, soundMeta, waveOf } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
 import { cleanProps, clipProps, placeBeats, speedOf, volumeOf } from './placement.js';
@@ -49,6 +50,8 @@ export function snapOf(e) {
 
 // Mögliche Längen in Steps: ab einem Beat bis 16 Takte.
 export const LENGTHS = [4, 8, 12, 16, 32, 64, 128, 256];
+// Bausteine aus einem einzelnen Sound sind so lang wie er, auf ganze Beats. Mehr geht nicht (30 Sekunden bei 260 BPM passen noch).
+const MAX_STEPS = 1024;
 
 // Länge als Text: "1 Beat", "3 Beats", "1 Takt", "4 Takte".
 // Bei krummem Tempo (z. B. 3×) sind es keine ganzen Steps: "5,33 Steps".
@@ -375,12 +378,16 @@ export function updateSampleSound(song, meta) {
 export function renameSampleSound(song, id, name) {
   const s = song.samples.find((x) => x.id === id);
   if (!s) return;
+  const old = s.name;
   s.name = name.slice(0, 24);
+  for (const b of Object.values(song.bausteine)) if (b.solo === id && b.name === old) b.name = s.name;
   setSongSounds(song.sounds, song.samples);
 }
 
 // Sample oder Variante aus dem Song nehmen: auch alle Schläge in allen Bausteinen und in der Sound-Ebene.
 export function removeSongSound(song, id) {
+  // Bausteine, die nur aus diesem Sound bestehen, wären danach leer.
+  for (const [key, b] of Object.entries(song.bausteine)) if (b.solo === id && isSolo(b)) deleteBaustein(song, key);
   song.samples = song.samples.filter((x) => x.id !== id);
   song.sounds = song.sounds.filter((x) => x !== id);
   setSongSounds(song.sounds, song.samples);
@@ -411,6 +418,7 @@ function serialize(song) {
     // symbol: Emoji aus alten Songs. Wird nicht mehr angezeigt, bleibt aber in den Daten.
     const base = { name: b.name, symbol: b.symbol, color: b.color };
     if (b.volume !== 1) base.volume = b.volume;
+    if (b.solo) base.solo = b.solo;
     bausteine[id] = { ...base, steps: b.steps, instruments: b.instruments };
     // Nur gespeicherte Drum-Zeilen, in denen etwas angeklickt ist.
     const pattern = {};
@@ -533,8 +541,9 @@ export function normalize(b) {
   const old = b.kind;
   delete b.kind;
   delete b.sound;
-  if (!(Number.isInteger(b.steps) && b.steps >= 4 && b.steps <= 256)) b.steps = old === 'kombi' ? 64 : 16;
-  b.steps = LENGTHS.reduce((best, l) => (Math.abs(l - b.steps) < Math.abs(best - b.steps) ? l : best), LENGTHS[0]);
+  if (typeof b.solo !== 'string') delete b.solo;
+  if (!(Number.isInteger(b.steps) && b.steps >= 4 && b.steps <= MAX_STEPS)) b.steps = old === 'kombi' ? 64 : 16;
+  if (b.steps % STEPS_PER_BEAT) b.steps = LENGTHS.reduce((best, l) => (Math.abs(l - b.steps) < Math.abs(best - b.steps) ? l : best), LENGTHS[0]);
   b.pattern = b.pattern || {};
   for (const inst of INSTRUMENTS) {
     const row = b.pattern[inst.id] || [];
@@ -691,7 +700,53 @@ export function setLength(b, steps) {
   }
   for (const points of Object.values(b.fxCurves || {})) for (const p of points) p[0] *= steps / old;
   b.steps = steps;
+  delete b.solo; // selbst gewählte Länge: richtet sich nicht mehr nach dem Sound
   normalize(b);
+}
+
+// ---------- Ein Sound direkt in der Zeitleiste ----------
+// Auch das ist ein ganz normaler Baustein, mit einem Schlag (oder Ton) am Anfang. So geht alles damit, was mit Bausteinen geht.
+
+// Besteht der Baustein noch aus nichts anderem als seinem Sound?
+export function isSolo(b) {
+  if (!b.solo || b.children.length) return false;
+  if (SYNTH_BY_ID[b.solo]) {
+    return b.notes.length === 1 && b.notes[0].sound === b.solo && b.notes[0].s === 0 && !Object.values(b.pattern).some((row) => row.some((v) => v));
+  }
+  return !b.notes.length && !!b.pattern[b.solo]?.[0] && Object.entries(b.pattern).every(([id, row]) => row.every((v, s) => !v || (id === b.solo && !s)));
+}
+
+// So lang wird er: Klang-Dateien ganz, auf ganze Beats aufgerundet. Alles andere bekommt einen Beat, damit z. B. Kicks aneinandergereiht einen Beat ergeben.
+export function soloSteps(song, id) {
+  const wave = waveOf(id);
+  if (!wave) return STEPS_PER_BEAT;
+  const beats = Math.ceil((wave.seconds * song.tempo) / 60 - 0.05);
+  return Math.max(1, Math.min(MAX_STEPS / STEPS_PER_BEAT, beats)) * STEPS_PER_BEAT;
+}
+
+// Der Baustein für diesen Sound. Es gibt ihn nur einmal, auch wenn man den Sound mehrmals hineinzieht. Der Sound muss schon im Song sein.
+export function soundBaustein(song, id, name) {
+  const have = Object.keys(song.bausteine).find((key) => song.bausteine[key].solo === id && isSolo(song.bausteine[key]));
+  if (have) return have;
+  const key = newBaustein(song, null), b = song.bausteine[key], steps = soloSteps(song, id);
+  Object.assign(b, { name, solo: id, steps, instruments: [id] });
+  if (SYNTH_BY_ID[id]) b.notes = [{ s: 0, p: 0, len: steps, sound: id }];
+  else b.pattern = { [id]: [1] };
+  normalize(b);
+  resolveAll(song);
+  return key;
+}
+
+// Anderes Tempo oder ein neu zugeschnittener Sound: die Länge zieht mit.
+export function fitSolos(song) {
+  for (const b of Object.values(song.bausteine)) {
+    if (!isSolo(b) || !waveOf(b.solo)) continue;
+    const steps = soloSteps(song, b.solo);
+    if (steps === b.steps) continue;
+    for (const points of Object.values(b.fxCurves || {})) for (const p of points) p[0] *= steps / b.steps;
+    b.steps = steps;
+    normalize(b);
+  }
 }
 
 // Neue leere Ebene ganz unten anlegen. Gibt die Ebene zurück.
@@ -734,7 +789,7 @@ export function newBaustein(song, from) {
   if (from) {
     b = { name: copyName(song, from.name), color: freshColor(song), steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
-      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), fxCurves: structuredClone(from.fxCurves), hitFx: structuredClone(from.hitFx), volume: from.volume };
+      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), fxCurves: structuredClone(from.fxCurves), hitFx: structuredClone(from.hitFx), volume: from.volume, solo: from.solo };
   } else {
     b = { name: 'Baustein ' + count, color: freshColor(song), steps: 16, instruments: [] };
   }
@@ -834,13 +889,13 @@ export function resolveAll(song) {
     b.hitsAt = byStep(hits, b.steps);
     b.resolvedNotes = notes;
     b.notesAt = byStep(notes, b.steps);
-    b.curve = curveOf(b);
+    b.curve = curveOf(b, 60 / song.tempo / STEPS_PER_BEAT);
   }
 }
 
-// Lautstärke-Kurve für die Vorschau: jeder Schlag ist ein kurzer Ausschlag, der abklingt.
+// Lautstärke-Kurve für die Vorschau: jeder Schlag ist ein kurzer Ausschlag, der abklingt. Klang-Dateien zeigen ihre echte Kurve.
 const RES_PER_STEP = 4;
-function curveOf(b) {
+function curveOf(b, secPerStep) {
   const n = b.steps * RES_PER_STEP;
   const curve = new Array(n).fill(0);
   const sounds = Object.fromEntries(INSTRUMENTS.map((inst) => [inst.id, inst]));
@@ -848,6 +903,14 @@ function curveOf(b) {
     const inst = sounds[h.id];
     const decay = inst.decay * lengthFactor(h.tune);
     const start = Math.floor(h.s * RES_PER_STEP);
+    const wave = waveOf(h.id, h.tune), sec = secPerStep / RES_PER_STEP;
+    if (wave) {
+      for (let i = start; i < n && (i - start) * sec < wave.seconds; i++) {
+        const v = Math.min(1, inst.peak * h.v) * wave.level((i - start) * sec, (i - start + 1) * sec);
+        curve[i] = Math.max(curve[i], v * curveVolume(h.fx, (i - start) / RES_PER_STEP));
+      }
+      continue;
+    }
     for (let i = start; i < n; i++) {
       const v = Math.min(1, inst.peak * h.v) * Math.exp(-(i - start) / decay);
       if (v < 0.01) break;

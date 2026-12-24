@@ -2306,6 +2306,99 @@ export const CHECKS = {
     assert.equal(await text(page, '#sel-info'), info, 'die Auswahl ist weg');
   },
 
+  'Sounds direkt in die Zeitleiste ziehen': async (page) => {
+    // Mit echten Drag-Ereignissen: vom Sound (oder als Datei vom Computer) auf eine Stelle der Zeitleiste.
+    const drop = (from, { x, row, shift = false, file }) => page.evaluate(({ from, x, row, shift, file }) => {
+      const data = new DataTransfer();
+      const fire = (el, type, at = {}) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, shiftKey: shift, ...at }));
+      if (file) data.items.add(new File([Uint8Array.from(atob(file), (c) => c.charCodeAt(0))], `${from}.wav`, { type: 'audio/wav' }));
+      const card = !file && [...document.querySelectorAll('#sound-list .sound-card')].find((c) => c.textContent.includes(from));
+      if (card) fire(card, 'dragstart');
+      const canvas = document.querySelector('#timeline'), r = canvas.getBoundingClientRect();
+      const head = document.querySelectorAll('.track-head[data-id]')[row].getBoundingClientRect();
+      const at = { clientX: r.left + x * r.width, clientY: head.top + head.height / 2 };
+      const taken = !fire(canvas, 'dragover', at);
+      fire(canvas, 'drop', at);
+      if (card?.isConnected) fire(card, 'dragend');
+      return taken;
+    }, { from, x, row, shift, file });
+    const added = async (before) => {
+      const song = await saved(page);
+      return { song, clips: song.clips.slice(before.clips.length), bausteine: Object.entries(song.bausteine).filter(([id]) => !before.bausteine[id]) };
+    };
+    const start = await savedOnce(page);
+
+    // Gesprochenes als Datei, 5,3 Sekunden: bei 150 BPM 13,25 Beats, also 14.
+    assert.ok(await drop('Ansage', { x: 0.5, row: 3, file: sineWav(44100, 5.3).toString('base64') }), 'die Zeitleiste nimmt keine Dateien an');
+    await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.startsWith('✓'));
+    let now = await added(start);
+    assert.equal(now.clips.length, 1);
+    assert.equal(now.bausteine.length, 1);
+    const [id, block] = now.bausteine[0], clip = now.clips[0];
+    assert.equal(block.name, 'Ansage');
+    assert.equal(block.steps, Math.ceil(5.3 * start.tempo / 60) * 4);
+    assert.equal(clip.baustein, id);
+    assert.equal(clip.track, start.tracks[3].id);
+    assert.equal(clip.start % 4, 0, 'rastet nicht auf Takte ein');
+    assert.deepEqual(Object.fromEntries(Object.entries(now.song.bausteine).filter(([k]) => k !== id)), start.bausteine, 'andere Bausteine haben sich geändert');
+
+    // Derselbe Sound noch einmal, jetzt von seiner Karte: kein zweiter Baustein.
+    await drop('Ansage', { x: 0.2, row: 4 });
+    now = await added(start);
+    assert.equal(now.clips.length, 2);
+    assert.equal(now.bausteine.length, 1, 'derselbe Sound bekommt einen zweiten Baustein');
+    await ctrl(page, 'z');
+    assert.equal((await added(start)).clips.length, 1, 'Strg+Z nimmt den Sound nicht wieder heraus');
+
+    // Zu hören, und die Kurve zeigt den ganzen Ton: auch hinten noch hoch, danach nichts.
+    await hears(page, 'Sound im Baustein', () => page.click(`#library [data-id="${id}"] .card-play`));
+    await page.click(`#library [data-id="${id}"] .card-play`);
+    const tops = await page.$eval(`#library [data-id="${id}"] canvas`, (c) => [0.1, 0.5, 0.9, 0.98].map((x) => {
+      const d = c.getContext('2d').getImageData(Math.floor(c.width * x), 0, 1, c.height).data;
+      return Array.from({ length: c.height }, (_, y) => d[y * 4 + 3] > 200).filter(Boolean).length / c.height;
+    }));
+    assert.ok(tops.slice(0, 3).every((h) => h > 0.6) && tops[3] < 0.1, `die Kurve stimmt nicht: ${tops}`);
+
+    // Neues Tempo: der Baustein bleibt so lang wie der Sound, auch nach dem Neuladen.
+    await page.$eval('#tempo', (el) => { el.value = 200; el.dispatchEvent(new Event('change')); });
+    assert.equal((await saved(page)).bausteine[id].steps, 72);
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await page.waitForFunction((k) => document.querySelector(`#library [data-id="${k}"] .card-meta`).textContent.includes('18 Beats'), {}, id);
+
+    // Im Editor steht die krumme Länge zur Auswahl. Wählt man eine andere, bleibt es dabei.
+    await page.click(`#library [data-id="${id}"] canvas`);
+    assert.equal(await page.$eval('#editor .ed-len select, #editor select', (el) => el.value), '72');
+    await page.keyboard.press('Escape');
+
+    // Eingebaute Sounds: ein Beat lang, mit Shift auf Beats eingerastet. Bass und Synth gehen genauso.
+    const before = await saved(page);
+    for (const [tab, row] of [['Kicks', 2], ['Bässe', 3]]) {
+      await press(page, tab, '#sound-tabs');
+      const name = await text(page, '#sound-list .sound-card .card-name');
+      await drop(name, { x: 0.71, row, shift: true });
+      const { bausteine, clips } = await added(before);
+      assert.equal(bausteine.at(-1)[1].name, name);
+      assert.equal(bausteine.at(-1)[1].steps, 4);
+      assert.equal(clips.at(-1).start % 1, 0);
+      await hears(page, name, () => page.click(`#library [data-id="${bausteine.at(-1)[0]}"] .card-play`));
+      await page.click(`#library [data-id="${bausteine.at(-1)[0]}"] .card-play`);
+    }
+
+    // Den Sound ganz aus dem Song nehmen: sein Baustein geht mit.
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    await press(page, 'aus Song', '#sound-list');
+    await press(page, 'überall weg?', '#sound-list');
+    const rest = await saved(page);
+    assert.equal(rest.bausteine[id], undefined);
+    assert.ok(rest.clips.every((c) => c.baustein !== id));
+
+    // Eine kaputte Datei lässt den Song, wie er ist.
+    await drop('Kaputt', { x: 0.5, row: 3, file: Buffer.from('kein Klang').toString('base64') });
+    await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.includes('nicht als Klang lesen'));
+    assert.deepEqual((await saved(page)).clips, rest.clips);
+  },
+
   'Rückgängig: eigenen Sound zurück in den Song holen': async (page) => {
     await page.evaluate((base64) => {
       const files = new DataTransfer();
@@ -2399,8 +2492,8 @@ export const CHECKS = {
 };
 
 // Eine halbe Sekunde Ton als WAV-Datei.
-function sineWav(rate = 44100) {
-  const n = rate / 2, b = Buffer.alloc(44 + n * 2);
+function sineWav(rate = 44100, sec = 0.5) {
+  const n = Math.round(rate * sec), b = Buffer.alloc(44 + n * 2);
   b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8);
   b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
   b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);

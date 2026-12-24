@@ -5,7 +5,7 @@
 // ziehen (verschieben, auch mehrere auf einmal) und per Rechtsklick oder Entf entfernen.
 // Oben: im Lineal mit gedrückter Maus durch den Song wandern, darüber Abschnitte aufziehen und benennen.
 
-import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf } from './data.js';
+import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf, isSolo } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
 import { drawSteps } from './preview.js';
 import { addSectionAt, clipsIn, gapAt, insertSection, moveEdge, moveSection, moveWithClips, sectionAt, sectionColor } from './sections.js';
@@ -50,7 +50,7 @@ export class Timeline {
     this.startBeat = 0;     // linker Rand der Ansicht
     this.pxPerBeat = 10;
     this.hover = null;      // Clip unter der Maus
-    this.ghost = null;      // Vorschau beim Hineinziehen { baustein, track, start }
+    this.ghost = null;      // Vorschau beim Hineinziehen { baustein, track, start }, bei Sounds { steps, color, track, start }
     this.playBeat = null;   // Abspielposition
     this.edge = null;       // Clip, der gerade am Rand gezogen wird { …startEdge(), x0, offset, moved }
     this.top = null;        // Ziehen oben im Lineal oder bei den Abschnitten
@@ -742,14 +742,15 @@ export class Timeline {
     const g = this.ghost;
     if (!g) return;
     const { ctx } = this;
-    const b = this.song.bausteine[g.baustein];
+    // Ein Sound aus der Bibliothek hat noch keinen Baustein, dafür stehen Länge (in Steps) und Farbe direkt dabei.
+    const { steps, color } = this.song.bausteine[g.baustein] || g;
     const x0 = this._x(g.start);
-    const bw = b.bars * BEATS_PER_BAR * this.pxPerBeat;
+    const bw = Math.max(4, (steps / STEPS_PER_BEAT) * this.pxPerBeat);
     const y = this.trackY(this.trackIndex.get(g.track)) + 6;
     const h = this.rowHeight - 12;
     ctx.save();
     roundRect(ctx, x0 + 1, y + 1, bw - 2, h - 2, Math.min(6, bw / 2));
-    ctx.fillStyle = withAlpha(b.color, 0.3);
+    ctx.fillStyle = withAlpha(color, 0.3);
     ctx.fill();
     ctx.setLineDash([5, 4]);
     ctx.strokeStyle = '#ffffff';
@@ -978,7 +979,7 @@ export class Timeline {
       ctx.fill();
       ctx.clip();
 
-      if (this.view === 'steps') {
+      if (this.view === 'steps' && !isSolo(b)) {
         // Mini-Raster: was im Baustein angeklickt ist
         const top = bw > 18 ? y + 21 : y + 3;
         drawSteps(ctx, this.song, b, fullX + 1, top, fullW - 2, y + h - 3 - top);
