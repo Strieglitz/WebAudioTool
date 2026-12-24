@@ -1,7 +1,7 @@
 // Vorschau eines Bausteins: Lautstärke-Kurve oder Mini-Raster (Bibliothek, Kombi-Editor, Zeitleiste).
 
 import { INSTRUMENTS } from './instruments.js';
-import { STEPS_PER_BEAT } from './data.js';
+import { STEPS_PER_BEAT, isSolo } from './data.js';
 import { placeSteps, speedOf } from './placement.js';
 
 export function drawCurve(canvas, b, w, h, vol = 1) {
@@ -104,7 +104,10 @@ export function drawSteps(ctx, song, b, x, y, w, h, { empty = true, outlines = t
 // Vorschau auf ein eigenes kleines Canvas, je nach Ansicht als Kurve oder als Mini-Raster.
 // vol: Lautstärke der Stelle, macht die Kurve höher oder flacher.
 export function drawPreview(canvas, song, b, w, h, view, vol = 1) {
-  if (view !== 'steps') { drawCurve(canvas, b, w, h, vol); return; }
+  if (view !== 'steps' || isSolo(b)) { // ein einzelner Sound wäre im Raster nur ein Punkt
+    drawCurve(canvas, b, w, h, vol);
+    return;
+  }
   const dpr = window.devicePixelRatio || 1;
   canvas.style.width = w + 'px';
   canvas.style.height = h + 'px';

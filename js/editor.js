@@ -477,7 +477,8 @@ export class Editor {
     this.root.style.setProperty('--c', b.color);
     this.nameInput.value = b.name;
     this.lenSelect.innerHTML = '';
-    for (const steps of LENGTHS) {
+    // Ein Sound direkt aus der Zeitleiste kann auch dazwischen liegen, z. B. 13 Beats.
+    for (const steps of [...new Set([...LENGTHS, b.steps])].sort((x, y) => x - y)) {
       this.lenSelect.add(new Option(lengthFull(steps), String(steps)));
     }
     this.lenSelect.value = String(b.steps);
@@ -489,7 +490,7 @@ export class Editor {
     this.picker.value = b.color;
     for (const sw of this.root.querySelectorAll('.swatch')) sw.classList.toggle('on', sw.dataset.color === b.color);
     this._renderHeader();
-    const cell = b.steps <= 16 ? '30px' : b.steps === 32 ? '20px' : b.steps === 64 ? '13px' : '9px';
+    const cell = b.steps <= 16 ? '30px' : b.steps <= 32 ? '20px' : b.steps <= 64 ? '13px' : '9px';
     for (const g of [this.drumGrid, this.noteGrid]) {
       g.style.setProperty('--steps', b.steps);
       g.style.setProperty('--cell', cell);

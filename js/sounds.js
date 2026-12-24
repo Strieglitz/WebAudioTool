@@ -16,6 +16,7 @@ export class Sound {
     this.buses = {};
     this.sends = {};    // Wege ins Echo, in den Hall und so weiter (siehe _send)
     this.sampleBuffers = {};
+    this.onLoaded = () => {}; // (id, buffer): eine Klang-Datei ist geladen oder neu ausgerechnet
     this.takes = {};    // Aufnahmen: { raw: ohne Effekte, fx }. Der fertige Klang liegt bei sampleBuffers.
     this.tempo = 150;   // für Effekte, die im Takt laufen
     this.kitBuffers = new Map(); // ausgerechnete Sounds aus dem Baukasten
@@ -129,6 +130,7 @@ export class Sound {
     const buf = await ctx.decodeAudioData(bytes.slice(0));
     if (fx) return this.setTake(id, buf, fx);
     this.sampleBuffers[id] = buf;
+    this.onLoaded(id, buf);
     return buf;
   }
 
@@ -140,7 +142,10 @@ export class Sound {
       tempo = this.tempo;
       ({ buffer } = await renderFx(raw, fx, tempo));
     } while (usesTempo(fx) && tempo !== this.tempo);
-    if (this.takes[id] === take) this.sampleBuffers[id] = buffer;
+    if (this.takes[id] === take) {
+      this.sampleBuffers[id] = buffer;
+      this.onLoaded(id, buffer);
+    }
     return buffer;
   }
 
