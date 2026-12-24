@@ -772,6 +772,97 @@ export const CHECKS = {
     assert.deepEqual(wrong, []);
   },
 
+  'Auswahl in der Leiste anhören, mit Tempo, Länge und Volume': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const row = Array.from({ length: 16 }, (_, i) => (i % 4 ? 0 : 1));
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 3, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        bausteine: { a: { name: 'Kicks', color: '#ff4d6d', steps: 16, instruments: ['kick'], pattern: { kick: row } },
+          leer: { name: 'Leer', color: '#4da3ff', steps: 16, instruments: [], pattern: {} } },
+        clips: [{ track: 'e1', baustein: 'a', start: 32 }, { track: 'e1', baustein: 'a', start: 40 }, { track: 'e1', baustein: 'leer', start: 48 }],
+      });
+      // Beim Verlassen speichert das Tool noch einmal, deshalb erst danach.
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const box = await (await page.$('#timeline')).boundingBox();
+    const click = (beat) => page.mouse.click(box.x + (beat / 64) * box.width, box.y + 90);
+    const label = () => text(page, '#sel-play');
+    const kicks = async () => { // Schläge pro Sekunde, gezählt an dem, was der Player losschickt
+      const n = await page.evaluate(() => window.kicks);
+      await wait(2000);
+      return (await page.evaluate(() => window.kicks) - n) / 2;
+    };
+    await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const { play } = Sound.prototype;
+      window.kicks = 0;
+      Sound.prototype.play = function (id, time, gain, ...rest) { window.kicks++; window.gain = gain; return play.call(this, id, time, gain, ...rest); };
+    });
+    const around = (got, want, what) => assert.ok(Math.abs(got - want) <= want * 0.3, `${what}: ${got} statt ${want} Schläge pro Sekunde`);
+
+    await click(34);
+    assert.equal(await label(), '► Anhören');
+    await hears(page, 'Auswahl anhören', () => page.click('#sel-play'));
+    assert.equal(await label(), '■ Stopp');
+    assert.match(await text(page, '#play'), /Abspielen/, 'der Song läuft');
+    around(await kicks(), 2.5, 'normal'); // läuft in Schleife, ein Durchgang dauert 1,6 s
+    await page.click('#selbar [data-speed="2"]'); // „2×“ steckt auch in „1/2×“
+    await wait(300);
+    assert.equal(await label(), '■ Stopp', 'eine Änderung stoppt das Anhören');
+    around(await kicks(), 5, 'doppeltes Tempo');
+    await press(page, '¼', '#selbar .place-cut');
+    await wait(300);
+    around(await kicks(), 5, 'ein Viertel davon');
+    await ctrl(page, 'z');
+    await ctrl(page, 'z');
+    await wait(300);
+    assert.equal(await label(), '■ Stopp', 'Rückgängig stoppt das Anhören');
+    around(await kicks(), 2.5, 'nach dem Rückgängigmachen');
+    await page.$eval('#selbar input[type=range]', (el) => { el.value = '50'; el.dispatchEvent(new Event('input')); });
+    await wait(900);
+    assert.equal(await page.evaluate(() => window.gain), 0.5, 'Volume von dieser Stelle');
+
+    // Ein anderer Baustein löst ab, Leertaste und Aufheben stoppen.
+    await click(42);
+    await wait(900);
+    assert.equal(await page.evaluate(() => window.gain), 1, 'der neu angeklickte ist nicht zu hören');
+    await page.keyboard.press('Space');
+    assert.equal(await label(), '► Anhören');
+    await quiet(page, 'nach der Leertaste');
+    await page.click('#sel-play');
+    await page.keyboard.press('Escape');
+    await quiet(page, 'nach dem Aufheben der Auswahl');
+    await click(50);
+    assert.ok(await page.$eval('#sel-play', (b) => b.disabled), 'ein leerer Baustein lässt sich abspielen');
+
+    // Bei jedem Tempo sitzt jeder Schlag, auch wenn die Schleife mitten in einem Step von vorn anfängt.
+    const wrong = await page.evaluate(async () => {
+      const { Player } = await import('./js/player.js');
+      const { normalize, resolveAll } = await import('./js/data.js');
+      const bad = [];
+      for (const speed of [1 / 16, 1 / 3, 0.7, 1, 1.5, 3, 7, 16]) {
+        for (const [from, to] of [[0, 4], [1, 4]]) {
+          const song = { tempo: 150, bausteine: { a: normalize({ steps: 4, pattern: { kick: [1, 1, 1, 1] } }) }, clips: [] };
+          resolveAll(song);
+          const got = [];
+          const player = new Player({ play: (id, t, v, tune, fx, until, skip) => { if (!skip) got.push(t); }, silence() {} }, song);
+          player.mode = 'clips';
+          player.clipLoop = player._clipLoop([{ baustein: 'a', start: 5, speed, from, to }]);
+          const steps = 200;
+          for (let s = 0; s < steps; s++) player._schedule(s, s * player.secPerStep);
+          const want = Array.from({ length: Math.ceil(steps * speed - 1e-6) }, (_, i) => i / speed);
+          got.sort((x, y) => x - y);
+          if (got.length !== want.length || want.some((s, i) => Math.abs(got[i] / player.secPerStep - s) > 0.001)) bad.push(`×${speed} ab ${from}: ${got.length} statt ${want.length}`);
+        }
+      }
+      return bad;
+    });
+    assert.deepEqual(wrong, []);
+  },
+
   'Abschnitte anlegen, benennen, ändern und löschen': async (page) => {
     const saved = async () => {
       await wait(500); // gespeichert wird kurz danach
