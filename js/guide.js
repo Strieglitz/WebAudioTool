@@ -65,6 +65,7 @@ const SECTIONS = [
     ] },
     { name: 'Auswählen', rows: [
       ['Klick', 'Einen Baustein auswählen'],
+      ['Klick auf einen einzelnen Sound', 'Ist er direkt in die Zeitleiste gezogen, leuchtet er unten in der Sound-Bibliothek auf'],
       ['`Shift` + Klick', 'Dazunehmen oder wieder abwählen'],
       ['Freie Fläche ziehen', 'Kästchen aufziehen, alles darin wird ausgewählt (mit `Shift` dazunehmen)'],
       ['Doppelklick', 'Alle gleichen Bausteine auswählen'],

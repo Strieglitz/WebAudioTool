@@ -1081,6 +1081,7 @@ function bausteinOptions(select, placeholder, ids) {
 function renderSelection() {
   const sel = [...timeline.selection];
   updateListening();
+  showSelectedSounds();
   if (!sel.length) {
     if (!clickedBelow) selBar.hidden = true;
     selBar.classList.add('empty');
@@ -1843,9 +1844,45 @@ function soundNote(text) { soundMsg.textContent = text; }
 
 function setSoundTab(id) {
   soundTab = id;
+  soundList.style.minHeight = '';
   localStorage.setItem(SOUND_TAB_KEY, id);
   soundNote('');
   renderSounds();
+}
+
+// Stecken in der Auswahl der Zeitleiste einzelne Sounds, sind ihre Karten hier hervorgehoben.
+let selectedSounds = '';
+function showSelectedSounds() {
+  const ids = [...new Set([...timeline.selection].map((c) => song.bausteine[c.baustein]).filter((b) => b && isSolo(b)).map((b) => b.solo))];
+  const now = ids.join(' ');
+  if (now !== selectedSounds) {
+    selectedSounds = now;
+    // Ist es genau einer, kommt sein Tab nach vorn. Danach darf man frei weiterblättern.
+    const tab = ids.length === 1 && tabOf(ids[0]);
+    if (tab && tab !== soundTab) {
+      const y = window.scrollY, height = soundList.offsetHeight;
+      soundTab = tab;
+      renderSounds();
+      // Ein kürzerer Tab darf die Seite nicht unter der Maus verschieben, etwa mitten im Ziehen.
+      if (window.scrollY !== y) {
+        soundList.style.minHeight = `${height}px`;
+        window.scrollTo(0, y);
+      }
+    }
+  }
+  markSelectedSounds();
+}
+
+// In welchem Tab steht der Sound? undefined, wenn er nicht mehr in der Bibliothek ist.
+function tabOf(id) {
+  if (listLibrary().some((x) => x.id === id)) return OWN_TAB;
+  const def = DRUM_BY_ID[id] || SYNTH_BY_ID[id];
+  return CATEGORIES.find((c) => c.id === (def?.cat || def?.type))?.id;
+}
+
+function markSelectedSounds() {
+  const ids = selectedSounds.split(' ');
+  for (const card of soundList.querySelectorAll('.sound-card')) card.classList.toggle('selected', ids.includes(card.dataset.id));
 }
 
 // Form des Sounds als kleine Kurve (wie laut er anfängt und wie er abklingt).
@@ -1929,6 +1966,7 @@ function renderSounds() {
   if (soundTab === OWN_TAB) {
     soundList.appendChild(addSoundCards());
     for (const meta of own) soundList.appendChild(ownCard(meta));
+    markSelectedSounds();
     return;
   }
   const { color } = CATEGORIES.find((c) => c.id === soundTab);
@@ -1961,6 +1999,7 @@ function renderSounds() {
     soundList.appendChild(card);
   }
   for (const [id, kit] of Object.entries(KITS)) if (kit.cat === soundTab) soundList.prepend(buildCard(id));
+  markSelectedSounds();
 }
 
 // Karte für einen Sound: Name, Wellenform, Klick zum Anhören, Fußzeile mit den Knöpfen zum Benutzen.
