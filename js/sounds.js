@@ -6,7 +6,7 @@ import { DRUM_BY_ID, SYNTH_BY_ID, isSynth, sourceOf } from './instruments.js';
 import { lengthFactor, pitchFactor } from './tune.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
 import { renderFx, usesTempo } from './fx.js';
-import { LIVE_FX, SENDS, beatShape, crushCurve, crushLevel, crushMix, driveAmount, dullHz, echoSeconds, filter, fxPath, thinHz, thinTopHz } from './live-fx.js';
+import { LIVE_FX, SENDS, beatShape, crushCurve, crushLevel, crushMix, driveAmount, dullHz, echoSeconds, filter, fxPath, sendSeconds, thinHz, thinTopHz } from './live-fx.js';
 
 export class Sound {
   constructor() {
@@ -80,10 +80,12 @@ export class Sound {
   }
 
   _setup(ctx) {
-    this.ctx = ctx;
-    // Summe aller Klänge -> Kompressor, damit nichts übersteuert.
-    this.out = ctx.createGain();
-    this.out.gain.value = 0.8;
+    this.setupDry(ctx);
+    this.connectMaster(ctx, this.out);
+  }
+
+  // Summe aller Klänge -> Kompressor, damit nichts übersteuert -> Gesamtlautstärke.
+  connectMaster(ctx, from) {
     this.master = ctx.createGain(); // Gesamtlautstärke, ganz am Ende
     this.master.gain.value = this.level('master');
     const comp = ctx.createDynamicsCompressor();
@@ -92,7 +94,14 @@ export class Sound {
     comp.ratio.value = 10;
     comp.attack.value = 0.002;
     comp.release.value = 0.12;
-    this.out.connect(comp).connect(this.master).connect(ctx.destination);
+    from.connect(comp).connect(this.master).connect(ctx.destination);
+  }
+
+  // Alles bis zur Summe (this.out), noch ohne Kompressor und Gesamtlautstärke. Allein nur für den Export (siehe bounce.js).
+  setupDry(ctx) {
+    this.ctx = ctx;
+    this.out = ctx.createGain();
+    this.out.gain.value = 0.8;
 
     // Rauschen für Clap, Snare und Klick des Kicks.
     const len = ctx.sampleRate * 2;
@@ -189,6 +198,7 @@ export class Sound {
   // hard: −1 (weich und dumpf) bis 1 (voll verzerrt), kind: Sorte des Sounds (siehe HARDNESS).
   // fx: Effekte für diesen Schlag (siehe live-fx.js). Für Kurven darin: t = wann er anfängt, sec = wie lange er höchstens klingt.
   _target(id, gain, hard = 0, kind = 'sample', fx = undefined, t = 0, sec = 0) {
+    if (this.unheard) return (this.nowhere ||= this.ctx.createGain()); // hängt an keinem Ausgang
     if (fx) return this._fxTarget(id, gain, hard, kind, fx, t, sec);
     const bus = this.bus(id);
     const h = HARDNESS[kind];
@@ -410,6 +420,17 @@ export class Sound {
     const len = Math.max(0.05, dur * stretch);
     if (syn.engine) this._engine_synth(ctx, t, f, len, tuneParams('synth', syn.params, 1, stretch));
     else this['_syn_' + from.id](ctx, t, f, len, stretch);
+  }
+
+  // Bis wann ein Schlag oder Ton mit seinen Effekten höchstens zu hören ist. Parameter wie bei play() und playNote().
+  hitEnd(id, time, tune, fx, until = Infinity, skip = 0) {
+    const from = sourceOf(id, tune), len = lengthFactor(from.tune), smp = this.sampleBuffers[from.id];
+    const sec = smp ? (smp.duration * Math.min(1, len)) / pitchFactor(from.tune) - skip : skip ? 0 : RING_SEC * len;
+    return sec > 0 ? Math.min(time + sec, until) + CUT_SEC + sendSeconds(fx, this.tempo) : time;
+  }
+
+  noteEnd(id, dur, time, tune, fx, until = Infinity) {
+    return Math.min(time + (dur + RING_SEC) * lengthFactor(sourceOf(id, tune).tune), until) + CUT_SEC + sendSeconds(fx, this.tempo);
   }
 
   // ---------- Bass und Synth ----------
@@ -952,7 +973,9 @@ const METAL = [2, 3, 4.16, 5.43, 6.79, 8.21];
 const KIT_SECONDS = 120;
 
 // Länger klingt kein Schlag, und kein Ton nach seinem Ende. So weit laufen Effekt-Kurven mit.
-const RING_SEC = 5;
+export const RING_SEC = 5;
+// So schnell ist ein abgeschnittener Klang ganz weg.
+const CUT_SEC = 0.06;
 // So lange kann ein mitgehörter Klang höchstens dauern: 16 Takte bei 60 BPM und sein Ausklang.
 const OWNED_SEC = 64 + RING_SEC;
 
