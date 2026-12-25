@@ -662,6 +662,67 @@ export const CHECKS = {
     assert.equal(await top('.library'), free, 'der leere Platz bleibt');
   },
 
+  'Ebenen in der Hauptansicht muten': async (page) => {
+    // Kick auf Ebene 1, auf Ebene 2 ein einziger, sehr langer Ton.
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 3, sections: [],
+        tracks: [{ id: 'e1', name: 'Ebene 1' }, { id: 'e2', name: 'Ebene 2' }],
+        bausteine: {
+          a: { name: 'Kicks', color: '#ff4d6d', steps: 16, instruments: ['kick'], pattern: { kick: Array.from({ length: 16 }, (_, i) => (i % 4 ? 0 : 1)) } },
+          b: { name: 'Lang', color: '#4dabf7', steps: 256, instruments: ['bass'], notes: [{ sound: 'bass', s: 0, p: 0, len: 256 }] },
+        },
+        clips: [...Array.from({ length: 16 }, (_, i) => ({ track: 'e1', baustein: 'a', start: i * 4 })), { track: 'e2', baustein: 'b', start: 0 }],
+      });
+      // Beim Verlassen speichert das Tool noch einmal, deshalb erst danach.
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song), { once: true });
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const mute = (id) => page.click(`.track-head[data-id="${id}"] .track-mute`);
+    const pressed = () => page.$$eval('.track-mute', (all) => all.map((el) => el.getAttribute('aria-pressed') === 'true'));
+    const loud = async () => {
+      await page.evaluate(() => { window.heard = 0; });
+      await wait(900);
+      return page.evaluate(() => window.heard);
+    };
+    // Hellster Punkt im ersten Baustein einer Ebene.
+    const bright = (row) => page.$eval('#timeline', (c, r) => {
+      const k = c.width / c.getBoundingClientRect().width;
+      const d = c.getContext('2d').getImageData(10 * k, (50 + r * 76 + 8) * k, 20 * k, 12 * k).data;
+      return Math.max(...d.filter((_, i) => i % 4 !== 3));
+    }, row);
+    const before = await bright(0);
+
+    await hears(page, 'Song mit beiden Ebenen', () => page.click('#play'));
+    await mute('e1');
+    await wait(500);
+    assert.ok(await loud() > LOUD, 'die andere Ebene ist auch weg');
+    await mute('e2');
+    await quiet(page, 'beide Ebenen stumm, mitten im langen Ton');
+    assert.deepEqual(await pressed(), [true, true]);
+    assert.ok(await bright(0) < before * 0.6, 'die stumme Ebene sieht aus wie vorher');
+    await mute('e1');
+    await wait(300);
+    assert.ok(await loud() > LOUD, 'Ebene 1 kommt nicht wieder');
+    assert.ok(await bright(0) > before * 0.9, 'Ebene 1 bleibt blass');
+    await page.click('#play');
+
+    // Bleibt nach dem Neuladen, und Undo nimmt es zurück.
+    assert.deepEqual((await saved(page)).tracks.map((t) => !!t.muted), [false, true]);
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual(await pressed(), [false, true], 'nach dem Neuladen vergessen');
+    await mute('e1');
+    await quiet(page, 'vor dem Abspielen');
+    await page.click('#play');
+    assert.ok(await loud() < 0.001, 'stumme Ebenen sind nach dem Neuladen zu hören');
+    await page.click('#play');
+    await ctrl(page, 'z');
+    assert.deepEqual(await pressed(), [false, true], 'Undo nimmt das Muten nicht zurück');
+  },
+
   'Tempo einer Stelle: Knöpfe und eigenes Tempo': async (page) => {
     // Vier gleiche Bausteine hintereinander und einer allein weiter hinten.
     await page.evaluate(() => {

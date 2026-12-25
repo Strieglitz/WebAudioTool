@@ -12,6 +12,9 @@ const LOOKAHEAD = 0.12; // Sekunden im Voraus planen
 const TICK_MS = 25;
 const CLIPS = Symbol('clips'); // daran erkennt sound.silence() die Klänge der Clip-Schleife
 
+// Daran erkennt sound.silence() die Klänge einer Ebene, wenn man sie mitten im Song stummschaltet.
+export const trackOwner = (id) => `ebene:${id}`;
+
 export class Player {
   constructor(sound, song) {
     this.sound = sound;
@@ -113,7 +116,7 @@ export class Player {
     // Jeder Klang höchstens einmal pro Zeitpunkt (der lauteste zählt), auch wenn er mehrfach vorkommt.
     // at = Position innerhalb dieses Steps (0 bis 1); durch das Tempo einer Stelle auch zwischen den Steps.
     const hits = new Map();
-    let owner = null; // mitgehörter Baustein, von dem der Klang kommt. So lässt er sich mitten im Ton stummschalten.
+    let owner = null; // mitgehörter Baustein oder Ebene, von dem der Klang kommt. So lässt er sich mitten im Ton stummschalten.
     // Derselbe Klang mit anderen Klang-Reglern oder Effekten zählt als eigener.
     // until: hier wird er abgeschnitten, skip: so viel von seinem Anfang fehlt (beides in Steps, nur bei gekürzten Clips).
     const hitAt = (id, at, v, tune, fx, until = Infinity, skip = 0) => {
@@ -166,7 +169,13 @@ export class Player {
         for (const c of items) if (bausteine[c.baustein]) add(bausteine[c.baustein], at - c.at, speedOf(c), volumeOf(c), cutOf(this.song, c));
       }
     } else {
-      for (const clip of clips) add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cutOf(this.song, clip));
+      const muted = new Set(this.song.tracks.filter((t) => t.muted).map((t) => t.id));
+      for (const clip of clips) {
+        if (muted.has(clip.track)) continue;
+        owner = trackOwner(clip.track);
+        add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cutOf(this.song, clip));
+      }
+      owner = null;
       // Sound-Ebene: einzelne Schläge direkt im Song.
       for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
     }
