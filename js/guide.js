@@ -82,9 +82,9 @@ const SECTIONS = [
       ['✕ neben dem Namen', 'Ebene löschen (erscheint, wenn die Maus darauf steht)'],
     ] },
     { name: 'Sound-Ebene', rows: [
-      ['Kästchen anklicken', 'Einzelnen Schlag direkt im Song setzen oder löschen. Vorher hineinzoomen'],
-      ['Ziehen', 'Mehrere Kästchen auf einmal malen'],
-      ['▼ Sounds', 'Sound-Ebene minimieren. ► Sounds oder ein Klick auf den schmalen Streifen klappt sie wieder auf'],
+      ['► Sounds', 'Sound-Ebene aufklappen, ▼ Sounds klappt sie wieder ein'],
+      ['✎', 'Bearbeiten an / aus. Nur dann setzen und löschen Klicks einzelne Schläge direkt im Song. Vorher hineinzoomen, Ziehen malt mehrere'],
+      ['✕', 'Alle direkt gesetzten Schläge löschen'],
       ['⤒ und +', 'Sound-Ebene nach oben / unten setzen, größer / kleiner machen'],
     ] },
   ] },
@@ -167,7 +167,7 @@ const SECTIONS = [
       ['Klick auf eine Karte', 'Anhören'],
       ['Karte in die Zeitleiste ziehen', 'Sound direkt einsetzen, ohne erst einen Baustein zu bauen. Er liegt dann als eigener kleiner Baustein da, so lang wie der Sound. In der Bausteinbibliothek steht er nicht: zum Ändern anklicken und „✎ Bearbeiten“. Rastet auf Takte ein, mit `Shift` auf Beats, mit `Strg` auf Steps'],
       ['„＋ in Baustein“', 'In den offenen Baustein nehmen. Du kannst die Karte auch hineinziehen'],
-      ['„＋ in Song“', 'Wenn kein Baustein offen ist: als Zeile in die Sound-Ebene der Zeitleiste nehmen'],
+      ['„＋ in Song“', 'Wenn kein Baustein offen ist: in den Song nehmen, als Zeile in der Sound-Ebene der Zeitleiste'],
       ['„＋ Hinzufügen“ → „Mehr …“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
     { name: 'Kick, Clap, Snare, Bass und Synth selbst bauen', rows: [
