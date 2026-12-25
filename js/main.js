@@ -60,6 +60,7 @@ function changed() {
   timeline.requestDraw();
   if (editor.id) editor.refresh();
   along.render();
+  updateTrackPlays();
   renderLibrary();
   saveSoon();
 }
@@ -168,7 +169,7 @@ function renderHeads() {
     head.appendChild(label);
     const tools = document.createElement('div');
     tools.className = 'track-tools';
-    tools.append(trackMute(t, head));
+    tools.append(trackPlay(t), trackMute(t, head));
     if (song.tracks.length > 1) tools.append(trackDelete(t));
     head.append(tools);
     heads.appendChild(head);
@@ -191,6 +192,34 @@ function renderHeads() {
   if (song.soundLane.pos !== 'top') heads.appendChild(soundHead());
 }
 
+// Play-Knopf einer Ebene: nur sie allein, einmal ab dem Startpunkt.
+function trackPlay(t) {
+  const play = document.createElement('button');
+  play.type = 'button';
+  play.className = 'mini-btn track-play';
+  play.dataset.track = t.id;
+  play.addEventListener('click', () => {
+    if (player.solo === t.id) player.stop();
+    else player.playTrack(t.id, timeline.cursorBeat);
+    updateTransport();
+  });
+  updateTrackPlay(play);
+  return play;
+}
+
+function updateTrackPlay(play) {
+  const { track } = play.dataset, on = player.solo === track;
+  play.textContent = on ? '■' : '►';
+  play.classList.toggle('on', on);
+  play.disabled = !on && !song.clips.some((c) => c.track === track);
+  play.title = on ? 'Stopp (Leertaste)' : play.disabled ? 'Auf dieser Ebene liegt noch nichts' : 'Nur diese Ebene einmal abspielen, ab der grünen Start-Linie';
+  play.setAttribute('aria-label', `${song.tracks.find((t) => t.id === track)?.name} ${on ? 'stoppen' : 'allein abspielen'}`);
+}
+
+function updateTrackPlays() {
+  for (const play of heads.querySelectorAll('.track-play')) updateTrackPlay(play);
+}
+
 // Mute-Knopf einer Ebene. Gilt sofort, auch mitten im Ton, und wird mit dem Song gespeichert.
 function trackMute(t, head) {
   const mute = document.createElement('button');
@@ -206,7 +235,7 @@ function trackMute(t, head) {
   };
   mute.addEventListener('click', () => {
     if (t.muted) delete t.muted; else t.muted = true;
-    if (t.muted) sound.silence(trackOwner(t.id));
+    if (t.muted && player.solo !== t.id) sound.silence(trackOwner(t.id));
     show();
     changed();
     timeline.requestDraw();
@@ -365,7 +394,8 @@ function jumpSong() {
   clearTimeout(seekTimer);
   seekTimer = 0;
   if (player.mode !== 'song') return;
-  player.playSong(timeline.cursorBeat); // hält kurz an und startet neu, deshalb den Knopf wieder auf Stopp stellen
+  if (player.solo) player.playTrack(player.solo, timeline.cursorBeat);
+  else player.playSong(timeline.cursorBeat); // hält kurz an und startet neu, deshalb den Knopf wieder auf Stopp stellen
   updateTransport();
 }
 
@@ -872,6 +902,9 @@ function updateTransport() {
   updateStart();
   if (editor.id) editor.updatePlayButton();
   updateSelPlay();
+  updateTrackPlays();
+  timeline.solo = player.solo; // die anderen Ebenen sind so lange blass
+  timeline.requestDraw();
   for (const button of library.querySelectorAll('.card-play')) updateCardPlay(button);
 }
 

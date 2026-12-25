@@ -967,7 +967,8 @@ export class Timeline {
     ctx.restore();
   }
 
-  _muted(clip) { return !!this.song.tracks[this.trackIndex.get(clip.track)]?.muted; }
+  // Gerade nicht zu hören: stumme Ebene, oder eine andere läuft allein (solo).
+  _muted(clip) { return this.solo ? clip.track !== this.solo : !!this.song.tracks[this.trackIndex.get(clip.track)]?.muted; }
 
   _drawClips(w) {
     const { ctx } = this;

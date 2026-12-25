@@ -665,6 +665,69 @@ export const CHECKS = {
     assert.equal(await top('.library'), free, 'der leere Platz bleibt');
   },
 
+  'Eine Ebene allein abspielen': async (page) => {
+    // Ebene 1 (stumm): Kicks nur in Takt 3 und 4. Ebene 2: ein sehr langer Ton. Ebene 3: leer.
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 3, sections: [],
+        tracks: [{ id: 'e1', name: 'Ebene 1', muted: true }, { id: 'e2', name: 'Ebene 2' }, { id: 'e3', name: 'Ebene 3' }],
+        bausteine: {
+          a: { name: 'Kicks', color: '#ff4d6d', steps: 16, instruments: ['kick'], pattern: { kick: Array.from({ length: 16 }, (_, i) => (i % 4 ? 0 : 1)) } },
+          b: { name: 'Lang', color: '#4dabf7', steps: 256, instruments: ['bass'], notes: [{ sound: 'bass', s: 0, p: 0, len: 256 }] },
+        },
+        clips: [{ track: 'e1', baustein: 'a', start: 8 }, { track: 'e1', baustein: 'a', start: 12 }, { track: 'e2', baustein: 'b', start: 0 }],
+      });
+      // Beim Verlassen speichert das Tool noch einmal, deshalb erst danach.
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song), { once: true });
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const play = (id) => page.click(`.track-head[data-id="${id}"] .track-play`);
+    const signs = () => page.$$eval('.track-play', (all) => all.map((el) => el.textContent).join(''));
+    const bar = async () => Number((await text(page, '#position')).match(/Takt (\d+)/)[1]);
+    const ended = () => page.waitForFunction(() => document.querySelector('.track-play').textContent === '►', { timeout: 8000 });
+    assert.ok(await page.$eval('.track-head[data-id="e3"] .track-play', (el) => el.disabled), 'eine leere Ebene lässt sich abspielen');
+
+    // Fängt sofort mit dem ersten Baustein an und hört nach dem letzten auf, obwohl der Song weitergeht.
+    const t0 = Date.now();
+    await hears(page, 'Ebene 1 allein, obwohl sie stumm ist', () => play('e1'));
+    assert.equal(await signs(), '■►►');
+    assert.equal(await bar(), 3, 'die Pause davor wird nicht übersprungen');
+    await ended();
+    const took = Date.now() - t0;
+    assert.ok(took > 2800 && took < 6500, `spielt nicht genau einmal durch: ${took} ms`);
+    await quiet(page, 'nach dem letzten Baustein');
+    assert.ok(await page.$eval('.track-mute', (el) => el.classList.contains('on')), 'das Muten ist weg');
+
+    // Mitten im langen Ton: zu einer anderen Ebene wechseln und mit der Leertaste stoppen.
+    await hears(page, 'Ebene 2 allein', () => play('e2'));
+    await play('e1');
+    assert.equal(await signs(), '■►►', 'Wechseln geht nicht');
+    await page.keyboard.press('Space');
+    assert.equal(await signs(), '►►►', 'die Leertaste stoppt nicht');
+    await quiet(page, 'nach der Leertaste');
+    await hears(page, 'Ebene 2 noch einmal', () => play('e2'));
+    await play('e2');
+    await quiet(page, 'nach dem Stopp mitten im Ton');
+
+    // Startpunkt in Takt 4: ab dort. Startpunkt hinter dem letzten Baustein: von vorn.
+    const box = await (await page.$('#timeline')).boundingBox();
+    for (const [at, want] of [[12.5, 4], [40.5, 3]]) {
+      await page.mouse.click(box.x + (at / 64) * box.width, box.y + 38);
+      await play('e1');
+      await wait(400);
+      assert.equal(await bar(), want, `Startpunkt bei Beat ${at}`);
+      await play('e1');
+    }
+
+    // Der ganze Song danach wie immer: Ebene 1 bleibt stumm, Ebene 2 läuft.
+    await page.click('#rewind');
+    await hears(page, 'der ganze Song danach', () => page.click('#play'));
+    assert.equal(await signs(), '►►►');
+    await page.click('#play');
+  },
+
   'Ebenen in der Hauptansicht muten': async (page) => {
     // Kick auf Ebene 1, auf Ebene 2 ein einziger, sehr langer Ton.
     await page.evaluate(() => {
