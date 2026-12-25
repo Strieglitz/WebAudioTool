@@ -87,6 +87,7 @@ const SECTIONS = [
     { name: 'Ebenen', rows: [
       ['„+ Ebene“', 'Neue Ebene anlegen (links unter der letzten)'],
       ['Klick auf den Namen', 'Ebene umbenennen'],
+      ['▼ vor dem Namen', 'Ebene einklappen, ► klappt sie wieder aus. Eingeklappt ist sie nur eine schmale Zeile und klingt wie vorher. Abspielen und Mute erscheinen dann, wenn die Maus darauf steht, zum Löschen erst ausklappen'],
       ['► unter dem Namen', 'Nur diese Ebene einmal abspielen, ab der grünen Start-Linie. Pausen davor werden übersprungen. Geht auch, wenn sie stumm ist. Noch ein Klick oder die Leertaste stoppt'],
       ['„M“ unter dem Namen', 'Mute: Ebene stumm / wieder an, auch während der Song läuft. Stumme Ebenen sind blass'],
       ['✕ unter dem Namen', 'Ebene löschen (erscheint, wenn die Maus darauf steht)'],

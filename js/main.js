@@ -14,7 +14,7 @@ const kindText = (b) => {
   if (b.children.length) parts.push(`${b.children.length} Bausteine`);
   return parts.join(' + ');
 };
-import { Timeline, ADD_ROW_H, SOUND_FOOT } from './timeline.js';
+import { Timeline, ADD_ROW_H, CLOSED_ROW_H, SOUND_FOOT } from './timeline.js';
 import { Sound, NOTE_SEC } from './sounds.js';
 import { lengthFactor, tuneText } from './tune.js';
 import { SectionPanel } from './section-panel.js';
@@ -157,7 +157,8 @@ function renderHeads() {
   for (const t of song.tracks) {
     const head = document.createElement('div');
     head.className = 'track-head';
-    head.style.height = ROW_H + 'px';
+    head.classList.toggle('closed', !!t.closed);
+    head.style.height = (t.closed ? CLOSED_ROW_H : ROW_H) + 'px';
     const label = document.createElement('span');
     label.className = 'track-name';
     label.contentEditable = 'plaintext-only';
@@ -173,7 +174,10 @@ function renderHeads() {
       changed();
     });
     head.dataset.id = t.id;
-    head.appendChild(label);
+    const title = document.createElement('div');
+    title.className = 'track-title';
+    title.append(trackFold(t), label);
+    head.appendChild(title);
     const tools = document.createElement('div');
     tools.className = 'track-tools';
     tools.append(trackPlay(t), trackMute(t, head));
@@ -197,6 +201,22 @@ function renderHeads() {
   });
   heads.appendChild(add);
   if (song.soundLane.pos !== 'top') heads.appendChild(soundHead());
+}
+
+// Pfeil vor dem Namen: klappt die Ebene ein und aus. Am Klang ändert das nichts, gespeichert wird es mit dem Song.
+function trackFold(t) {
+  const fold = document.createElement('button');
+  fold.type = 'button';
+  fold.className = 'track-fold';
+  fold.textContent = t.closed ? '►' : '▼';
+  fold.title = t.closed ? 'Ebene ausklappen' : 'Ebene einklappen';
+  fold.setAttribute('aria-expanded', String(!t.closed));
+  fold.setAttribute('aria-label', `${t.name} ${t.closed ? 'ausklappen' : 'einklappen'}`);
+  fold.addEventListener('click', () => {
+    if (t.closed) delete t.closed; else t.closed = true;
+    layoutChanged();
+  });
+  return fold;
 }
 
 // Play-Knopf einer Ebene: nur sie allein, einmal ab dem Startpunkt.
