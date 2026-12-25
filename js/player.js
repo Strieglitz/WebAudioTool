@@ -87,6 +87,7 @@ export class Player {
     const ctx = this.sound.ensure();
     this.mode = mode;
     this.step = step;
+    this.firstStep = step;
     this.nextTime = ctx.currentTime + 0.05;
     this.endTime = Infinity;
     this._tick();
@@ -94,11 +95,18 @@ export class Player {
     this.onStart();
   }
 
+  // Ende vom Song. Wer dahinter im freien Platz startet, hört bis zum Ende der Zeitleiste.
+  _lastStep() {
+    const { songBars, roomBars, BEATS_PER_BAR } = this.song;
+    const end = songBars * BEATS_PER_BAR * STEPS_PER_BEAT;
+    return this.firstStep < end ? end : roomBars * BEATS_PER_BAR * STEPS_PER_BEAT;
+  }
+
   _tick() {
     const ctx = this.sound.ctx;
     if (ctx.currentTime >= this.endTime) { this.stop(); return; }
     while (this.nextTime < ctx.currentTime + LOOKAHEAD && this.endTime === Infinity) {
-      if (this.mode === 'song' && this.step >= this.song.songBars * this.song.BEATS_PER_BAR * STEPS_PER_BEAT) {
+      if (this.mode === 'song' && this.step >= this._lastStep()) {
         this.endTime = this.nextTime; // Song zu Ende
         break;
       }

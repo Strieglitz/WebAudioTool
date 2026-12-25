@@ -40,6 +40,13 @@ export const BEATS_PER_BAR = 4;
 export const STEPS_PER_BEAT = 4;
 export const STEPS_PER_BAR = BEATS_PER_BAR * STEPS_PER_BEAT;
 
+// Länge vom Song. Einstellen muss man sie nirgends, beides rechnet fitLength() aus:
+//   songBars: so weit geht der Song, dort hört das Abspielen auf. Ein neuer hat 64 Takte und wächst mit dem, was darin liegt.
+//   roomBars: so weit geht die Zeitleiste. Hinter dem Song ist immer Platz zum Weiterbauen. Wird nicht gespeichert.
+const EMPTY_BARS = 64;
+const SPARE_BARS = 64;
+export const MAX_BARS = 2048; // fast eine Stunde bei 150 BPM
+
 const STORE_KEY = 'webaudiotool.song.v2';
 const OLD_NAMES_KEY = 'webaudiotool.ebenen';
 
@@ -286,8 +293,9 @@ function hydrate(raw) {
   for (const b of Object.values(song.bausteine)) normalize(b);
   tintSolos(song);
   song.clips = song.clips.filter((c) => song.bausteine[c.baustein]).map(cleanProps);
+  growSong(song);
   // Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Gespeichert als Liste der Schritte.
-  const total = song.songBars * STEPS_PER_BAR;
+  const total = song.roomBars * STEPS_PER_BAR;
   const free = song.free || {};
   song.free = {};
   for (const inst of INSTRUMENTS) {
@@ -307,6 +315,37 @@ function hydrate(raw) {
   for (const [id, m] of Object.entries(muted)) if (m) song.muted[id] = true;
   resolveAll(song);
   return song;
+}
+
+// Takt, an dem der letzte Baustein, Abschnitt oder Schlag der Sound-Ebene aufhört.
+function contentBars(song) {
+  let beats = 0;
+  for (const c of song.clips) beats = Math.max(beats, c.start + placeBeats(song, c));
+  for (const row of Object.values(song.free || {})) {
+    // Beim Laden ist es noch die gespeicherte Liste der Schritte. Die liegen alle schon innerhalb von songBars.
+    if (row instanceof Uint8Array) beats = Math.max(beats, (row.lastIndexOf(1) + 1) / STEPS_PER_BEAT);
+  }
+  return Math.max(Math.ceil(beats / BEATS_PER_BAR - 1e-6), song.sections.at(-1)?.to ?? 0);
+}
+
+// Reicht der Inhalt über das Ende hinaus, geht der Song bis dorthin (auf 8 Takte gerundet). Dahinter kommt der freie Platz.
+function growSong(song) {
+  const content = contentBars(song);
+  if (content > song.songBars) song.songBars = Math.ceil(content / 8) * 8;
+  song.songBars = Math.min(MAX_BARS, song.songBars);
+  song.roomBars = Math.min(MAX_BARS, Math.max(song.roomBars || 0, song.songBars + SPARE_BARS));
+}
+
+// Nach jeder Änderung: Song und Zeitleiste an den Inhalt anpassen. Ist hinten etwas weggefallen, wird der Song wieder kürzer.
+export function fitLength(song) {
+  song.songBars = Math.min(song.songBars, EMPTY_BARS);
+  growSong(song);
+  const total = song.roomBars * STEPS_PER_BAR;
+  for (const [id, row] of Object.entries(song.free)) {
+    if (row.length >= total) continue;
+    song.free[id] = new Uint8Array(total);
+    song.free[id].set(row);
+  }
 }
 
 const isVariant = (id) => Object.hasOwn(DRUM_BY_ID, id) && !DRUM_BY_ID[id].core;
@@ -368,7 +407,7 @@ export function addVariant(song, id) {
 function soundAdded(song, id) {
   setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) normalize(b);
-  if (!isSynth(id)) song.free[id] = new Uint8Array(song.songBars * STEPS_PER_BAR);
+  if (!isSynth(id)) song.free[id] = new Uint8Array(song.roomBars * STEPS_PER_BAR);
   resolveAll(song);
 }
 
@@ -498,7 +537,7 @@ export function saveSong(song) {
 
 function emptySong() {
   return {
-    tempo: 150, songBars: 64, nextId: 1, bausteine: {}, clips: [], sections: [],
+    tempo: 150, songBars: EMPTY_BARS, nextId: 1, bausteine: {}, clips: [], sections: [],
     tracks: [1, 2, 3, 4, 5].map((n) => ({ id: 'e' + n, name: 'Ebene ' + n })),
   };
 }
@@ -984,12 +1023,11 @@ export function replaceCandidates(song, oldId) {
   return Object.keys(song.bausteine).filter((id) => id !== oldId && !contains(song, id, oldId));
 }
 
-// Clip auf einen anderen Baustein umstellen. Ist der neue länger, rückt er notfalls nach links,
-// damit er nicht übers Song-Ende hinausragt.
+// Clip auf einen anderen Baustein umstellen.
 export function setClipBaustein(song, clip, newId) {
   clip.baustein = newId;
   const len = placeBeats(song, clip);
-  clip.start = Math.max(0, Math.min(clip.start, song.songBars * BEATS_PER_BAR - len));
+  clip.start = Math.max(0, Math.min(clip.start, MAX_BARS * BEATS_PER_BAR - len));
 }
 
 // Jedes Vorkommen von `oldId` durch `newId` ersetzen: im Song und in allen Kombis.
