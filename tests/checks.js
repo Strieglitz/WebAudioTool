@@ -217,7 +217,7 @@ export const CHECKS = {
   },
 
   'Mausrad scrollt die Seite, mit Strg zoomt es, mit Shift geht es zur Seite': async (page) => {
-    await page.setViewport({ width: 1400, height: 500 }); // kleiner Bildschirm, damit es etwas zu scrollen gibt
+    await page.setViewport({ width: 1400, height: 400 }); // kleiner Bildschirm, damit es etwas zu scrollen gibt
     const middle = async (sel) => {
       const box = await (await page.$(sel)).boundingBox();
       return [box.x + box.width / 2, box.y + box.height / 2];
@@ -250,7 +250,7 @@ export const CHECKS = {
     // Das Infofenster zu einem Baustein bleibt beim Scrollen nicht stehen.
     const tip = () => page.$eval('.tooltip', (el) => !el.hidden);
     const lane = await (await page.$('#timeline')).boundingBox();
-    for (let y = lane.y + 60; y < 480 && !await tip(); y += 20) await page.mouse.move(lane.x + lane.width * 0.4, y);
+    for (let y = lane.y + 60; y < 380 && !await tip(); y += 20) await page.mouse.move(lane.x + lane.width * 0.4, y);
     assert.ok(await tip(), 'über einem Baustein erscheint kein Infofenster');
     await page.mouse.wheel({ deltaY: 2000 });
     await wait(300);
@@ -2677,6 +2677,7 @@ export const CHECKS = {
     assert.equal((await saved(page)).samples.length, 0);
     await ctrl(page, 'z');
     assert.deepEqual(await saved(page), inSong, 'der Sound kommt nicht zurück in den Song');
+    await press(page, '► Sounds', '.sound-head');
     await hears(page, 'zurückgeholter Sound', () => press(page, 'Testton', '.sound-names'));
   },
 
@@ -2696,51 +2697,91 @@ export const CHECKS = {
     assert.deepEqual(found.out, []);
   },
 
-  'Sound-Ebene minimieren und wieder aufklappen': async (page) => {
+  'Sound-Ebene ist eingeklappt und lässt sich aufklappen': async (page) => {
     const height = () => page.$eval('.sound-head', (el) => el.offsetHeight);
     const fits = () => page.evaluate(() => {
       const gap = document.querySelector('#timeline').getBoundingClientRect().bottom - document.querySelector('.sound-head').getBoundingClientRect().bottom;
       return Math.abs(gap) < 2;
     });
     const before = await savedOnce(page);
-    const open = await height();
-    const names = await page.$$eval('.sound-names button', (all) => all.length);
-
-    await press(page, '▼ Sounds', '.sound-head');
-    assert.ok(await height() < 40, `minimiert ist die Sound-Ebene noch ${await height()} px hoch`);
-    assert.equal(await page.$('.sound-names'), null, 'die Namen der Sounds sind noch da');
-    assert.equal(Number(await text(page, '.sound-count')), names, 'die Anzahl der Sounds stimmt nicht');
+    assert.ok(await height() < 40, `eingeklappt ist die Sound-Ebene ${await height()} px hoch`);
+    assert.equal(await page.$('.sound-names'), null, 'die Namen der Sounds sind zu sehen');
     assert.ok(await fits(), 'Kopf und Zeitleiste enden nicht auf gleicher Höhe');
-    const small = await saved(page);
-    assert.ok(isDeepStrictEqual({ ...small, soundLane: 0 }, { ...before, soundLane: 0 }), 'Minimieren hat den Song verändert');
-    await hears(page, 'Song mit minimierter Sound-Ebene', () => page.click('#play'));
-    await page.click('#play');
+    const count = Number(await text(page, '.sound-count'));
 
-    await page.reload();
-    await page.waitForSelector('.sound-head.min');
-
-    // Ein Klick auf den Streifen klappt auf und setzt dabei keinen Schlag.
-    const strip = await (await page.$('.sound-head')).boundingBox();
-    const line = await (await page.$('#timeline')).boundingBox();
-    await page.mouse.click(line.x + line.width / 2, strip.y + strip.height / 2);
-    await page.waitForSelector('.sound-names');
-    assert.equal(await height(), open);
+    await press(page, '► Sounds', '.sound-head');
+    assert.equal(await page.$$eval('.sound-names button', (all) => all.length), count, 'die Anzahl der Sounds stimmt nicht');
     assert.ok(await fits(), 'aufgeklappt enden Kopf und Zeitleiste nicht auf gleicher Höhe');
-    assert.ok(isDeepStrictEqual((await saved(page)).free, before.free), 'der Klick zum Aufklappen hat einen Schlag gesetzt');
+    const open = await saved(page);
+    assert.ok(isDeepStrictEqual({ ...open, soundLane: 0 }, { ...before, soundLane: 0 }), 'Aufklappen hat den Song verändert');
+    await page.reload();
+    await page.waitForSelector('.sound-names');
 
-    // Songs von früher kennen das Minimieren nicht: Sie öffnen wie gewohnt aufgeklappt.
-    await press(page, '▼ Sounds', '.sound-head');
-    await saved(page);
+    // Songs von früher waren von selbst aufgeklappt (min: false): Auch sie starten jetzt eingeklappt.
+    for (const lane of [{ pos: 'top', big: true }, { pos: 'top', big: true, min: false }]) {
+      await page.evaluate((soundLane) => {
+        const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+        const key = `webaudiotool.song.${current}`;
+        const song = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), soundLane });
+        window.addEventListener('pagehide', () => localStorage.setItem(key, song));
+      }, lane);
+      await page.reload();
+      await page.waitForSelector('.sound-head.min');
+    }
+  },
+
+  'Sound-Ebene: Klicks ändern nur beim Bearbeiten etwas': async (page) => {
+    // Ein Song, in dem dort schon ein Schlag liegt, sonst aber nichts klingt.
+    await savedOnce(page);
     await page.evaluate(() => {
       const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
       const key = `webaudiotool.song.${current}`;
-      const song = JSON.parse(localStorage.getItem(key));
-      delete song.soundLane.min;
-      window.addEventListener('pagehide', () => localStorage.setItem(key, JSON.stringify(song)));
+      const song = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), clips: [], free: { kick: [0] }, soundLane: { pos: 'bottom', big: false } });
+      window.addEventListener('pagehide', () => localStorage.setItem(key, song), { once: true });
     });
     await page.reload();
-    await page.waitForSelector('.sound-names');
-    assert.equal(await height(), open);
+    await page.waitForSelector('.sound-head.min');
+    await hears(page, 'Schlag in der eingeklappten Sound-Ebene', () => page.click('#play'));
+    await page.click('#play');
+
+    const hits = async () => Object.values((await saved(page)).free).flat().length;
+    const clickLane = async (part) => {
+      const line = await (await page.$('#timeline')).boundingBox();
+      const head = await (await page.$('.sound-head')).boundingBox();
+      await page.mouse.click(line.x + line.width * part, head.y + 12);
+    };
+    await clickLane(0.5);
+    assert.ok(await page.$('.sound-head.min'), 'ein Klick auf den Streifen klappt auf');
+    await press(page, '► Sounds', '.sound-head');
+    await clickLane(0.5);
+    await clickLane(0.5);
+    assert.equal(await hits(), 1, 'ohne ✎ hat ein Klick etwas verändert');
+
+    await page.click('.sound-edit');
+    await clickLane(0.5); // zoomt hinein
+    assert.equal(await hits(), 1);
+    await clickLane(0.5);
+    assert.equal(await hits(), 2, 'mit ✎ setzt ein Klick keinen Schlag');
+    await clickLane(0.5);
+    assert.equal(await hits(), 1, 'mit ✎ löscht ein Klick den Schlag nicht');
+    await clickLane(0.7);
+    await page.click('.sound-edit');
+    await clickLane(0.5);
+    assert.equal(await hits(), 2, 'nach dem Bearbeiten hat ein Klick etwas verändert');
+
+    await page.click('.sound-clear');
+    assert.equal(await hits(), 2, 'ein einziger Klick auf ✕ löscht schon');
+    assert.equal(await text(page, '.sound-clear'), '2 weg?');
+    await page.click('.sound-clear');
+    assert.equal(await hits(), 0);
+    await ctrl(page, 'z');
+    assert.equal(await hits(), 2, 'Rückgängig holt die Schläge nicht zurück');
+
+    // Einklappen beendet das Bearbeiten.
+    await page.click('.sound-edit');
+    await press(page, '▼ Sounds', '.sound-head');
+    await press(page, '► Sounds', '.sound-head');
+    assert.equal(await page.$('.sound-edit.on'), null);
   },
 
   'Alter Song mit Emojis lädt und bleibt vollständig': async (page) => {

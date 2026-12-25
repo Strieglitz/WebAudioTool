@@ -503,6 +503,10 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   border-radius: 4px;
   cursor: pointer;
 }
+.sound-tools { display: grid; grid-template-columns: 17px 17px; gap: 2px; }
+.sound-tools .mini-btn { width: 17px; }
+.sound-tools .sound-edit.on { color: #10121a; background: #e6e9f0; border-color: #e6e9f0; }
+.sound-tools .sound-clear.danger { position: relative; z-index: 1; width: max-content; padding: 0 4px; border-color: #ff4d6d; color: #ff8fa3; }
 .mini-btn:hover { color: #ffffff; background: #262b38; }
 .sound-names { flex: 1; display: flex; flex-direction: column; padding: 5px 0.4rem 5px 0; min-width: 0; }
 .sound-names button {

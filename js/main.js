@@ -242,12 +242,13 @@ function tracksChanged() {
   layoutChanged();
 }
 
-function setSoundMin(min) {
-  song.soundLane.min = min;
+function setSoundOpen(open) {
+  song.soundLane.open = open;
+  timeline.soundEdit = false;
   layoutChanged();
 }
 
-// Kopf der Sound-Ebene: Name (klappt auf und zu), Knöpfe (oben/unten, größer/kleiner) und die Namen der Sounds.
+// Kopf der Sound-Ebene: Name (klappt auf und zu), Knöpfe (oben/unten, größer/kleiner, bearbeiten, leeren) und die Namen der Sounds.
 // Minimiert steht dort nur noch, wie viele Sounds es sind.
 function soundHead() {
   const head = document.createElement('div');
@@ -256,15 +257,15 @@ function soundHead() {
   head.style.setProperty('--row', timeline.soundRowH + 'px');
   const side = document.createElement('div');
   side.className = 'sound-side';
-  const { min } = song.soundLane;
+  const min = !song.soundLane.open;
   const name = document.createElement('button');
   name.type = 'button';
   name.className = 'sound-title';
   name.textContent = min ? '► Sounds' : '▼ Sounds';
   name.title = min ? 'Sound-Ebene aufklappen'
-    : 'Sound-Ebene minimieren. Hier liegen einzelne Schläge direkt im Song, ohne Baustein: hineinzoomen und Kästchen anklicken.';
+    : 'Sound-Ebene minimieren. Hier liegen einzelne Schläge direkt im Song, ohne Baustein. Mit ✎ setzt und löschst du sie.';
   name.setAttribute('aria-expanded', String(!min));
-  name.addEventListener('click', () => setSoundMin(!min));
+  name.addEventListener('click', () => setSoundOpen(min));
   if (min) {
     head.classList.add('min');
     const count = document.createElement('span');
@@ -284,7 +285,17 @@ function soundHead() {
     return b;
   };
   const top = song.soundLane.pos === 'top';
-  side.append(name,
+  const edit = btn('✎', timeline.soundEdit ? 'Bearbeiten beenden' : 'Schläge bearbeiten: hineinzoomen, dann Kästchen anklicken', () => {
+    timeline.soundEdit = !timeline.soundEdit;
+    renderHeads();
+    timeline.requestDraw();
+  });
+  edit.classList.add('sound-edit');
+  edit.classList.toggle('on', timeline.soundEdit);
+  edit.setAttribute('aria-pressed', String(timeline.soundEdit));
+  const tools = document.createElement('div');
+  tools.className = 'sound-tools';
+  tools.append(
     btn(top ? '⤓' : '⤒', top ? 'Sound-Ebene nach unten' : 'Sound-Ebene nach oben', () => {
       song.soundLane.pos = top ? 'bottom' : 'top';
       layoutChanged();
@@ -292,7 +303,9 @@ function soundHead() {
     btn(song.soundLane.big ? '−' : '+', song.soundLane.big ? 'Sound-Ebene kleiner' : 'Sound-Ebene größer', () => {
       song.soundLane.big = !song.soundLane.big;
       layoutChanged();
-    }));
+    }),
+    edit, soundClear());
+  side.append(name, tools);
   const names = document.createElement('div');
   names.className = 'sound-names';
   for (const inst of INSTRUMENTS) {
@@ -306,6 +319,33 @@ function soundHead() {
   }
   head.append(side, names);
   return head;
+}
+
+// Alle Schläge der Sound-Ebene auf einmal löschen. Liegen dort welche, muss man zweimal klicken.
+function soundClear() {
+  const TITLE = 'Alle Schläge löschen, die hier direkt gesetzt sind. Die Bausteine bleiben, wie sie sind.';
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'mini-btn sound-clear';
+  del.textContent = '✕';
+  del.title = TITLE;
+  let armed = false;
+  del.addEventListener('click', () => {
+    const rows = Object.values(song.free);
+    const n = rows.reduce((sum, row) => sum + row.filter(Boolean).length, 0);
+    if (!n) return;
+    if (!armed) {
+      armed = true;
+      del.textContent = `${n} weg?`;
+      del.title = `Noch einmal klicken: ${n === 1 ? 'den einen gesetzten Schlag' : `alle ${n} gesetzten Schläge`} löschen`;
+      del.classList.add('danger');
+      setTimeout(() => { armed = false; del.textContent = '✕'; del.title = TITLE; del.classList.remove('danger'); }, 3000);
+      return;
+    }
+    for (const row of rows) row.fill(0);
+    layoutChanged();
+  });
+  return del;
 }
 
 function layoutChanged() {
@@ -333,7 +373,6 @@ const timeline = new Timeline({
   minimap: document.getElementById('minimap'),
   song,
   rowHeight: ROW_H,
-  onSoundOpen: () => setSoundMin(false),
   onHover: (info) => {
     if (!info) { tooltip.hidden = true; return; }
     const { baustein: b, uses, clip, clientX, clientY } = info;
@@ -546,9 +585,8 @@ function useSound(id) {
     editor.add(id, false);
     soundNote(text);
   } else {
-    if (song.soundLane.min) setSoundMin(false); // sonst sähe man die neue Zeile nicht
     soundsChanged();
-    soundNote(`✓ „${meta.name}" ist jetzt eine Zeile in der Sound-Ebene der Zeitleiste. Für einen Baustein: erst den Baustein öffnen.`);
+    soundNote(`✓ „${meta.name}" ist jetzt im Song. Zum Benutzen: in die Zeitleiste ziehen oder erst einen Baustein öffnen.`);
   }
 }
 
@@ -1435,6 +1473,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) flush
 // Einen anderen Song öffnen. Das Song-Objekt bleibt dasselbe (Zeitleiste, Editor und Player zeigen darauf),
 // nur sein Inhalt wird ausgetauscht.
 function openSong(id) {
+  timeline.soundEdit = false;
   flushSave();
   player.stop();
   along.close();
