@@ -10,7 +10,7 @@ const SECTIONS = [
       ['`Leertaste`', 'Play / Stopp. Es geht immer an der grünen Start-Linie los'],
       ['`Pos1`', 'Startpunkt zurück an den Anfang vom Song'],
       ['`+` `−`', 'Rein- und rauszoomen'],
-      ['`0`', 'Ganzen Song zeigen'],
+      ['`0`', 'Ganzen Song zeigen, ohne den freien Platz dahinter'],
       ['`←` `→`', 'Ansicht nach links / rechts schieben'],
       ['`V`', 'Kurve oder Raster in den Bausteinen'],
       ['`M`', 'Mixer auf / zu'],
@@ -50,6 +50,10 @@ const SECTIONS = [
       ['Im Lineal ziehen', 'Mit gedrückter Maus durch den Song wandern. Am Rand läuft die Ansicht mit'],
       ['Klick in die Übersicht', 'Stelle zeigen und dort den Startpunkt setzen. Ziehen verschiebt nur die Ansicht'],
       ['Doppelklick auf freie Fläche', 'Hineinzoomen'],
+    ] },
+    { name: 'Länge vom Song', rows: [
+      ['Einfach weiterbauen', 'Der Song wächst von selbst mit, einstellen musst du nichts. Hinter dem Ende sind immer mindestens 64 Takte frei. Dorthin kommst du mit Herauszoomen oder seitlich Verschieben'],
+      ['„Ende“ im Lineal', 'Bis hier wird abgespielt. Legst du etwas dahinter, rückt es weiter'],
     ] },
     { name: 'Abschnitte (Intro, Aufbau, Drop …)', rows: [
       ['Im Streifen über dem Lineal ziehen', 'Neuen Abschnitt anlegen, dann Namen tippen oder anklicken'],

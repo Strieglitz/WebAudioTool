@@ -52,8 +52,10 @@ export class Player {
 
   // Bei diesem Step ist Schluss: am Ende des Songs oder hinter dem letzten Baustein der einzelnen Ebene.
   get lastStep() {
-    const all = this.song.songBars * this.song.BEATS_PER_BAR * STEPS_PER_BEAT;
-    if (!this.solo) return all;
+    const { songBars, roomBars, BEATS_PER_BAR } = this.song;
+    const all = songBars * BEATS_PER_BAR * STEPS_PER_BEAT;
+    // Wer hinter dem Song im freien Platz startet, hört bis zum Ende der Zeitleiste.
+    if (!this.solo) return this.firstStep < all ? all : roomBars * BEATS_PER_BAR * STEPS_PER_BEAT;
     return Math.min(all, Math.max(0, ...this.song.clips.filter((c) => c.track === this.solo).map((c) => this._endOf(c))) - 1e-5);
   }
 
@@ -114,6 +116,7 @@ export class Player {
     this.mode = mode;
     this.solo = solo;
     this.step = step;
+    this.firstStep = step;
     this.nextTime = ctx.currentTime + 0.05;
     this.endTime = Infinity;
     this._tick();

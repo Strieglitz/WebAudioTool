@@ -42,7 +42,7 @@ export const sectionAt = (song, bar) => song.sections.find((s) => bar >= s.from 
 export function gapAt(song, bar) {
   return {
     from: Math.max(0, ...song.sections.filter((s) => s.to <= bar).map((s) => s.to)),
-    to: Math.min(song.songBars, ...song.sections.filter((s) => s.from > bar).map((s) => s.from)),
+    to: Math.min(song.roomBars, ...song.sections.filter((s) => s.from > bar).map((s) => s.from)),
   };
 }
 
@@ -80,7 +80,7 @@ export function moveEdge(song, s, edge, bar) {
   const [left, right] = edge === 'from' ? [song.sections[i - 1], s] : [s, song.sections[i + 1]];
   const touching = left && right && left.to === right.from;
   const min = !left ? 0 : touching || edge === 'to' ? left.from + 1 : left.to;
-  const max = !right ? song.songBars : touching || edge === 'from' ? right.to - 1 : right.from;
+  const max = !right ? song.roomBars : touching || edge === 'from' ? right.to - 1 : right.from;
   const at = Math.min(max, Math.max(min, bar));
   if (edge === 'from' || touching) right.from = at;
   if (edge === 'to' || touching) left.to = at;
@@ -97,7 +97,7 @@ export function clipsIn(song, s) {
 // Wie moveSection, aber die Bausteine aus clipsIn() gehen mit. home: Takt, an dem der Abschnitt dabei anfing.
 // Es geht nur so weit, dass alle im Song bleiben.
 export function moveWithClips(song, s, from, clips, home) {
-  const end = song.songBars * BEATS_PER_BAR;
+  const end = song.roomBars * BEATS_PER_BAR;
   const back = Math.min(home, ...clips.map((c) => Math.floor(c.start / BEATS_PER_BAR + 1e-6)));
   const ahead = Math.min(Infinity, ...clips.map((c) => Math.floor((end - c.start - placeBeats(song, c.clip)) / BEATS_PER_BAR + 1e-6)));
   moveSection(song, s, Math.max(home - back, Math.min(home + Math.max(0, ahead), from)));
@@ -109,7 +109,7 @@ export function moveSection(song, s, from) {
   const i = song.sections.indexOf(s);
   const len = s.to - s.from;
   const min = song.sections[i - 1]?.to ?? 0;
-  const max = (song.sections[i + 1]?.from ?? song.songBars) - len;
+  const max = (song.sections[i + 1]?.from ?? song.roomBars) - len;
   s.from = Math.min(max, Math.max(min, from));
   s.to = s.from + len;
 }
