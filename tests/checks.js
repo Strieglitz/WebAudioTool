@@ -283,6 +283,79 @@ export const CHECKS = {
     }
   },
 
+  'Klicken mit etwas Wackeln verschiebt nichts': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const part = (name, steps) => ({ name, color: '#ff4d6d', steps, instruments: ['kick'], pattern: { kick: [1] } });
+      const song = JSON.stringify({
+        tempo: 150, songBars: 160, nextId: 3, sections: [{ name: 'Pause', from: 40, to: 48 }],
+        tracks: [{ id: 'e1', name: 'Ebene 1' }, { id: 'e2', name: 'Ebene 2' }],
+        bausteine: { a: part('Kicks', 128), box: { name: 'Box', color: '#4da3ff', steps: 128, children: [{ baustein: 'a', start: 0, lane: 0 }, { baustein: 'a', start: 8, lane: 1, speed: 4 }] } },
+        // Der zweite liegt neben dem Takt-Raster.
+        clips: [{ track: 'e1', baustein: 'a', start: 32 }, { track: 'e1', baustein: 'a', start: 97 }, { track: 'e2', baustein: 'a', start: 160 }, { track: 'e2', baustein: 'a', start: 192 }, { track: 'e1', baustein: 'a', start: 608 }],
+      });
+      // Beim Verlassen speichert das Tool noch einmal, deshalb erst danach.
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const box = await (await page.$('#timeline')).boundingBox();
+    // So weit herausgezoomt, dass ein halber Takt nur ein paar Pixel breit ist.
+    const beats = 640;
+    const bar = (box.width / beats) * 4;
+    assert.ok(bar < 14, `ein Takt ist für diesen Test zu breit: ${bar} px`);
+    const px = (beat) => box.x + (beat / beats) * box.width;
+    const row = box.y + 50; // hier fängt Ebene 1 an, jede ist 76 px hoch
+    const drag = async (x, y, ...path) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (const [dx, dy] of path) await page.mouse.move(x + dx, y + dy, { steps: 3 });
+      await page.mouse.up();
+    };
+    const places = async () => (await saved(page)).clips.map((c) => [c.track, c.start, c.from, c.to]);
+    const chosen = () => page.$eval('#selbar', (el) => getComputedStyle(el).visibility === 'visible' && !el.hidden);
+    const before = await places();
+
+    for (const [what, beat, y] of [['in der Mitte', 48, 40], ['neben dem Raster', 113, 40], ['am unteren Rand der Ebene', 48, 73], ['am linken Rand', 32.5, 40], ['am rechten Rand', 63.5, 40], ['am Rand in einer Reihe', 223.5, 110]]) {
+      for (const wobble of [[[5, 4]], [[-5, -4]], [[6, 0], [0, 6]]]) {
+        await drag(px(beat), row + y, ...wobble);
+        assert.deepEqual(await places(), before, `Klick ${what} (${wobble.join(' / ')}) hat etwas verändert`);
+        assert.ok(await chosen(), `Klick ${what} wählt nichts aus`);
+      }
+    }
+    for (const key of ['Shift', 'Alt']) {
+      await page.keyboard.down(key);
+      await drag(px(176), row + 110, [5, 4]);
+      await page.keyboard.up(key);
+      assert.deepEqual(await places(), before, `Klick mit ${key} hat etwas verändert`);
+    }
+    await drag(px(176), box.y + 12, [6, 0]);
+    assert.deepEqual((await saved(page)).sections.map((s) => [s.from, s.to]), [[40, 48]], 'Klick auf einen Abschnitt verschiebt ihn');
+    await page.keyboard.press('Escape');
+
+    // Mit Absicht: ein einziger Takt geht weiterhin, auch wenn man erst zu weit zieht, und jede Richtung für sich.
+    await drag(px(48), row + 40, [bar * 1.1, 5]);
+    assert.deepEqual((await places())[0].slice(0, 2), ['e1', 36], 'einen Takt weiter ziehen geht nicht');
+    await drag(px(52), row + 40, [-bar * 4, 0], [-bar, 0]);
+    assert.deepEqual((await places())[0].slice(0, 2), ['e1', 32], 'zu weit gezogen und zurück geht nicht');
+    await drag(px(113), row + 40, [5, 76]);
+    assert.deepEqual((await places())[1].slice(0, 2), ['e2', 97], 'in die andere Ebene ziehen verschiebt auch im Takt');
+
+    // Dasselbe im Baustein-Editor.
+    await page.click('#library .card[data-id="box"] canvas');
+    await page.waitForSelector('.kb-child');
+    await page.$eval('.kb-lanes', (el) => el.scrollIntoView({ block: 'center' }));
+    await scrolled(page);
+    const parts = async () => (await saved(page)).bausteine.box.children.map((c) => [c.start, c.lane]);
+    const lanes = await (await page.$('.kb-lanes')).boundingBox();
+    const kids = [[0, 0], [8, 1]];
+    await drag(lanes.x + lanes.width * 0.3, lanes.y + 55, [5, 5]);
+    await drag(lanes.x + (12 / 32) * lanes.width, lanes.y + 93, [6, 0], [-6, 0]);
+    assert.deepEqual(await parts(), kids, 'im Baustein-Editor verschiebt ein Klick');
+    await drag(lanes.x + (12 / 32) * lanes.width, lanes.y + 93, [lanes.width / 32, 0]);
+    assert.deepEqual(await parts(), [[0, 0], [9, 1]], 'im Baustein-Editor geht ein Beat weiter nicht');
+  },
+
   'Bausteine am linken und rechten Rand duplizieren': async (page) => {
     await page.evaluate(() => {
       const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));

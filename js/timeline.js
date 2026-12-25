@@ -5,7 +5,7 @@
 // ziehen (verschieben, auch mehrere auf einmal) und per Rechtsklick oder Entf entfernen.
 // Oben: im Lineal mit gedrückter Maus durch den Song wandern, darüber Abschnitte aufziehen und benennen.
 
-import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf, isSolo } from './data.js';
+import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf, dragStart, isSolo } from './data.js';
 import { INSTRUMENTS } from './instruments.js';
 import { drawSteps } from './preview.js';
 import { addSectionAt, clipsIn, gapAt, insertSection, moveEdge, moveSection, moveWithClips, sectionAt, sectionColor } from './sections.js';
@@ -54,7 +54,7 @@ export class Timeline {
     this.hover = null;      // Clip unter der Maus
     this.ghost = null;      // Vorschau beim Hineinziehen { baustein, track, start }, bei Sounds { steps, color, track, start }
     this.playBeat = null;   // Abspielposition
-    this.edge = null;       // Clip, der gerade am Rand gezogen wird { …startEdge(), x0, offset, moved }
+    this.edge = null;       // Clip, der gerade am Rand gezogen wird { …startEdge(), offset }
     this.top = null;        // Ziehen oben im Lineal oder bei den Abschnitten
     this.view = 'curve';    // 'curve' = Lautstärke-Kurve, 'steps' = Mini-Raster in den Bausteinen
     this.cursorBeat = 0;    // Startpunkt fürs Abspielen
@@ -263,6 +263,7 @@ export class Timeline {
     let move = null; // Clip(s), die gerade gezogen werden
     let fill = null; // Clip mit Alt aufziehen: füllt mit Wiederholungen
     let paint = null; // Malen in der Sound-Ebene { value, pointerId }
+    let pull = null; // Wird schon gezogen oder nur geklickt? Siehe dragStart.
     let boxing = null; // Auswahl-Kästchen { pointerId, add, base }
     c.addEventListener('pointerdown', (e) => {
       if (this.top) return;
@@ -294,12 +295,13 @@ export class Timeline {
       }
       c.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+      pull = dragStart(e.offsetX, e.offsetY);
       const clip = pointers.size === 1 && e.button === 0 ? this.clipAt(e.offsetX, e.offsetY) : null;
       const dir = !clip || e.altKey ? 0 : this.atLeftEdge(clip, e.offsetX) ? -1 : this.atRightEdge(clip, e.offsetX) ? 1 : 0;
       if (dir) {
         // Am Rand: nach innen ziehen kürzt, nach außen dupliziert.
         const offset = edgeOf(this.song, clip, dir) - (this.startBeat + e.offsetX / this.pxPerBeat);
-        this.edge = { ...startEdge(this.song, this.song.clips, clip, dir), x0: e.offsetX, offset, moved: false };
+        this.edge = { ...startEdge(this.song, this.song.clips, clip, dir), offset };
         move = null;
         this.select([clip]);
         this.onHover(null);
@@ -353,8 +355,7 @@ export class Timeline {
       pointers.set(e.pointerId, cur);
       if (this.edge && pointers.size === 1) {
         const { edge } = this;
-        if (!edge.moved && Math.abs(e.offsetX - edge.x0) <= 3) return;
-        edge.moved = true;
+        if (!pull(e.offsetX, e.offsetY).x) return;
         const beat = this.startBeat + e.offsetX / this.pxPerBeat + edge.offset;
         if (pullEdge(this.song, this.song.clips, edge, beat, this.songBeats, Math.min(snapOf(e), 1), SNAP_PX / this.pxPerBeat)) {
           this.selection = new Set(edge.shown);
@@ -362,6 +363,7 @@ export class Timeline {
           this.requestDraw();
         }
       } else if (fill && pointers.size === 1) {
+        if (!pull(e.offsetX, e.offsetY).x) return;
         // Höchstens bis Anfang oder Ende vom Song.
         if (pullFill(this.song.clips, fill, this.startBeat + e.offsetX / this.pxPerBeat, this.songBeats)) {
           this.selection = new Set([fill.first, ...fill.copies]);
@@ -378,10 +380,12 @@ export class Timeline {
         }
         this.requestDraw();
       } else if (move && pointers.size === 1) {
+        const pulled = pull(e.offsetX, e.offsetY);
+        if (!pulled.x && !pulled.y) return;
         const pos = this.positionAt(e.offsetX, e.offsetY, placeBeats(this.song, move.clip), move.offset, snapOf(e));
         // Alle ausgewählten Clips um denselben Abstand verschieben, ohne dass einer aus dem Song rutscht.
-        let dBeat = pos.start - move.start;
-        let dRow = this.trackIndex.get(pos.track) - move.row;
+        let dBeat = pulled.x ? pos.start - move.start : 0;
+        let dRow = pulled.y ? this.trackIndex.get(pos.track) - move.row : 0;
         const rows = this.song.tracks.length;
         for (const g of move.group) {
           const len = placeBeats(this.song, g.clip);
@@ -522,7 +526,7 @@ export class Timeline {
 
   _startTop(e) {
     const bar = (this.startBeat + e.offsetX / this.pxPerBeat) / BEATS_PER_BAR;
-    const top = { pointerId: e.pointerId, x0: e.offsetX, moved: false, changed: false };
+    const top = { pointerId: e.pointerId, pull: dragStart(e.offsetX, e.offsetY), moved: false, changed: false };
     if (e.offsetY >= SECTION_H) top.kind = 'seek';
     else {
       const hit = this.sectionHit(e.offsetX);
@@ -536,7 +540,7 @@ export class Timeline {
 
   _moveTop(e) {
     const { top } = this;
-    if (!top.moved && Math.abs(e.offsetX - top.x0) <= 3) return;
+    if (!top.pull(e.offsetX, e.offsetY).x) return;
     top.moved = true;
     top.last = { offsetX: e.offsetX, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey };
     this._applyTop();
