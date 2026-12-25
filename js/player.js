@@ -21,6 +21,7 @@ export class Player {
     this.song = song;
     this.mode = null;       // null | 'song' | 'baustein' | 'clips' | 'loop'
     this.bausteinId = null;
+    this.solo = null;       // id der Ebene, wenn nur sie allein läuft (mode ist dann 'song')
     this.queue = [];        // geplante Schritte { step, time }
     this.along = () => [];  // Bausteine, die beim Anhören von diesem mitlaufen (siehe along.js)
     this.onStart = () => {};
@@ -32,6 +33,28 @@ export class Player {
 
   playSong(fromBeat = 0) {
     this._start('song', Math.round(fromBeat * STEPS_PER_BEAT));
+  }
+
+  // Nur diese Ebene, einmal bis zu ihrem letzten Baustein, auch wenn sie stumm ist. Pausen am Anfang fallen weg:
+  // Es geht mit dem ersten Baustein ab fromBeat los. Kommt danach nichts mehr, fängt die Ebene von vorn an.
+  playTrack(id, fromBeat = 0) {
+    const clips = this.song.clips.filter((c) => c.track === id);
+    if (!clips.length) { this.stop(); return; }
+    // Was vom ganzen Song noch lange klingt, soll nicht in die Ebene hineinklingen.
+    if (this.mode === 'song') for (const t of this.song.tracks) this.sound.silence(trackOwner(t.id));
+    const from = fromBeat * STEPS_PER_BEAT;
+    const starts = (list) => Math.min(...list.map((c) => c.start * STEPS_PER_BEAT));
+    const rest = clips.filter((c) => this._endOf(c) > from + 1e-5);
+    this._start('song', Math.floor((rest.length ? Math.max(from, starts(rest)) : starts(clips)) + 1e-5), id);
+  }
+
+  _endOf(clip) { return clip.start * STEPS_PER_BEAT + placeSteps(this.song, clip); }
+
+  // Bei diesem Step ist Schluss: am Ende des Songs oder hinter dem letzten Baustein der einzelnen Ebene.
+  get lastStep() {
+    const all = this.song.songBars * this.song.BEATS_PER_BAR * STEPS_PER_BEAT;
+    if (!this.solo) return all;
+    return Math.min(all, Math.max(0, ...this.song.clips.filter((c) => c.track === this.solo).map((c) => this._endOf(c))) - 1e-5);
   }
 
   playBaustein(id) {
@@ -72,20 +95,24 @@ export class Player {
     this._start('loop', 0);
   }
 
-  stop() {
+  // ended: von selbst zu Ende, dann darf der letzte Ton ausklingen.
+  stop(ended = false) {
     if (!this.mode) return;
     clearInterval(this._timer);
     // Bei langsamem Tempo können Töne sehr lang sein. Sie sollen nicht in die nächste Runde hineinklingen.
     if (this.mode === 'clips') this.sound.silence(CLIPS);
+    if (this.solo && !ended) this.sound.silence(trackOwner(this.solo));
+    this.solo = null;
     this.mode = null;
     this.queue = [];
     this.onStop();
   }
 
-  _start(mode, step) {
+  _start(mode, step, solo = null) {
     this.stop();
     const ctx = this.sound.ensure();
     this.mode = mode;
+    this.solo = solo;
     this.step = step;
     this.nextTime = ctx.currentTime + 0.05;
     this.endTime = Infinity;
@@ -96,9 +123,9 @@ export class Player {
 
   _tick() {
     const ctx = this.sound.ctx;
-    if (ctx.currentTime >= this.endTime) { this.stop(); return; }
+    if (ctx.currentTime >= this.endTime) { this.stop(true); return; }
     while (this.nextTime < ctx.currentTime + LOOKAHEAD && this.endTime === Infinity) {
-      if (this.mode === 'song' && this.step >= this.song.songBars * this.song.BEATS_PER_BAR * STEPS_PER_BEAT) {
+      if (this.mode === 'song' && this.step >= this.lastStep) {
         this.endTime = this.nextTime; // Song zu Ende
         break;
       }
@@ -171,13 +198,13 @@ export class Player {
     } else {
       const muted = new Set(this.song.tracks.filter((t) => t.muted).map((t) => t.id));
       for (const clip of clips) {
-        if (muted.has(clip.track)) continue;
+        if (this.solo ? clip.track !== this.solo : muted.has(clip.track)) continue;
         owner = trackOwner(clip.track);
         add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cutOf(this.song, clip));
       }
       owner = null;
       // Sound-Ebene: einzelne Schläge direkt im Song.
-      for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
+      if (!this.solo) for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
     }
     const sec = this.secPerStep;
     const inBeat = (this.mode === 'clips' ? step % this.clipLoop.len : step) % STEPS_PER_BEAT;
