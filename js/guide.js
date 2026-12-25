@@ -192,13 +192,21 @@ const SECTIONS = [
     { name: 'Selbst aufnehmen', rows: [
       ['„● Sounds aufnehmen“ unter „Eigene Sounds“', 'Einsprechen oder reinsingen. Steht auch im Baustein unter „＋ Hinzufügen“'],
       ['`Leertaste`', 'Aufnahme starten und stoppen, danach Loop an / aus'],
-      ['Grüne Griffe', 'Anfang und Ende zuschneiden. Doppelklick: zurück. Genauer mit `←` `→`'],
+      ['Grüne Griffe', 'Anfang und Ende zuschneiden. Doppelklick: zurück. Genauer mit `←` `→`. Weiße Punkte: ein- und ausfaden'],
       ['„Happy Hardcore“', 'Macht aus deiner Stimme die hohen, schnellen Rave-Stimmen. Am besten langsam und lang gezogen singen'],
       ['Schalter am Effekt', 'Effekt an / aus. Seine Regler erscheinen, wenn er an ist'],
       ['Beim Anhören an den Reglern drehen', 'Du hörst die Änderung sofort'],
       ['„Verwerfen“', 'Weg damit. „↶ Letzte Aufnahme zurückholen“ holt sie wieder'],
       ['„In Bibliothek speichern“', 'Erst jetzt kommt die Aufnahme zu „Eigene Sounds“'],
       ['„Edit“ an der Aufnahme', 'Effekte später ändern. Die Aufnahme selbst bleibt immer erhalten'],
+    ] },
+    { name: 'Sounds zuschneiden', rows: [
+      ['„Edit“ am hochgeladenen Sound', 'Zeigt die ganze Kurve. Was du änderst, gilt überall, wo du den Sound benutzt. Das Original bleibt erhalten'],
+      ['Grüne Griffe', 'Anfang und Ende abschneiden. Doppelklick: zurück'],
+      ['Weiße Punkte „Fade-in“ und „Fade-out“', 'Nach innen ziehen: der Sound kommt weich rein oder klingt weich aus. Doppelklick: ohne Fade'],
+      ['„Anfang“ und „Ende“ unter der Kurve', 'Nah heran, um winzige Reste an den Rändern zu treffen. „Ganz“ zeigt wieder alles'],
+      ['`←` `→`', 'Den zuletzt angefassten Griff oder Punkt genau verschieben, mit `Shift` in großen Schritten'],
+      ['„Als neuen Sound speichern“', 'Der alte bleibt, wie er ist'],
     ] },
     { name: 'Eigene Sounds', rows: [
       ['„Edit“ im Baustein, dann „In Bibliothek“', 'Einen veränderten Sound unter eigenem Namen speichern'],
