@@ -189,20 +189,23 @@ export const CHECKS = {
     await playsFrom(34, 'Lineal, noch einmal', () => page.click('#play'));
     await playsFrom(34, 'Lineal, Leertaste', () => page.keyboard.press('Space'));
 
+    // Die Übersicht zeigt hinter den 128 Takten vom Song noch 64 freie.
+    const overview = (part) => part * 128 / (128 + 64);
+
     // Übersicht: ein Klick setzt den Startpunkt, Ziehen verschiebt nur die Ansicht.
     for (let i = 0; i < 4; i++) await page.keyboard.press('+');
-    await click('#minimap', 0.7, 20);
+    await click('#minimap', overview(0.7), 20);
     await playsFrom(90, 'Übersicht', () => page.click('#play'));
     const map = await (await page.$('#minimap')).boundingBox();
-    await page.mouse.move(map.x + map.width * 0.7, map.y + 20);
+    await page.mouse.move(map.x + map.width * overview(0.7), map.y + 20);
     await page.mouse.down();
-    await page.mouse.move(map.x + map.width * 0.3, map.y + 20, { steps: 5 });
+    await page.mouse.move(map.x + map.width * overview(0.3), map.y + 20, { steps: 5 });
     await page.mouse.up();
     assert.equal(await bar(), 90, 'Ziehen in der Übersicht verschiebt den Startpunkt');
 
     // Klick in die Übersicht, während der Song läuft: er springt hin.
     await page.click('#play');
-    await click('#minimap', 0.3, 20);
+    await click('#minimap', overview(0.3), 20);
     await wait(300);
     const now = await bar();
     assert.ok(now >= 39 && now <= 41, `springt zu Takt ${now} statt 39`);
@@ -211,7 +214,7 @@ export const CHECKS = {
     await page.click('#rewind');
     assert.ok(await page.$eval('#rewind', (el) => el.disabled));
     await playsFrom(1, 'Anfang', () => page.click('#play'));
-    await click('#minimap', 0.7, 20);
+    await click('#minimap', overview(0.7), 20);
     await page.keyboard.press('Home');
     assert.equal(await bar(), 1, 'Pos1 geht nicht an den Anfang');
   },
@@ -2934,6 +2937,90 @@ export const CHECKS = {
     now.bausteine.groove.color = old.bausteine.groove.color;
     assert.ok(isDeepStrictEqual(now.bausteine, old.bausteine), 'die Bausteine haben sich verändert');
     assert.ok(isDeepStrictEqual(now.clips, old.clips), 'die Zeitleiste hat sich verändert');
+  },
+
+  'Der Song wächst mit, ohne dass man eine Länge einstellt': async (page) => {
+    // Ein Song, wie er bisher gespeichert wurde: 64 Takte, bei 240 BPM sind das 64 Sekunden.
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      localStorage.setItem(`webaudiotool.song.${current}`, JSON.stringify({
+        tempo: 240, songBars: 64, nextId: 2, sections: [{ name: 'Intro', from: 0, to: 8 }], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        free: { kick: [0, 1023] }, bausteine: { a: { name: 'A', color: '#ff4d6d', steps: 64, pattern: { kick: [1] } } },
+        clips: [{ track: 'e1', baustein: 'a', start: 0 }, { track: 'e1', baustein: 'a', start: 240 }],
+      }));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const old = await savedOnce(page);
+    const box = await (await page.$('#timeline')).boundingBox();
+    const row = await (await page.$('.track-head[data-id="e1"]')).boundingBox();
+    const y = row.y + row.height / 2;
+    const drag = async (from, to, bars) => {
+      const x = (bar) => box.x + (bar / bars) * box.width;
+      await page.mouse.move(x(from), y);
+      await page.mouse.down();
+      await page.mouse.move(x(to), y, { steps: 5 });
+      await page.mouse.up();
+    };
+    const zoomOut = async () => {
+      await page.keyboard.press('Home');
+      for (let i = 0; i < 12; i++) await page.keyboard.press('-');
+    };
+
+    // Beim Öffnen sieht alles aus wie vorher: 64 Takte in der Breite. Der hintere Baustein liegt bei Takt 60.
+    await drag(62, 58, 64);
+    let now = await saved(page);
+    assert.deepEqual(now, { ...now, songBars: 64, sections: old.sections, free: old.free }, 'am alten Song hat sich mehr geändert');
+    assert.deepEqual(now.clips.map((c) => c.start), [0, 224]);
+
+    // Ganz herausgezoomt sind es doppelt so viele, und dahinter kann man bauen.
+    await zoomOut();
+    await drag(58, 102, 128);
+    now = await saved(page);
+    assert.deepEqual(now.clips.map((c) => c.start), [0, 400], 'hinter Takt 64 lässt sich nichts ablegen');
+    assert.equal(now.songBars, 104);
+    assert.deepEqual(now.free, old.free);
+
+    // Jetzt ist wieder neuer Platz dahinter: 104 + 64 Takte.
+    await zoomOut();
+    await drag(102, 162, 168);
+    now = await saved(page);
+    assert.deepEqual(now.clips.map((c) => c.start), [0, 640]);
+    assert.equal(now.songBars, 168);
+
+    // Dort spielt es auch.
+    await page.keyboard.press('0');
+    await page.mouse.click(box.x + (159.5 / 168) * box.width, box.y + 40);
+    await hears(page, 'Baustein hinter der alten Grenze', () => page.click('#play'));
+    await page.click('#play');
+
+    // Auch nach dem Neuladen. Strg+Z geht zurück, dann ist auch der Song wieder kürzer.
+    await ctrl(page, 'z');
+    assert.equal((await saved(page)).songBars, 104);
+    await ctrl(page, 'y');
+    await saved(page);
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await drag(162, 2 + 4, 168);
+    now = await saved(page);
+    assert.deepEqual(now.clips.map((c) => c.start), [0, 16]);
+    assert.equal(now.songBars, 64, 'der Song wird nicht wieder kürzer');
+  },
+
+  'Der Song hört am Ende auf, nicht erst hinter dem freien Platz': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      localStorage.setItem(`webaudiotool.song.${current}`, JSON.stringify({
+        tempo: 240, songBars: 2, nextId: 2, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }], free: {},
+        bausteine: { a: { name: 'A', color: '#ff4d6d', steps: 16, pattern: { kick: [1] } } }, clips: [{ track: 'e1', baustein: 'a', start: 0 }],
+      }));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const label = await text(page, '#play');
+    await page.click('#play');
+    await page.waitForFunction((l) => document.querySelector('#play').textContent !== l, {}, label);
+    await page.waitForFunction((l) => document.querySelector('#play').textContent === l, { timeout: 5000 }, label);
   },
 
   'Song exportieren und importieren': async (page) => {

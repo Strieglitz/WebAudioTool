@@ -1,4 +1,4 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
@@ -68,6 +68,7 @@ function changed() {
 }
 
 function saveSoon() {
+  fitLength(song);
   history.touch();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { saveTimer = 0; saveSong(song); updateUndo(); }, 300);
@@ -108,6 +109,7 @@ function showStep(text) {
   const parts = fresh.bausteine[editor.id] && keep(editor.childSel, editor.baustein.children, fresh.bausteine[editor.id].children);
   if (player.mode === 'baustein' && !fresh.bausteine[player.bausteinId]) player.stop();
   sectionPanel.close();
+  fresh.roomBars = Math.max(fresh.roomBars, song.roomBars); // sonst spränge die Ansicht, wenn sie weit hinten steht
   swapSong(fresh);
   editor.back = editor.back.filter((id) => song.bausteine[id]);
   if (parts) {
@@ -653,7 +655,7 @@ async function placeSound(id, { track, start }) {
   history.commit(); // jeder Sound ist ein eigener Schritt, auch wenn das Laden gedauert hat
   takeSound(id, meta);
   const clip = { track, baustein: soundBaustein(song, id, meta.name), start };
-  clip.start = Math.max(0, Math.min(start, song.songBars * BEATS_PER_BAR - placeBeats(song, clip)));
+  clip.start = Math.max(0, Math.min(start, MAX_BARS * BEATS_PER_BAR - placeBeats(song, clip)));
   song.clips.push(clip);
   soundsChanged();
   return clip;
@@ -1150,7 +1152,7 @@ function repeatSelection() {
   const from = Math.min(...sel.map((c) => c.start));
   const to = Math.max(...sel.map((c) => c.start + placeBeats(song, c)));
   const shift = to - from;
-  const end = song.songBars * BEATS_PER_BAR;
+  const end = MAX_BARS * BEATS_PER_BAR;
   const copies = sel.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start + shift, ...clipProps(c) }))
     .filter((c) => c.start + placeBeats(song, c) <= end + 1e-6);
   if (!copies.length) return;
@@ -1185,7 +1187,7 @@ function pasteClips() {
   const items = clipboard.filter((it) => song.bausteine[it.baustein]);
   if (!items.length) return;
   const span = Math.max(...items.map((it) => it.dt + placeBeats(song, it)));
-  const end = song.songBars * BEATS_PER_BAR;
+  const end = MAX_BARS * BEATS_PER_BAR;
   let start, row;
   const at = timeline.mouseSpot();
   if (at) { start = at.beat; row = at.row; }

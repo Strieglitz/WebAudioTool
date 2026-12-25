@@ -8,7 +8,7 @@
 // Normale Werte werden nicht gespeichert. Verschachtelt multiplizieren sich die Werte.
 // Kommt später eine Eigenschaft dazu (z. B. ein Effekt), gehört sie in propsOf() und cleanProps().
 
-import { BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 
 const SPEEDS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8]; // als Knöpfe, alles andere über das Eingabefeld
 const MIN_SPEED = 1 / 32, MAX_SPEED = 16;
@@ -236,7 +236,7 @@ function setPart(song, places, part) {
     const next = Math.min(from, steps * (1 - part));
     setCut(song, p, next, next + steps * part);
     const start = p.start - (from - next) / speedOf(p) / STEPS_PER_BEAT;
-    p.start = Math.max(0, Math.min(start, song.songBars * BEATS_PER_BAR - placeBeats(song, p)));
+    p.start = Math.max(0, Math.min(start, MAX_BARS * BEATS_PER_BAR - placeBeats(song, p)));
   }
 }
 const PARTS = [[1, 'Ganz', 'Den ganzen Baustein spielen'], [1 / 2, '½', 'Nur die Hälfte spielen, im normalen Tempo'], [1 / 4, '¼', 'Nur ein Viertel spielen, im normalen Tempo']];

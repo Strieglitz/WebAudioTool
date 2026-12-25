@@ -13,13 +13,14 @@ import { badgesOf, cutOf, edgeOf, placeBeats, pullEdge, pullFill, speedOf, start
 
 const RULER_H = 50;       // Höhe von Abschnitten + Takt-Lineal
 const START_COLOR = '#7ee0a1'; // Startpunkt fürs Abspielen
+const END_COLOR = '#5b6478';   // Ende vom Song
 const FLAG_H = 16;       // Fähnchen „Start“ im Lineal
 const SECTION_H = 24;    // Streifen ganz oben mit Intro, Aufbau, Drop …
 const EDGE_PX = 7;       // so breit ist der Rand eines Abschnitts zum Anfassen
 const SNAP_PX = 6;       // so nah springt ein gezogener Rand auf ganze Bausteine
 const CUT_PX = 60;       // ab dieser Breite kann man auch mitten in einer Reihe den linken Rand anfassen
 const SCROLL_PX = 16;    // so nah am Rand läuft die Ansicht beim Ziehen mit
-const MIN_PX_PER_BEAT_LIMIT = 0.5;
+const MIN_PX_PER_BEAT_LIMIT = 0.1;
 const MAX_PX_PER_BEAT = 480; // so nah, dass man einzelne Sechzehntel sieht
 const MIN_CELL_PX = 7;       // ab dieser Breite pro Schritt kann man in der Sound-Ebene klicken
 const SOUND_PAD = 5;
@@ -48,7 +49,6 @@ export class Timeline {
     this.selection = new Set(); // ausgewählte Clips
     this.box = null;            // Auswahl-Kästchen beim Ziehen { x0, y0, x1, y1 }
 
-    this.songBeats = song.songBars * BEATS_PER_BAR;
     this.startBeat = 0;     // linker Rand der Ansicht
     this.pxPerBeat = 10;
     this.hover = null;      // Clip unter der Maus
@@ -82,7 +82,6 @@ export class Timeline {
 
   setSong(song) {
     this.song = song;
-    this.songBeats = song.songBars * BEATS_PER_BAR;
     this.trackIndex = new Map(song.tracks.map((t, i) => [t.id, i]));
     this.hover = null;
     this.selection.clear();
@@ -147,6 +146,8 @@ export class Timeline {
   }
 
   get width() { return this.canvas.clientWidth; }
+  get songBeats() { return this.song.roomBars * BEATS_PER_BAR; } // ganze Zeitleiste, mit dem freien Platz hinter dem Song
+  get endBeat() { return this.song.songBars * BEATS_PER_BAR; }   // Ende vom Song
 
   // ---------- Aufteilung: Lineal, Ebenen und Sound-Ebene (oben oder unten) ----------
 
@@ -172,8 +173,9 @@ export class Timeline {
   get visibleBeats() { return this.width / this.pxPerBeat; }
   get minPxPerBeat() { return Math.max(MIN_PX_PER_BEAT_LIMIT, this.width / this.songBeats); }
 
+  // Den Song zeigen, ohne den freien Platz dahinter. Weiter herauszoomen geht trotzdem.
   fit() {
-    this.pxPerBeat = this.minPxPerBeat;
+    this.pxPerBeat = this.width / this.endBeat;
     this.startBeat = 0;
     this._changed();
   }
@@ -208,8 +210,8 @@ export class Timeline {
 
   viewInfo() {
     const fromBar = this.startBeat / BEATS_PER_BAR;
-    const toBar = Math.min(this.song.songBars, (this.startBeat + this.visibleBeats) / BEATS_PER_BAR);
-    return { fromBar, toBar, pxPerBeat: this.pxPerBeat, whole: this.pxPerBeat <= this.minPxPerBeat * 1.001 };
+    const toBar = Math.min(this.song.roomBars, (this.startBeat + this.visibleBeats) / BEATS_PER_BAR);
+    return { fromBar, toBar, pxPerBeat: this.pxPerBeat };
   }
 
   resize() {
@@ -719,6 +721,7 @@ export class Timeline {
     this._drawSectionTint(w);
     this._drawSound(w);
     this._drawGrid(w, h);
+    this._drawEnd(w, h);
     this._drawClips(w);
     this._drawBox();
     this._drawGhost();
@@ -850,9 +853,9 @@ export class Timeline {
   // Wie fein das Raster ist, hängt vom Zoom ab.
   _steps() {
     const ppb = this.pxPerBeat;
-    const candidates = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256];
-    const label = candidates.find((s) => s * ppb >= 56 && (s >= 4 ? s % 4 === 0 : true)) || 256;
-    const minor = candidates.find((s) => s * ppb >= 10) || 256;
+    const candidates = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
+    const label = candidates.find((s) => s * ppb >= 56 && (s >= 4 ? s % 4 === 0 : true)) || 1024;
+    const minor = candidates.find((s) => s * ppb >= 10) || 1024;
     return { label, minor };
   }
 
@@ -873,6 +876,17 @@ export class Timeline {
       ctx.lineTo(x, h);
       ctx.stroke();
     }
+  }
+
+  // Hinter dem Song ist es dunkler. Dort ist Platz zum Weiterbauen, abgespielt wird nur bis zur Linie.
+  _drawEnd(w, h) {
+    const x = Math.round(this._x(this.endBeat));
+    if (x >= w) return;
+    const { ctx } = this;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(Math.max(0, x), RULER_H, w, h - RULER_H);
+    ctx.fillStyle = END_COLOR;
+    ctx.fillRect(x, RULER_H, 1, h - RULER_H);
   }
 
   // Abschnitte zart hinter den Ebenen, damit man sieht, was zu welchem gehört.
@@ -941,6 +955,14 @@ export class Timeline {
         ctx.fillStyle = '#c7cddb';
         ctx.fillText(barLabel(b), x + 3, SECTION_H + 5);
       }
+    }
+    const end = Math.round(this._x(this.endBeat));
+    if (end < w) {
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.fillStyle = END_COLOR;
+      ctx.fillRect(end, SECTION_H, Math.ceil(ctx.measureText('Ende').width) + 10, FLAG_H);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('Ende', end + 5, SECTION_H + 3);
     }
     ctx.restore();
   }
@@ -1146,6 +1168,8 @@ export class Timeline {
       ctx.fillStyle = this._muted(clip) || (hoverId && hoverId !== clip.baustein) ? withAlpha(b.color, 0.25) : b.color;
       ctx.fillRect(clip.start * scale, 2 + band + row * rowH, Math.max(1, placeBeats(this.song, clip) * scale - 0.5), rowH - 1);
     }
+    ctx.fillStyle = END_COLOR;
+    ctx.fillRect(Math.round(this.endBeat * scale), 0, 1, h);
     // sichtbarer Bereich
     const vx = this.startBeat * scale;
     const vw = Math.max(4, this.visibleBeats * scale);
