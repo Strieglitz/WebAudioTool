@@ -511,21 +511,26 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .sound-tools .sound-clear.danger { position: relative; z-index: 1; width: max-content; padding: 0 4px; border-color: #ff4d6d; color: #ff8fa3; }
 .mini-btn:hover { color: #ffffff; background: #262b38; }
 .sound-names { flex: 1; display: flex; flex-direction: column; padding: 5px 0.4rem 5px 0; min-width: 0; }
-.sound-names button {
-  height: var(--row);
-  font: inherit;
+.sound-names button { font: inherit; padding: 0; color: #8a93a8; background: none; border: none; cursor: pointer; }
+.sound-row { position: relative; display: flex; height: var(--row); }
+.sound-names .sound-name {
+  flex: 1;
+  min-width: 0;
   font-size: min(11px, calc(var(--row) - 1.5px));
   text-overflow: ellipsis;
   line-height: var(--row);
   text-align: right;
   white-space: nowrap;
   overflow: hidden;
-  padding: 0;
-  color: #8a93a8;
-  background: none;
-  border: none;
-  cursor: pointer;
 }
+/* Der Knopf zum Ausblenden erscheint, wenn die Maus auf der Zeile steht. Er liegt über dem Anfang langer Namen, damit sie sonst ganz zu lesen sind. */
+.sound-names .sound-hide { position: absolute; left: 20px; z-index: 1; width: 14px; background: #101218; font-size: min(11px, var(--row)); line-height: var(--row); opacity: 0; }
+.sound-names .off .sound-name { padding-left: 16px; opacity: 0.5; }
+.sound-names .off .sound-hide { left: 0; }
+.sound-row:hover .sound-hide, .sound-hide:focus-visible, .sound-row.off .sound-hide { opacity: 1; }
+@media (hover: none) { .sound-names .sound-hide { opacity: 1; } }
+.sound-names .sound-more { flex: none; font-size: 10px; line-height: 16px; text-align: right; }
+.sound-empty { font-size: 11px; line-height: 14px; text-align: right; color: #8a93a8; }
 .sound-names button:hover { color: #ffffff; }
 
 /* ---------- Ansicht: Kurve oder Raster ---------- */

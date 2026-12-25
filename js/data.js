@@ -319,8 +319,9 @@ function hydrate(raw) {
     song.free[inst.id] = row;
   }
   // Eingeklappt, solange man sie nicht selbst aufklappt. Das galt früher umgekehrt (min), deshalb zählt nur open.
-  const { pos = 'bottom', big = false, open = false } = song.soundLane || {};
-  song.soundLane = { pos, big, open };
+  // hidden: Sounds, die man dort ausgeblendet hat. Sie klingen weiter.
+  const { pos = 'bottom', big = false, open = false, hidden } = song.soundLane || {};
+  song.soundLane = { pos, big, open, hidden: Array.isArray(hidden) ? hidden.filter((id) => typeof id === 'string') : [] };
   // Mixer: Lautstärke pro Sound (1 = normal, 0 bis 1.5) und stummgeschaltete Sounds.
   const vol = song.volumes && typeof song.volumes === 'object' ? song.volumes : {};
   song.volumes = {};
