@@ -123,7 +123,7 @@ function writeLibrary(list) { localStorage.setItem(LIB_KEY, JSON.stringify(list)
 // color: selbst gewählte Farbe, fehlt = die übliche.
 // Selbst angepasste haben dazu tune (Klang-Regler) und base (der eingebaute Sound, aus dem sie gemacht sind; fehlt bei Klang-Dateien).
 // Im Baukasten gebaute haben kit, params (siehe kits.js) und edited: wann sie zuletzt geändert wurden.
-// Aufnahmen vom Mikrofon haben fx (Effekte und Zuschnitt, siehe fx.js) und edited. Ihre Klang-Datei ist die Aufnahme ohne Effekte.
+// Aufnahmen vom Mikrofon und bearbeitete Klang-Dateien haben fx (Effekte und Zuschnitt, siehe fx.js) und edited. Ihre Klang-Datei bleibt das Original.
 export function soundMeta({ id, name, peak, decay, color, base, tune, kit, params, fx, edited }) {
   return { id, name, peak, decay, ...(/^#[0-9a-f]{6}$/i.test(color) && { color }), ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }), ...(fx && { fx, edited }) };
 }
@@ -142,8 +142,8 @@ export function addToLibrary(meta) {
   writeLibrary(list);
 }
 
-// Gebaute Sounds und Aufnahmen lassen sich nachträglich ändern, und das gilt dann in allen Songs: der neueste Stand gewinnt.
-export const isNewer = (a, b) => !!(a.kit || a.fx) && !!(b.kit || b.fx) && (a.edited || 0) > (b.edited || 0);
+// Gebaute Sounds, Aufnahmen und Klang-Dateien lassen sich nachträglich ändern, und das gilt dann in allen Songs: der neueste Stand gewinnt.
+export const isNewer = (a, b) => !!(a.kit || a.fx) && (a.edited || 0) > (b.edited || 0);
 
 export function renameInLibrary(id, name) {
   const list = listLibrary();

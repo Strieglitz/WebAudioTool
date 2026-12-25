@@ -1014,6 +1014,7 @@ export class Editor {
     };
     const chord = single && synth && this._tunedNotes().length > 1;
     const src = sourceOf(id);
+    const take = this.sound.takes[src.id], mic = !!take && !take.fx.file;
     this.dock.replaceChildren(tunePanel({
       hits: this.tuneScroll,
       id, name: inst.name,
@@ -1031,9 +1032,9 @@ export class Editor {
         this._renderAdds(); // der neue Sound steht gleich bei „Meine Sounds…“
         return text;
       },
-      build: (src.kit || this.sound.takes[src.id]) && {
-        text: src.kit ? 'Umbauen' : 'Effekte',
-        title: src.kit ? 'Diesen Sound im Baukasten öffnen' : 'Effekte und Zuschnitt dieser Aufnahme ändern',
+      build: (src.kit || this.sound.sampleBuffers[src.id]) && {
+        text: src.kit ? 'Umbauen' : mic ? 'Effekte' : 'Zuschneiden',
+        title: src.kit ? 'Diesen Sound im Baukasten öffnen' : mic ? 'Effekte und Zuschnitt dieser Aufnahme ändern' : 'Diesen Sound zuschneiden, ein- und ausfaden. Gilt überall, wo du ihn benutzt',
         open: () => this.onBuildSound(id),
       },
       onClose: () => this.closeTune(),
