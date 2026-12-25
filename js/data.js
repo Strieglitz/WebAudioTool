@@ -295,7 +295,7 @@ function hydrate(raw) {
     for (const s of free[inst.id] || []) if (s >= 0 && s < total) row[s] = 1;
     song.free[inst.id] = row;
   }
-  song.soundLane = { pos: 'bottom', big: false, ...(song.soundLane || {}) };
+  song.soundLane = { pos: 'bottom', big: false, min: false, ...(song.soundLane || {}) };
   // Mixer: Lautstärke pro Sound (1 = normal, 0 bis 1.5) und stummgeschaltete Sounds.
   const vol = song.volumes && typeof song.volumes === 'object' ? song.volumes : {};
   song.volumes = {};

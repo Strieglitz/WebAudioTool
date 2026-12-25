@@ -484,8 +484,12 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   background: #101218;
   overflow: hidden;
 }
-.sound-side { flex: 0 0 44px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 4px 0 0 0.5rem; }
-.sound-title { font-size: 11px; font-weight: 600; color: #c7cddb; cursor: help; }
+.sound-head.min { align-items: center; justify-content: space-between; padding: 0 0.4rem 0 0.5rem; }
+.sound-count { font-size: 11px; color: #8a93a8; }
+.sound-side { flex: 0 0 44px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 4px 0 0 0.5rem; }
+/* Ragt neben den kurzen Namen „Kick“, damit für die längeren darunter Platz bleibt. */
+.sound-title { position: relative; z-index: 1; font: inherit; font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; padding: 0; color: #c7cddb; background: none; border: none; cursor: pointer; }
+.sound-title:hover { color: #ffffff; }
 .mini-btn {
   font: inherit;
   font-size: 11px;

@@ -2696,6 +2696,53 @@ export const CHECKS = {
     assert.deepEqual(found.out, []);
   },
 
+  'Sound-Ebene minimieren und wieder aufklappen': async (page) => {
+    const height = () => page.$eval('.sound-head', (el) => el.offsetHeight);
+    const fits = () => page.evaluate(() => {
+      const gap = document.querySelector('#timeline').getBoundingClientRect().bottom - document.querySelector('.sound-head').getBoundingClientRect().bottom;
+      return Math.abs(gap) < 2;
+    });
+    const before = await savedOnce(page);
+    const open = await height();
+    const names = await page.$$eval('.sound-names button', (all) => all.length);
+
+    await press(page, '▼ Sounds', '.sound-head');
+    assert.ok(await height() < 40, `minimiert ist die Sound-Ebene noch ${await height()} px hoch`);
+    assert.equal(await page.$('.sound-names'), null, 'die Namen der Sounds sind noch da');
+    assert.equal(Number(await text(page, '.sound-count')), names, 'die Anzahl der Sounds stimmt nicht');
+    assert.ok(await fits(), 'Kopf und Zeitleiste enden nicht auf gleicher Höhe');
+    const small = await saved(page);
+    assert.ok(isDeepStrictEqual({ ...small, soundLane: 0 }, { ...before, soundLane: 0 }), 'Minimieren hat den Song verändert');
+    await hears(page, 'Song mit minimierter Sound-Ebene', () => page.click('#play'));
+    await page.click('#play');
+
+    await page.reload();
+    await page.waitForSelector('.sound-head.min');
+
+    // Ein Klick auf den Streifen klappt auf und setzt dabei keinen Schlag.
+    const strip = await (await page.$('.sound-head')).boundingBox();
+    const line = await (await page.$('#timeline')).boundingBox();
+    await page.mouse.click(line.x + line.width / 2, strip.y + strip.height / 2);
+    await page.waitForSelector('.sound-names');
+    assert.equal(await height(), open);
+    assert.ok(await fits(), 'aufgeklappt enden Kopf und Zeitleiste nicht auf gleicher Höhe');
+    assert.ok(isDeepStrictEqual((await saved(page)).free, before.free), 'der Klick zum Aufklappen hat einen Schlag gesetzt');
+
+    // Songs von früher kennen das Minimieren nicht: Sie öffnen wie gewohnt aufgeklappt.
+    await press(page, '▼ Sounds', '.sound-head');
+    await saved(page);
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const key = `webaudiotool.song.${current}`;
+      const song = JSON.parse(localStorage.getItem(key));
+      delete song.soundLane.min;
+      window.addEventListener('pagehide', () => localStorage.setItem(key, JSON.stringify(song)));
+    });
+    await page.reload();
+    await page.waitForSelector('.sound-names');
+    assert.equal(await height(), open);
+  },
+
   'Alter Song mit Emojis lädt und bleibt vollständig': async (page) => {
     const recolor = async (n) => {
       await page.click('#library .card[data-id="groove"] canvas');

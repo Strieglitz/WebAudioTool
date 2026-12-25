@@ -23,10 +23,11 @@ const MIN_PX_PER_BEAT_LIMIT = 0.5;
 const MAX_PX_PER_BEAT = 480; // so nah, dass man einzelne Sechzehntel sieht
 const MIN_CELL_PX = 7;       // ab dieser Breite pro Schritt kann man in der Sound-Ebene klicken
 const SOUND_PAD = 5;
+const SOUND_MIN_ROW = 16;     // minimierte Sound-Ebene: eine einzige Zeile für alle Sounds
 export const ADD_ROW_H = 30; // Streifen unter der letzten Ebene, links steht dort „+ Ebene“
 
 export class Timeline {
-  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect, onSeekEnd, onSection, onSectionHover }) {
+  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect, onSeekEnd, onSection, onSectionHover, onSoundOpen }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.minimap = minimap;
@@ -39,6 +40,7 @@ export class Timeline {
     this.onSeekEnd = onSeekEnd || (() => {});
     this.onSection = onSection || (() => {});           // Abschnitt angeklickt oder neu angelegt
     this.onSectionHover = onSectionHover || (() => {}); // { section (oder null), clientX, clientY, dragging }
+    this.onSoundOpen = onSoundOpen || (() => {}); // auf die minimierte Sound-Ebene geklickt
     this.onOpen = onOpen || (() => {});
     this.onChange = onChange || (() => {});
     this.onPreview = onPreview || (() => {});
@@ -148,8 +150,10 @@ export class Timeline {
 
   // ---------- Aufteilung: Lineal, Ebenen und Sound-Ebene (oben oder unten) ----------
 
-  get soundRowH() { return this.song.soundLane.big ? 16 : 10; }
-  get soundH() { return INSTRUMENTS.length * this.soundRowH + SOUND_PAD * 2; }
+  get soundMin() { return this.song.soundLane.min; }
+  get soundRows() { return this.soundMin ? 1 : INSTRUMENTS.length; }
+  get soundRowH() { return this.soundMin ? SOUND_MIN_ROW : this.song.soundLane.big ? 16 : 10; }
+  get soundH() { return this.soundRows * this.soundRowH + SOUND_PAD * 2; }
   get soundTop() { return this.song.soundLane.pos === 'top' ? RULER_H : RULER_H + this.tracksH; }
   get tracksH() { return this.song.tracks.length * this.rowHeight + ADD_ROW_H; }
   get tracksTop() { return this.song.soundLane.pos === 'top' ? RULER_H + this.soundH : RULER_H; }
@@ -263,8 +267,12 @@ export class Timeline {
       const isMouse = e.pointerType === 'mouse';
       if (isMouse && e.button !== 0 && e.button !== 1) return;
       if (isMouse && e.button === 1) e.preventDefault(); // mittlere Taste: verschieben
-      // Sound-Ebene: Kästchen an/aus. Zu weit herausgezoomt? Dann erst hineinzoomen.
+      // Sound-Ebene: Kästchen an/aus. Minimiert? Dann erst aufklappen. Zu weit herausgezoomt? Dann erst hineinzoomen.
       if (this.inSound(e.offsetY) && !pointers.size) {
+        if (this.soundMin) {
+          this.onSoundOpen();
+          return;
+        }
         if (this.stepPx < MIN_CELL_PX) {
           this.zoomAt((MIN_CELL_PX * 2.2) / this.stepPx, e.offsetX);
           return;
@@ -678,8 +686,8 @@ export class Timeline {
     const sound = this.inSound(y);
     const strip = y < SECTION_H;
     const hit = strip ? this.sectionHit(x) : null;
-    this.canvas.style.cursor = hit ? (hit.part === 'move' ? 'pointer' : 'ew-resize') : strip ? 'copy' : y < RULER_H ? 'pointer' : clip ? (this.atLeftEdge(clip, x) || this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
-    this.canvas.title = sound && this.stepPx < MIN_CELL_PX ? 'Klicken zum Hineinzoomen, dann kannst du einzelne Kästchen setzen' : '';
+    this.canvas.style.cursor = hit ? (hit.part === 'move' ? 'pointer' : 'ew-resize') : strip ? 'copy' : y < RULER_H ? 'pointer' : clip ? (this.atLeftEdge(clip, x) || this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (this.soundMin ? 'pointer' : this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
+    this.canvas.title = sound && this.soundMin ? 'Klicken zum Aufklappen' : sound && this.stepPx < MIN_CELL_PX ? 'Klicken zum Hineinzoomen, dann kannst du einzelne Kästchen setzen' : '';
     this._setHover(clip, clientX, clientY);
     if (strip) this.onSectionHover({ section: hit?.section || null, clientX, clientY, dragging: false });
   }
@@ -783,6 +791,7 @@ export class Timeline {
 
   // Sound-Ebene: alle Klänge gestaucht übereinander, ein Kästchen pro Schritt.
   // Schläge aus den Bausteinen erscheinen gedämpft in deren Farbe, eigene Schläge hell.
+  // Minimiert liegen alle Sounds in einer einzigen Zeile.
   _drawSound(w) {
     const { ctx } = this;
     const top = this.soundTop;
@@ -801,13 +810,13 @@ export class Timeline {
     ctx.fillStyle = '#2b3040';
     ctx.fillRect(0, top, w, 1);
     ctx.fillRect(0, top + this.soundH - 1, w, 1);
-    INSTRUMENTS.forEach((inst, r) => {
+    for (let r = 0; r < this.soundRows; r++) {
       ctx.fillStyle = r % 2 ? '#14171e' : '#181b23';
       ctx.fillRect(0, rowY(r), w, rh);
-    });
+    }
 
     // Leere Kästchen nur, wenn man nah genug dran ist, um zu klicken.
-    if (sp >= MIN_CELL_PX) {
+    if (sp >= MIN_CELL_PX && !this.soundMin) {
       for (let s = first; s <= last; s++) {
         const x = this._x(s / STEPS_PER_BEAT);
         ctx.fillStyle = Math.floor(s / STEPS_PER_BEAT) % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.035)';
@@ -816,7 +825,7 @@ export class Timeline {
     }
 
     // Schläge aus den Bausteinen
-    const rowOf = Object.fromEntries(INSTRUMENTS.map((inst, r) => [inst.id, r]));
+    const rowOf = Object.fromEntries(INSTRUMENTS.map((inst, r) => [inst.id, this.soundMin ? 0 : r]));
     for (const clip of this.song.clips) {
       const b = this.song.bausteine[clip.baustein];
       const cs = clip.start * STEPS_PER_BEAT;
@@ -834,9 +843,9 @@ export class Timeline {
 
     // Eigene Schläge der Sound-Ebene
     ctx.fillStyle = '#ffffff';
-    INSTRUMENTS.forEach((inst, r) => {
+    INSTRUMENTS.forEach((inst) => {
       const row = this.song.free[inst.id];
-      for (let s = first; s <= last; s++) if (row[s]) ctx.fillRect(this._x(s / STEPS_PER_BEAT), rowY(r) + 1, cw, rh - 2);
+      for (let s = first; s <= last; s++) if (row[s]) ctx.fillRect(this._x(s / STEPS_PER_BEAT), rowY(rowOf[inst.id]) + 1, cw, rh - 2);
     });
     ctx.restore();
   }

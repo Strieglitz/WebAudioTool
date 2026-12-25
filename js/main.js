@@ -242,7 +242,13 @@ function tracksChanged() {
   layoutChanged();
 }
 
-// Kopf der Sound-Ebene: Name, Knöpfe (oben/unten, größer/kleiner) und die Namen der Sounds.
+function setSoundMin(min) {
+  song.soundLane.min = min;
+  layoutChanged();
+}
+
+// Kopf der Sound-Ebene: Name (klappt auf und zu), Knöpfe (oben/unten, größer/kleiner) und die Namen der Sounds.
+// Minimiert steht dort nur noch, wie viele Sounds es sind.
 function soundHead() {
   const head = document.createElement('div');
   head.className = 'sound-head';
@@ -250,10 +256,24 @@ function soundHead() {
   head.style.setProperty('--row', timeline.soundRowH + 'px');
   const side = document.createElement('div');
   side.className = 'sound-side';
-  const name = document.createElement('span');
+  const { min } = song.soundLane;
+  const name = document.createElement('button');
+  name.type = 'button';
   name.className = 'sound-title';
-  name.textContent = 'Sounds';
-  name.title = 'Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Hineinzoomen und Kästchen anklicken.';
+  name.textContent = min ? '► Sounds' : '▼ Sounds';
+  name.title = min ? 'Sound-Ebene aufklappen'
+    : 'Sound-Ebene minimieren. Hier liegen einzelne Schläge direkt im Song, ohne Baustein: hineinzoomen und Kästchen anklicken.';
+  name.setAttribute('aria-expanded', String(!min));
+  name.addEventListener('click', () => setSoundMin(!min));
+  if (min) {
+    head.classList.add('min');
+    const count = document.createElement('span');
+    count.className = 'sound-count';
+    count.textContent = INSTRUMENTS.length;
+    count.title = `${INSTRUMENTS.length} Sounds`;
+    head.append(name, count);
+    return head;
+  }
   const btn = (text, title, fn) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -313,6 +333,7 @@ const timeline = new Timeline({
   minimap: document.getElementById('minimap'),
   song,
   rowHeight: ROW_H,
+  onSoundOpen: () => setSoundMin(false),
   onHover: (info) => {
     if (!info) { tooltip.hidden = true; return; }
     const { baustein: b, uses, clip, clientX, clientY } = info;
@@ -525,6 +546,7 @@ function useSound(id) {
     editor.add(id, false);
     soundNote(text);
   } else {
+    if (song.soundLane.min) setSoundMin(false); // sonst sähe man die neue Zeile nicht
     soundsChanged();
     soundNote(`✓ „${meta.name}" ist jetzt eine Zeile in der Sound-Ebene der Zeitleiste. Für einen Baustein: erst den Baustein öffnen.`);
   }
