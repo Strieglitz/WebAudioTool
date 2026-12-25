@@ -5,8 +5,8 @@
 // ziehen (verschieben, auch mehrere auf einmal) und per Rechtsklick oder Entf entfernen.
 // Oben: im Lineal mit gedrückter Maus durch den Song wandern, darüber Abschnitte aufziehen und benennen.
 
-import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf, dragStart, isSolo } from './data.js';
-import { INSTRUMENTS } from './instruments.js';
+import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf, dragStart, isSolo, soundCounts } from './data.js';
+import { INSTRUMENTS, SYNTHS } from './instruments.js';
 import { drawSteps } from './preview.js';
 import { addSectionAt, clipsIn, gapAt, insertSection, moveEdge, moveSection, moveWithClips, sectionAt, sectionColor } from './sections.js';
 import { badgesOf, cutOf, edgeOf, placeBeats, pullEdge, pullFill, speedOf, startEdge, startFill, twinOf, volumeOf } from './placement.js';
@@ -25,6 +25,8 @@ const MAX_PX_PER_BEAT = 480; // so nah, dass man einzelne Sechzehntel sieht
 const MIN_CELL_PX = 7;       // ab dieser Breite pro Schritt kann man in der Sound-Ebene klicken
 const SOUND_PAD = 5;
 const SOUND_MIN_ROW = 16;     // minimierte Sound-Ebene: eine einzige Zeile für alle Sounds
+const SOUND_OPEN_H = 62;      // so hoch ist sie aufgeklappt mindestens, damit links die Knöpfe hineinpassen
+export const SOUND_FOOT = 16; // Zeile „3 hidden“ unter den Sounds, wenn welche ausgeblendet sind
 export const ADD_ROW_H = 30; // Streifen unter der letzten Ebene, links steht dort „+ Ebene“
 
 export class Timeline {
@@ -46,6 +48,9 @@ export class Timeline {
     this.onPreview = onPreview || (() => {});
     this.onSelect = onSelect || (() => {});
     this.soundEdit = false;     // Sound-Ebene bearbeiten: Nur dann setzen und löschen Klicks dort Schläge
+    this.sounds = [];           // Zeilen der Sound-Ebene, siehe updateSounds
+    this.hiddenSounds = [];     // ausgeblendete Sounds, die sonst auch dort stünden
+    this.showHidden = false;    // die ausgeblendeten blass darunter zeigen
     this.selection = new Set(); // ausgewählte Clips
     this.box = null;            // Auswahl-Kästchen beim Ziehen { x0, y0, x1, y1 }
 
@@ -152,9 +157,13 @@ export class Timeline {
   // ---------- Aufteilung: Lineal, Ebenen und Sound-Ebene (oben oder unten) ----------
 
   get soundMin() { return !this.song.soundLane.open; }
-  get soundRows() { return this.soundMin ? 1 : INSTRUMENTS.length; }
+  get shownHidden() { return this.showHidden ? this.hiddenSounds : []; }
   get soundRowH() { return this.soundMin ? SOUND_MIN_ROW : this.song.soundLane.big ? 16 : 10; }
-  get soundH() { return this.soundRows * this.soundRowH + SOUND_PAD * 2; }
+  get soundH() {
+    if (this.soundMin) return SOUND_MIN_ROW + SOUND_PAD * 2;
+    const rows = this.sounds.length + this.shownHidden.length;
+    return Math.max(SOUND_OPEN_H, rows * this.soundRowH + (this.hiddenSounds.length ? SOUND_FOOT : 0) + SOUND_PAD * 2);
+  }
   get soundTop() { return this.song.soundLane.pos === 'top' ? RULER_H : RULER_H + this.tracksH; }
   get tracksH() { return this.song.tracks.length * this.rowHeight + ADD_ROW_H; }
   get tracksTop() { return this.song.soundLane.pos === 'top' ? RULER_H + this.soundH : RULER_H; }
@@ -162,13 +171,34 @@ export class Timeline {
   trackY(i) { return this.tracksTop + i * this.rowHeight; }
   inSound(y) { return y >= this.soundTop && y < this.soundTop + this.soundH; }
 
+  // Welche Sounds eine Zeile haben: alle, die im Song zu hören sind, ohne die ausgeblendeten.
+  // Beim Bearbeiten stehen die übrigen Drums darunter, damit man auch neue setzen kann. Dann springt keine Zeile um.
+  // Gibt zurück, ob sich etwas geändert hat.
+  updateSounds() {
+    const counts = soundCounts(this.song);
+    const hidden = new Set(this.song.soundLane.hidden);
+    const pool = [...INSTRUMENTS, ...SYNTHS].filter((i) => counts.has(i.id) || (this.soundEdit && this.song.free[i.id]));
+    let sounds = pool.filter((i) => !hidden.has(i.id));
+    if (this.soundEdit) {
+      const before = this.sounds.map((i) => sounds.find((x) => x.id === i.id)).filter(Boolean);
+      sounds = [...before, ...sounds.filter((i) => !before.includes(i))];
+    }
+    const key = () => [this.sounds, this.hiddenSounds].map((list) => list.map((i) => i.id).join()).join('|');
+    const old = key();
+    this.sounds = sounds;
+    this.hiddenSounds = pool.filter((i) => hidden.has(i.id));
+    if (!this.hiddenSounds.length) this.showHidden = false;
+    return key() !== old;
+  }
+
   // Welches Kästchen der Sound-Ebene liegt hier? { inst, step } oder null.
   soundCell(x, y) {
     if (!this.inSound(y)) return null;
-    const r = clamp(Math.floor((y - this.soundTop - SOUND_PAD) / this.soundRowH), 0, INSTRUMENTS.length - 1);
+    const inst = this.sounds[Math.max(0, Math.floor((y - this.soundTop - SOUND_PAD) / this.soundRowH))];
+    if (!inst || !this.song.free[inst.id]) return null; // Bass und Synth setzt man nur in Bausteinen
     const step = Math.floor((this.startBeat + x / this.pxPerBeat) * STEPS_PER_BEAT);
     if (step < 0 || step >= this.songBeats * STEPS_PER_BEAT) return null;
-    return { inst: INSTRUMENTS[r], step };
+    return { inst, step };
   }
   get visibleBeats() { return this.width / this.pxPerBeat; }
   get minPxPerBeat() { return Math.max(MIN_PX_PER_BEAT_LIMIT, this.width / this.songBeats); }
@@ -215,6 +245,7 @@ export class Timeline {
   }
 
   resize() {
+    this.updateSounds();
     const dpr = window.devicePixelRatio || 1;
     const h = RULER_H + this.tracksH + this.soundH;
     for (const [c, height] of [[this.canvas, h], [this.minimap, this.minimap.clientHeight || 56]]) {
@@ -689,7 +720,7 @@ export class Timeline {
     const sound = this.inSound(y);
     const strip = y < SECTION_H;
     const hit = strip ? this.sectionHit(x) : null;
-    this.canvas.style.cursor = hit ? (hit.part === 'move' ? 'pointer' : 'ew-resize') : strip ? 'copy' : y < RULER_H ? 'pointer' : clip ? (this.atLeftEdge(clip, x) || this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (!this.soundEdit ? 'default' : this.stepPx < MIN_CELL_PX ? 'zoom-in' : 'cell') : 'crosshair';
+    this.canvas.style.cursor = hit ? (hit.part === 'move' ? 'pointer' : 'ew-resize') : strip ? 'copy' : y < RULER_H ? 'pointer' : clip ? (this.atLeftEdge(clip, x) || this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (!this.soundEdit ? 'default' : this.stepPx < MIN_CELL_PX ? 'zoom-in' : this.soundCell(x, y) ? 'cell' : 'default') : 'crosshair';
     this.canvas.title = sound && this.soundEdit && this.stepPx < MIN_CELL_PX ? 'Klicken zum Hineinzoomen, dann kannst du einzelne Kästchen setzen' : '';
     this._setHover(clip, clientX, clientY);
     if (strip) this.onSectionHover({ section: hit?.section || null, clientX, clientY, dragging: false });
@@ -793,9 +824,9 @@ export class Timeline {
     ctx.restore();
   }
 
-  // Sound-Ebene: alle Klänge gestaucht übereinander, ein Kästchen pro Schritt.
+  // Sound-Ebene: die Klänge aus dem Song gestaucht übereinander, ein Kästchen pro Schritt.
   // Schläge aus den Bausteinen erscheinen gedämpft in deren Farbe, eigene Schläge hell.
-  // Minimiert liegen alle Sounds in einer einzigen Zeile.
+  // Minimiert liegen alle in einer einzigen Zeile. Ausgeblendete fehlen, oder stehen blass unter der Zeile „3 hidden“.
   _drawSound(w) {
     const { ctx } = this;
     const top = this.soundTop;
@@ -806,7 +837,9 @@ export class Timeline {
     const last = Math.min(total - 1, Math.ceil((this.startBeat + this.visibleBeats) * STEPS_PER_BEAT));
     const gap = sp >= 4 ? 1 : 0;
     const cw = Math.max(1, sp - gap);
-    const rowY = (r) => top + SOUND_PAD + r * rh;
+    const shown = this.sounds.length;
+    const rows = this.soundMin ? this.sounds : [...this.sounds, ...this.shownHidden];
+    const rowY = (r) => top + SOUND_PAD + r * rh + (r >= shown && !this.soundMin ? SOUND_FOOT : 0);
 
     ctx.save();
     ctx.fillStyle = '#101218';
@@ -814,7 +847,7 @@ export class Timeline {
     ctx.fillStyle = '#2b3040';
     ctx.fillRect(0, top, w, 1);
     ctx.fillRect(0, top + this.soundH - 1, w, 1);
-    for (let r = 0; r < this.soundRows; r++) {
+    for (let r = 0; r < (this.soundMin ? 1 : rows.length); r++) {
       ctx.fillStyle = r % 2 ? '#14171e' : '#181b23';
       ctx.fillRect(0, rowY(r), w, rh);
     }
@@ -824,32 +857,41 @@ export class Timeline {
       for (let s = first; s <= last; s++) {
         const x = this._x(s / STEPS_PER_BEAT);
         ctx.fillStyle = Math.floor(s / STEPS_PER_BEAT) % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.035)';
-        for (let r = 0; r < INSTRUMENTS.length; r++) ctx.fillRect(x, rowY(r) + 1, cw, rh - 2);
+        for (let r = 0; r < shown; r++) if (this.song.free[rows[r].id]) ctx.fillRect(x, rowY(r) + 1, cw, rh - 2);
       }
     }
 
-    // Schläge aus den Bausteinen
-    const rowOf = Object.fromEntries(INSTRUMENTS.map((inst, r) => [inst.id, this.soundMin ? 0 : r]));
+    // Schläge und Töne aus den Bausteinen
+    const rowOf = new Map(rows.map((inst, r) => [inst.id, this.soundMin ? 0 : r]));
     for (const clip of this.song.clips) {
       const b = this.song.bausteine[clip.baustein];
       const cs = clip.start * STEPS_PER_BEAT;
       const speed = speedOf(clip);
       const { from, to } = cutOf(this.song, clip);
       if (cs > last || cs + (to - from) / speed < first) continue;
-      ctx.fillStyle = withAlpha(b.color, this._muted(clip) ? 0.15 : 0.55);
-      for (const hit of b.hits) {
-        if (hit.s < from - 1e-5 || hit.s >= to - 1e-5) continue;
-        const s = cs + (hit.s - from) / speed;
-        if (s < first || s > last) continue;
-        ctx.fillRect(this._x(s / STEPS_PER_BEAT), rowY(rowOf[hit.id]) + 1, Math.max(1, cw * Math.min(1, hit.w / speed)), rh - 2);
+      const alpha = this._muted(clip) ? 0.15 : 0.55;
+      const mark = (id, at, steps) => {
+        const r = rowOf.get(id);
+        if (r == null || at < from - 1e-5 || at >= to - 1e-5) return;
+        const s = cs + (at - from) / speed;
+        if (s + steps < first || s > last) return;
+        ctx.fillStyle = withAlpha(b.color, r >= shown ? alpha / 2 : alpha);
+        ctx.fillRect(this._x(s / STEPS_PER_BEAT), rowY(r) + 1, Math.max(1, steps * sp - gap), rh - 2);
+      };
+      for (const hit of b.hits) mark(hit.id, hit.s, Math.min(1, hit.w / speed));
+      // Töne so lang, wie sie klingen. In der einen minimierten Zeile nur ihr Anfang, sonst wäre sie durchgehend voll.
+      for (const n of b.resolvedNotes) {
+        const len = Math.min(n.len, to - n.s) / speed;
+        mark(n.sound, n.s, this.soundMin ? Math.min(1, len) : len);
       }
     }
 
     // Eigene Schläge der Sound-Ebene
-    ctx.fillStyle = '#ffffff';
-    INSTRUMENTS.forEach((inst) => {
+    rows.forEach((inst, r) => {
       const row = this.song.free[inst.id];
-      for (let s = first; s <= last; s++) if (row[s]) ctx.fillRect(this._x(s / STEPS_PER_BEAT), rowY(rowOf[inst.id]) + 1, cw, rh - 2);
+      if (!row) return;
+      ctx.fillStyle = r >= shown ? 'rgba(255,255,255,0.4)' : '#ffffff';
+      for (let s = first; s <= last; s++) if (row[s]) ctx.fillRect(this._x(s / STEPS_PER_BEAT), rowY(rowOf.get(inst.id)) + 1, cw, rh - 2);
     });
     ctx.restore();
   }

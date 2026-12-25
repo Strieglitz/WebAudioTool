@@ -94,7 +94,10 @@ const SECTIONS = [
     { name: 'Sound-Ebene', rows: [
       ['► Sounds', 'Sound-Ebene aufklappen, ▼ Sounds klappt sie wieder ein'],
       ['✎', 'Bearbeiten an / aus. Nur dann setzen und löschen Klicks einzelne Schläge direkt im Song. Vorher hineinzoomen, Ziehen malt mehrere'],
-      ['✕', 'Alle direkt gesetzten Schläge löschen'],
+      ['Welche Sounds dort stehen', 'Automatisch genau die, die im Song vorkommen, auch Bässe und Synths. Beim Bearbeiten mit ✎ kommen die übrigen Drums darunter dazu'],
+      ['✕ vor dem Namen', 'Sound hier ausblenden (erscheint, wenn die Maus auf der Zeile steht). Zu hören ist er weiterhin'],
+      ['„► 3 hidden“', 'Ausgeblendete Sounds zeigen. Mit + vor dem Namen kommt einer zurück'],
+      ['✕ bei den Knöpfen', 'Alle direkt gesetzten Schläge löschen'],
       ['⤒ und +', 'Sound-Ebene nach oben / unten setzen, größer / kleiner machen'],
     ] },
   ] },

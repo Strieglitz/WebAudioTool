@@ -3301,10 +3301,14 @@ export const CHECKS = {
     await page.click('#library .card .card-curve');
     await page.waitForSelector('.ed-drums .cell');
     await press(page, 'in Baustein', '#sound-list');
+    await scrolled(page);
+    const cells = await page.$$('.ed-drums .cell');
+    await cells.at(-1).click(); // eigene Sounds stehen in der untersten Zeile
     const inSong = await saved(page);
     assert.equal(inSong.samples.length, 1);
     await scrolled(page);
     await page.click('.ed-inst-del[aria-label*="Testton"]');
+    await press(page, 'weg?', '.ed-drums');
     assert.equal((await saved(page)).samples.length, 0);
     await ctrl(page, 'z');
     assert.deepEqual(await saved(page), inSong, 'der Sound kommt nicht zurück in den Song');
@@ -3341,7 +3345,7 @@ export const CHECKS = {
     const count = Number(await text(page, '.sound-count'));
 
     await press(page, '► Sounds', '.sound-head');
-    assert.equal(await page.$$eval('.sound-names button', (all) => all.length), count, 'die Anzahl der Sounds stimmt nicht');
+    assert.equal(await page.$$eval('.sound-name', (all) => all.length), count, 'die Anzahl der Sounds stimmt nicht');
     assert.ok(await fits(), 'aufgeklappt enden Kopf und Zeitleiste nicht auf gleicher Höhe');
     const open = await saved(page);
     assert.ok(isDeepStrictEqual({ ...open, soundLane: 0 }, { ...before, soundLane: 0 }), 'Aufklappen hat den Song verändert');
@@ -3359,6 +3363,101 @@ export const CHECKS = {
       await page.reload();
       await page.waitForSelector('.sound-head.min');
     }
+  },
+
+  'Sound-Ebene zeigt genau die Sounds aus dem Song, einzelne lassen sich ausblenden': async (page) => {
+    await savedOnce(page);
+    await page.evaluate(() => {
+      const key = `webaudiotool.song.${JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current}`;
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 9, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        free: { snare: [32] }, soundLane: { pos: 'bottom', big: false, open: true }, // so gespeichert, bevor es das Ausblenden gab
+        bausteine: {
+          a: { name: 'Innen', color: '#ff4d6d', steps: 16, instruments: ['kick', 'hat', 'acid'], pattern: { kick: [1] }, notes: [{ sound: 'acid', s: 4, len: 8, p: 0 }] },
+          b: { name: 'Außen', color: '#06d6a0', steps: 16, instruments: ['kick'], children: [{ baustein: 'a', start: 0, lane: 0 }] },
+          c: { name: 'Liegt nirgends', color: '#4895ef', steps: 16, instruments: ['clap'], pattern: { clap: [1] } },
+        },
+        clips: [{ track: 'e1', baustein: 'b', start: 0 }],
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(key, song), { once: true });
+    });
+    await page.reload();
+    await page.waitForSelector('.sound-names');
+    const names = (sel = '.sound-row') => page.$$eval(`${sel} .sound-name`, (all) => all.map((el) => el.textContent));
+    const fits = async () => assert.ok(await page.evaluate(() => Math.abs(document.querySelector('#timeline').getBoundingClientRect().bottom
+      - document.querySelector('.sound-head').getBoundingClientRect().bottom) < 2), 'Kopf und Zeitleiste enden nicht auf gleicher Höhe');
+    // Wie viele Pixel in der Zeile dieses Sounds die Farbe seines Bausteins haben.
+    const drawn = (name) => page.evaluate((name) => {
+      const row = [...document.querySelectorAll('.sound-row')].find((el) => el.textContent.includes(name)).getBoundingClientRect();
+      const c = document.querySelector('#timeline'), box = c.getBoundingClientRect(), k = c.width / box.width;
+      const d = c.getContext('2d').getImageData(0, Math.round((row.top + row.height / 2 - box.top) * k), c.width, 1).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 40) n++;
+      return n;
+    }, name);
+    const hide = async (name) => {
+      const row = await page.evaluateHandle((name) => [...document.querySelectorAll('.sound-row')].find((el) => el.querySelector('.sound-name').textContent === name), name);
+      await row.hover();
+      await (await row.$('.sound-hide')).click();
+      await wait(100);
+    };
+    // Kick und Acid stecken in einem Baustein im Baustein, die Snare ist direkt gesetzt. Hi-Hat und Clap sind nirgends zu hören.
+    assert.deepEqual(await names(), ['Kick', 'Snare', 'Acid']);
+    await fits();
+    assert.ok(await drawn('Kick') > 2, 'der Kick ist nicht eingezeichnet');
+    assert.ok(await drawn('Acid') > await drawn('Kick') * 4, 'der lange Ton ist nicht in seiner Länge eingezeichnet');
+    await hears(page, 'Klick auf den Synth', () => press(page, 'Acid', '.sound-names'));
+
+    await hide('Kick');
+    const before = await saved(page); // erst jetzt so, wie das Tool ihn schreibt
+    await hide('Snare');
+    assert.deepEqual(await names(), ['Acid']);
+    await fits();
+    const after = await saved(page);
+    assert.deepEqual(after.soundLane.hidden, ['kick', 'snare']);
+    assert.ok(isDeepStrictEqual({ ...after, soundLane: 0 }, { ...before, soundLane: 0 }), 'Ausblenden hat den Song verändert');
+    await hide('Acid');
+    await hears(page, 'Song mit lauter ausgeblendeten Sounds', () => page.click('#play'));
+    await page.click('#play');
+    await ctrl(page, 'z');
+    assert.deepEqual(await names(), ['Acid'], 'Rückgängig holt den Sound nicht zurück');
+
+    // Bleibt nach dem Neuladen so, und kommt über „hidden“ zurück.
+    await saved(page);
+    await page.reload();
+    await page.waitForSelector('.sound-names');
+    assert.deepEqual(await names(), ['Acid']);
+    await press(page, '► 2 hidden', '.sound-names');
+    assert.deepEqual(await names('.sound-row.off'), ['Kick', 'Snare']);
+    await wait(100); // gezeichnet wird erst im nächsten Bild
+    await fits();
+    assert.ok(await drawn('Kick') > 2, 'der ausgeblendete Kick steht nicht in seiner Zeile');
+    await hide('Kick');
+    assert.deepEqual(await names('.sound-row:not(.off)'), ['Kick', 'Acid']);
+    await press(page, '▼ 1 hidden', '.sound-names');
+
+    // Beim Bearbeiten kommen die übrigen Drums darunter dazu, nur das Ausgeblendete nicht.
+    await page.click('.sound-edit');
+    const all = await names();
+    assert.deepEqual(all.slice(0, 2), ['Kick', 'Acid']);
+    assert.ok(all.includes('Clap') && !all.includes('Snare'), all.join());
+    await fits();
+    await page.click('.sound-edit');
+    assert.deepEqual(await names(), ['Kick', 'Acid']);
+
+    // Liegt der Baustein nicht mehr in der Zeitleiste, verschwinden auch seine Sounds.
+    const at = await page.evaluate(() => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelector('.track-head').getBoundingClientRect();
+      return { x: c.left + c.width / 32, y: h.top + h.height / 2 };
+    });
+    await page.mouse.click(at.x, at.y);
+    await page.keyboard.press('Delete');
+    await wait(200);
+    assert.deepEqual(await names(), []);
+    await fits();
+    await ctrl(page, 'z');
+    await wait(200);
+    assert.deepEqual(await names(), ['Kick', 'Acid']);
   },
 
   'Sound-Ebene: Klicks ändern nur beim Bearbeiten etwas': async (page) => {

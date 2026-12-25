@@ -14,7 +14,7 @@ const kindText = (b) => {
   if (b.children.length) parts.push(`${b.children.length} Bausteine`);
   return parts.join(' + ');
 };
-import { Timeline, ADD_ROW_H } from './timeline.js';
+import { Timeline, ADD_ROW_H, SOUND_FOOT } from './timeline.js';
 import { Sound, NOTE_SEC } from './sounds.js';
 import { lengthFactor, tuneText } from './tune.js';
 import { SectionPanel } from './section-panel.js';
@@ -62,6 +62,7 @@ function changed() {
   editor.paintLengths();
   timeline.pruneSelection();
   renderSelection();
+  if (timeline.updateSounds()) { timeline.resize(); renderHeads(); }
   timeline.requestDraw();
   if (editor.id) editor.refresh();
   along.render();
@@ -286,6 +287,7 @@ function setSoundOpen(open) {
 }
 
 // Kopf der Sound-Ebene: Name (klappt auf und zu), Knöpfe (oben/unten, größer/kleiner, bearbeiten, leeren) und die Namen der Sounds.
+// Eine Zeile hat jeder Sound, der im Song zu hören ist. Mit ✕ blendet man ihn dort aus, am Klang ändert das nichts.
 // Minimiert steht dort nur noch, wie viele Sounds es sind.
 function soundHead() {
   const head = document.createElement('div');
@@ -307,8 +309,9 @@ function soundHead() {
     head.classList.add('min');
     const count = document.createElement('span');
     count.className = 'sound-count';
-    count.textContent = INSTRUMENTS.length;
-    count.title = `${INSTRUMENTS.length} Sounds`;
+    const n = timeline.sounds.length;
+    count.textContent = n;
+    count.title = `${n} ${n === 1 ? 'Sound' : 'Sounds'} im Song${timeline.hiddenSounds.length ? `, dazu ${timeline.hiddenSounds.length} ausgeblendet` : ''}`;
     head.append(name, count);
     return head;
   }
@@ -324,8 +327,8 @@ function soundHead() {
   const top = song.soundLane.pos === 'top';
   const edit = btn('✎', timeline.soundEdit ? 'Bearbeiten beenden' : 'Schläge bearbeiten: hineinzoomen, dann Kästchen anklicken', () => {
     timeline.soundEdit = !timeline.soundEdit;
+    timeline.resize();
     renderHeads();
-    timeline.requestDraw();
   });
   edit.classList.add('sound-edit');
   edit.classList.toggle('on', timeline.soundEdit);
@@ -345,17 +348,59 @@ function soundHead() {
   side.append(name, tools);
   const names = document.createElement('div');
   names.className = 'sound-names';
-  for (const inst of INSTRUMENTS) {
-    const n = document.createElement('button');
-    n.type = 'button';
-    n.textContent = inst.name;
-    if (inst.color) n.style.color = inst.color;
-    n.title = `${inst.name} · Klicken zum Anhören`;
-    n.addEventListener('click', () => sound.play(inst.id));
-    names.appendChild(n);
+  const { sounds, hiddenSounds } = timeline;
+  names.append(...sounds.map((inst) => soundRow(inst, false)));
+  if (!sounds.length && !hiddenSounds.length) {
+    const empty = document.createElement('span');
+    empty.className = 'sound-empty';
+    empty.textContent = 'Noch keine im Song';
+    names.append(empty);
+  }
+  if (hiddenSounds.length) {
+    const open = timeline.showHidden;
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'sound-more';
+    more.style.height = SOUND_FOOT + 'px';
+    more.textContent = `${open ? '▼' : '►'} ${hiddenSounds.length} hidden`;
+    more.title = open ? 'Ausgeblendete Sounds wieder zuklappen' : 'Ausgeblendete Sounds zeigen, zum Zurückholen';
+    more.setAttribute('aria-expanded', String(open));
+    more.addEventListener('click', () => {
+      timeline.showHidden = !open;
+      timeline.resize();
+      renderHeads();
+    });
+    names.append(more, ...timeline.shownHidden.map((inst) => soundRow(inst, true)));
   }
   head.append(side, names);
   return head;
+}
+
+// Eine Zeile der Sound-Ebene: Name zum Anhören, davor der Knopf zum Ausblenden oder Zurückholen.
+function soundRow(inst, hidden) {
+  const row = document.createElement('div');
+  row.className = 'sound-row';
+  row.classList.toggle('off', hidden);
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'sound-hide';
+  toggle.textContent = hidden ? '+' : '✕';
+  toggle.title = hidden ? `„${inst.name}“ hier wieder zeigen` : `„${inst.name}“ hier ausblenden. Zu hören ist der Sound weiterhin.`;
+  toggle.setAttribute('aria-label', `${inst.name} ${hidden ? 'wieder zeigen' : 'ausblenden'}`);
+  toggle.addEventListener('click', () => {
+    const others = song.soundLane.hidden.filter((id) => id !== inst.id);
+    song.soundLane.hidden = hidden ? others : [...others, inst.id];
+    layoutChanged();
+  });
+  const name = document.createElement('button');
+  name.type = 'button';
+  name.className = 'sound-name';
+  name.textContent = inst.name;
+  if (inst.color) name.style.color = inst.color;
+  name.title = `${inst.name} · Klicken zum Anhören`;
+  name.addEventListener('click', () => (isSynth(inst.id) ? sound.playNote(inst.id, 0, (60 / song.tempo) * 0.75) : sound.play(inst.id)));
+  row.append(toggle, name);
+  return row;
 }
 
 // Alle Schläge der Sound-Ebene auf einmal löschen. Liegen dort welche, muss man zweimal klicken.
