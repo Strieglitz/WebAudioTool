@@ -120,18 +120,23 @@ export function listLibrary() {
 function writeLibrary(list) { localStorage.setItem(LIB_KEY, JSON.stringify(list)); }
 
 // Eintrag eines eigenen Sounds, ohne alles, was nicht dazugehört: { id, name, peak, decay }.
+// color: selbst gewählte Farbe, fehlt = die übliche.
 // Selbst angepasste haben dazu tune (Klang-Regler) und base (der eingebaute Sound, aus dem sie gemacht sind; fehlt bei Klang-Dateien).
 // Im Baukasten gebaute haben kit, params (siehe kits.js) und edited: wann sie zuletzt geändert wurden.
 // Aufnahmen vom Mikrofon haben fx (Effekte und Zuschnitt, siehe fx.js) und edited. Ihre Klang-Datei ist die Aufnahme ohne Effekte.
-export function soundMeta({ id, name, peak, decay, base, tune, kit, params, fx, edited }) {
-  return { id, name, peak, decay, ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }), ...(fx && { fx, edited }) };
+export function soundMeta({ id, name, peak, decay, color, base, tune, kit, params, fx, edited }) {
+  return { id, name, peak, decay, ...(/^#[0-9a-f]{6}$/i.test(color) && { color }), ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }), ...(fx && { fx, edited }) };
 }
 
 // Sound in die Bibliothek aufnehmen, wenn er noch fehlt oder dort ein älterer Stand liegt.
 export function addToLibrary(meta) {
   const list = listLibrary();
   const old = list.find((s) => s.id === meta.id);
-  if (old && !isNewer(meta, old)) return;
+  if (old && !isNewer(meta, old)) {
+    const { color } = soundMeta(meta);
+    if (color && !old.color) { old.color = color; writeLibrary(list); } // z. B. aus einem importierten Song
+    return;
+  }
   if (old) Object.assign(old, soundMeta(meta));
   else list.push({ ...soundMeta(meta), added: Date.now() });
   writeLibrary(list);
@@ -144,6 +149,12 @@ export function renameInLibrary(id, name) {
   const list = listLibrary();
   const s = list.find((x) => x.id === id);
   if (s) { s.name = name.slice(0, 24); writeLibrary(list); }
+}
+
+export function colorInLibrary(id, color) {
+  const list = listLibrary();
+  const s = list.find((x) => x.id === id);
+  if (s) { s.color = color; writeLibrary(list); }
 }
 
 // Nur aus der Liste nehmen. Die Datei bleibt, damit Songs, die den Sound benutzen, weiter klingen.

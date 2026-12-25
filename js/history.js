@@ -34,6 +34,12 @@ export class History {
     this.now = text;
   }
 
+  // Der Song sieht anders aus, ohne dass das ein Schritt ist, z. B. weil ein eigener Sound eine andere Farbe hat.
+  rebase() {
+    this.now = this.take();
+    this.touched = false;
+  }
+
   // Was gerade geht, auch mitten in einem Schritt.
   get state() {
     const open = this.touched && this.take() !== this.now;

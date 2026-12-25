@@ -91,9 +91,9 @@ export function setSongSounds(ids, samples) {
   for (const s of samples) {
     registerCustom(s);
     if (isSynth(s.id)) {
-      const syn = { ...(s.kit ? kitSynth(s.id, s.kit) : SYNTH_BY_ID[s.base]), id: s.id, name: s.name, core: false, custom: true };
+      const syn = { ...(s.kit ? kitSynth(s.id, s.kit) : SYNTH_BY_ID[s.base]), id: s.id, name: s.name, ...(s.color && { color: s.color }), core: false, custom: true };
       SYNTHS.push(syn);
       SYNTH_BY_ID[s.id] = syn;
-    } else INSTRUMENTS.push({ id: s.id, name: s.name, peak: s.peak, decay: s.decay, sample: true });
+    } else INSTRUMENTS.push({ id: s.id, name: s.name, peak: s.peak, decay: s.decay, color: s.color, sample: true });
   }
 }

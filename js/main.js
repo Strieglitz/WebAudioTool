@@ -1,4 +1,4 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
@@ -30,9 +30,10 @@ import { History, bindHistory } from './history.js';
 import { Editor, SOUND_DRAG_TYPE, coloredOption } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
-  listLibrary, addToLibrary, soundMeta, renameInLibrary, removeFromLibrary, rememberWave,
+  listLibrary, addToLibrary, soundMeta, renameInLibrary, colorInLibrary, removeFromLibrary, rememberWave,
 } from './samples.js';
 
+const OWN_COLOR = '#ffd166'; // eigene Sounds, solange sie keine selbst gewählte Farbe haben
 const ROW_H = 76;
 
 let song = loadSong();
@@ -250,6 +251,7 @@ function soundHead() {
     const n = document.createElement('button');
     n.type = 'button';
     n.textContent = inst.name;
+    if (inst.color) n.style.color = inst.color;
     n.title = `${inst.name} · Klicken zum Anhören`;
     n.addEventListener('click', () => sound.play(inst.id));
     names.appendChild(n);
@@ -509,10 +511,10 @@ const FILE_GHOST = 16; // Länge einer Datei in Steps, solange sie noch keiner k
 const dragsFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 
 // Wo würde er landen? null, wenn die Maus nicht über einer Ebene ist.
-function soundSpot(e, steps) {
+function soundSpot(e, steps, id) {
   const r = timeline.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   if (x < 0 || x > r.width || y < timeline.tracksTop || y > r.height || timeline.inSound(y)) return null;
-  return { ...timeline.positionAt(x, y, steps / STEPS_PER_BEAT, 0, snapOf(e)), steps, color: '#ffd166' };
+  return { ...timeline.positionAt(x, y, steps / STEPS_PER_BEAT, 0, snapOf(e)), steps, color: findSound(id)?.color || OWN_COLOR };
 }
 
 function setSoundGhost(spot) {
@@ -561,7 +563,7 @@ document.addEventListener('dragover', (e) => {
 songView.addEventListener('dragover', (e) => {
   if (!soundDrag && !dragsFiles(e)) return;
   e.preventDefault(); // auch daneben, sonst öffnet der Browser eine Datei statt der Seite
-  const spot = soundSpot(e, soundDrag ? soloSteps(song, soundDrag) : FILE_GHOST);
+  const spot = soundSpot(e, soundDrag ? soloSteps(song, soundDrag) : FILE_GHOST, soundDrag);
   e.dataTransfer.dropEffect = spot ? 'copy' : 'none';
   setSoundGhost(spot);
 });
@@ -585,6 +587,15 @@ function renameSound(id, name) {
   renameInLibrary(id, name);
   renameSampleSound(song, id, name);
   soundsChanged();
+}
+
+// Farbe eines eigenen Sounds. Sie gehört wie sein Name zur Bibliothek und gilt in allen Songs, ist also kein Schritt zum Zurücknehmen.
+function colorSound(id, color) {
+  history.commit();
+  colorInLibrary(id, color);
+  colorSampleSound(song, id, color);
+  soundsChanged();
+  history.rebase();
 }
 
 // Einen im Baustein veränderten Sound unter eigenem Namen in die Bibliothek legen. Das Original bleibt, wie es ist.
@@ -629,7 +640,7 @@ function openKit(meta, kit = meta?.kit) {
 // Gebauten Sound speichern. Mit id: den alten überschreiben, überall wo er benutzt wird. use: gleich in den offenen Baustein nehmen.
 function saveKitSound({ id, name, kit, params, tune, peak, decay, use }) {
   const isNew = !id;
-  const meta = soundMeta({ id: id || newSampleId(), name, kit, params, tune, peak, decay, edited: Date.now() });
+  const meta = soundMeta({ id: id || newSampleId(), name, color: findSound(id)?.color, kit, params, tune, peak, decay, edited: Date.now() });
   addToLibrary(meta);
   soundSaved(meta, { isNew, use });
 }
@@ -686,7 +697,7 @@ async function saveRecording({ id, bytes, raw, fx, name, tune, use }) {
     try { await putSampleData(id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für die Aufnahme.'); }
   }
   const buffer = await sound.setTake(id, raw, fx);
-  const meta = soundMeta({ id, name, tune, fx, edited: Date.now(), ...shapeOf(buffer) });
+  const meta = soundMeta({ id, name, color: findSound(id)?.color, tune, fx, edited: Date.now(), ...shapeOf(buffer) });
   addToLibrary(meta);
   soundSaved(meta, { isNew, use });
 }
@@ -1642,7 +1653,9 @@ function renderMixer() {
   mixerPanel.appendChild(intro);
   title(song.samples.length ? 'Drums & eigene Sounds' : 'Drums');
   for (const inst of INSTRUMENTS) {
-    mixerPanel.appendChild(mixerRow(inst.id, inst.name, 'Klicken zum Anhören', () => sound.play(inst.id)));
+    const row = mixerRow(inst.id, inst.name, 'Klicken zum Anhören', () => sound.play(inst.id));
+    if (inst.color) row.style.setProperty('--sc', inst.color);
+    mixerPanel.appendChild(row);
   }
   title('Bass & Synth');
   for (const syn of SYNTHS.filter((x) => x.core || inSong(song, x.id))) {
@@ -1913,13 +1926,13 @@ function ownCard(meta) {
   const { card, title, foot } = soundCard({
     id: meta.id,
     name: '◆ ' + meta.name,
-    color: SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id, meta.kit).color) || '#ffd166',
+    color: meta.color || SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id, meta.kit).color) || OWN_COLOR,
     shape: meta,
     wave: () => ownWave(meta),
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
     removable: !isSynth(meta.id),
   });
-  card.title = 'Klicken: anhören · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
+  card.title = 'Klicken: anhören · Farbpunkt: Farbe ändern · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
   const source = DRUM_BY_ID[meta.base] || SYNTH_BY_ID[meta.base];
   if (meta.tune) {
     const tip = document.createElement('div');
@@ -1966,10 +1979,73 @@ function ownCard(meta) {
   pen.setAttribute('aria-label', `${meta.name} umbenennen`);
   pen.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
   pen.addEventListener('click', (e) => { e.stopPropagation(); renameSoundCard(meta.id); });
-  title.appendChild(pen);
-  title.addEventListener('dblclick', (e) => { e.stopPropagation(); if (!pen.contains(e.target)) renameSoundCard(meta.id); });
+  const dot = document.createElement('button');
+  dot.type = 'button';
+  dot.className = 'card-dot';
+  dot.title = 'Farbe ändern';
+  dot.setAttribute('aria-label', `Farbe von ${meta.name} ändern`);
+  dot.addEventListener('click', (e) => { e.stopPropagation(); soundColors.toggle(meta.id, dot); });
+  title.prepend(dot);
+  title.append(pen);
+  title.addEventListener('dblclick', (e) => { e.stopPropagation(); if (!e.target.closest('button')) renameSoundCard(meta.id); });
   return card;
 }
+
+// Farbauswahl unter dem Farbpunkt einer Karte. Liegt außerhalb der Karten, weil die bei jeder Änderung neu gezeichnet werden.
+const soundColors = (() => {
+  const box = document.createElement('div');
+  box.id = 'sound-colors';
+  box.className = 'ed-colors';
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', 'Farbe des Sounds');
+  box.hidden = true;
+  let id = null;
+  const dotOf = (sid) => soundList.querySelector(`.sound-card[data-id="${CSS.escape(sid)}"] .card-dot`);
+  const close = (focus) => {
+    const was = id;
+    id = null;
+    box.hidden = true;
+    if (focus && was) dotOf(was)?.focus({ preventScroll: true });
+  };
+  const choose = (color) => { colorSound(id, color); close(true); };
+  const swatches = COLORS.map((c) => {
+    const sw = document.createElement('button');
+    sw.type = 'button';
+    sw.className = 'swatch';
+    sw.style.background = c;
+    sw.title = 'Farbe';
+    sw.dataset.color = c;
+    sw.addEventListener('click', () => choose(c));
+    return sw;
+  });
+  const picker = document.createElement('input');
+  picker.type = 'color';
+  picker.className = 'swatch-picker';
+  picker.title = 'Eigene Farbe';
+  picker.addEventListener('change', () => { if (id) choose(picker.value); });
+  box.append(...swatches, picker);
+  document.body.appendChild(box);
+  document.addEventListener('pointerdown', (e) => { if (id && !box.contains(e.target) && !e.target.closest?.('.card-dot')) close(); }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !id) return;
+    e.stopPropagation(); // sonst ginge auch der offene Baustein zu
+    close(true);
+  }, true);
+  return {
+    toggle(sid, dot) {
+      if (id === sid) { close(); return; }
+      id = sid;
+      const color = dot.closest('.card').style.getPropertyValue('--c');
+      for (const sw of swatches) sw.classList.toggle('on', sw.dataset.color === color);
+      picker.value = color;
+      box.hidden = false;
+      const r = dot.getBoundingClientRect(), max = document.documentElement.clientWidth - box.offsetWidth - 8;
+      box.style.left = `${Math.max(8, Math.min(max, r.left - 12)) + window.scrollX}px`;
+      box.style.top = `${r.bottom + 6 + window.scrollY}px`;
+      swatches[0].focus({ preventScroll: true });
+    },
+  };
+})();
 
 // Name eines eigenen Sounds direkt auf seiner Karte ändern, ohne ihn dabei abzuspielen.
 function renameSoundCard(id) {

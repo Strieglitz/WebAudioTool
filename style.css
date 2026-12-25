@@ -732,6 +732,10 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.card-pen, .card-play) { flex: none; font: inherit; font-size: 13px; line-height: 1; color: #9aa3b8; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0.1rem 0.3rem; cursor: pointer; opacity: 0.55; }
 .card:hover :is(.card-pen, .card-play) { opacity: 1; }
+.card-dot { flex: none; align-self: center; width: 1rem; height: 1rem; padding: 0; background: var(--c); border: 2px solid #10121a; border-radius: 50%; box-shadow: 0 0 0 1px #5b6478; cursor: pointer; }
+.card-dot:hover { box-shadow: 0 0 0 2px #ffffff; }
+#sound-colors { position: absolute; z-index: 40; max-width: calc(100vw - 16px); padding: 0.55rem 0.7rem; background: #181c25; border: 1px solid #3a4152; border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); }
+#sound-colors[hidden] { display: none; }
 :is(.card-pen, .card-play):hover { color: #ffffff; border-color: #3a4152; background: #1f2330; }
 /* Kopf in der Farbe des Bausteins, genau wie in der Zeitleiste. */
 .card-title-row { margin: -0.6rem -0.7rem 0.4rem; padding: 0.25rem 0.4rem 0.25rem 0.7rem; color: #10121a; background: color-mix(in srgb, var(--c) 85%, transparent); border-radius: 7px 7px 0 0; }
