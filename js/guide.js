@@ -83,6 +83,7 @@ const SECTIONS = [
     { name: 'Sound-Ebene', rows: [
       ['Kästchen anklicken', 'Einzelnen Schlag direkt im Song setzen oder löschen. Vorher hineinzoomen'],
       ['Ziehen', 'Mehrere Kästchen auf einmal malen'],
+      ['▼ Sounds', 'Sound-Ebene minimieren. ► Sounds oder ein Klick auf den schmalen Streifen klappt sie wieder auf'],
       ['⤒ und +', 'Sound-Ebene nach oben / unten setzen, größer / kleiner machen'],
     ] },
   ] },
