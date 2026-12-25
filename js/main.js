@@ -18,7 +18,7 @@ import { Sound, NOTE_SEC } from './sounds.js';
 import { lengthFactor, tuneText } from './tune.js';
 import { SectionPanel } from './section-panel.js';
 import { addSectionAt, removeSection, sectionColor, sectionText } from './sections.js';
-import { Player } from './player.js';
+import { Player, trackOwner } from './player.js';
 import { Guide } from './guide.js';
 import { Reference } from './reference.js';
 import { KitPanel } from './kit-panel.js';
@@ -164,7 +164,11 @@ function renderHeads() {
     });
     head.dataset.id = t.id;
     head.appendChild(label);
-    if (song.tracks.length > 1) head.appendChild(trackDelete(t));
+    const tools = document.createElement('div');
+    tools.className = 'track-tools';
+    tools.append(trackMute(t, head));
+    if (song.tracks.length > 1) tools.append(trackDelete(t));
+    head.append(tools);
     heads.appendChild(head);
   }
   const add = document.createElement('button');
@@ -183,6 +187,30 @@ function renderHeads() {
   });
   heads.appendChild(add);
   if (song.soundLane.pos !== 'top') heads.appendChild(soundHead());
+}
+
+// Mute-Knopf einer Ebene. Gilt sofort, auch mitten im Ton, und wird mit dem Song gespeichert.
+function trackMute(t, head) {
+  const mute = document.createElement('button');
+  mute.type = 'button';
+  mute.className = 'mini-btn track-mute';
+  mute.textContent = 'M';
+  const show = () => {
+    mute.classList.toggle('on', !!t.muted);
+    mute.setAttribute('aria-pressed', String(!!t.muted));
+    mute.setAttribute('aria-label', `${t.name} stummschalten`);
+    mute.title = t.muted ? 'Ebene wieder anschalten' : 'Mute: Ebene stummschalten';
+    head.classList.toggle('muted-row', !!t.muted);
+  };
+  mute.addEventListener('click', () => {
+    if (t.muted) delete t.muted; else t.muted = true;
+    if (t.muted) sound.silence(trackOwner(t.id));
+    show();
+    changed();
+    timeline.requestDraw();
+  });
+  show();
+  return mute;
 }
 
 // Löschen-Knopf einer Ebene. Liegt etwas darauf, muss man zweimal klicken.

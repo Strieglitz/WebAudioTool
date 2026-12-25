@@ -832,7 +832,7 @@ export class Timeline {
       const speed = speedOf(clip);
       const { from, to } = cutOf(this.song, clip);
       if (cs > last || cs + (to - from) / speed < first) continue;
-      ctx.fillStyle = withAlpha(b.color, 0.55);
+      ctx.fillStyle = withAlpha(b.color, this._muted(clip) ? 0.15 : 0.55);
       for (const hit of b.hits) {
         if (hit.s < from - 1e-5 || hit.s >= to - 1e-5) continue;
         const s = cs + (hit.s - from) / speed;
@@ -948,6 +948,8 @@ export class Timeline {
     ctx.restore();
   }
 
+  _muted(clip) { return !!this.song.tracks[this.trackIndex.get(clip.track)]?.muted; }
+
   _drawClips(w) {
     const { ctx } = this;
     const hoverId = this.hover && this.hover.baustein;
@@ -966,6 +968,7 @@ export class Timeline {
       const sel = this.selection.has(clip) || (this.top?.carry && this.top.clips.some((c) => c.clip === clip)); // geht gerade mit seinem Abschnitt mit
       const dim = hoverId && hoverId !== clip.baustein && !sel;
       const isHover = hoverId === clip.baustein;
+      const alpha = this._muted(clip) ? 0.25 : dim ? 0.35 : 1; // stumme Ebenen sind blass
       // Gekürzt: der ganze Baustein wird an seiner Stelle gezeichnet, zu sehen ist nur der Ausschnitt.
       const { from, to } = cutOf(this.song, clip);
       const stepW = bw / (to - from), fullX = x0 - from * stepW, fullW = b.steps * stepW;
@@ -982,7 +985,7 @@ export class Timeline {
         ctx.restore();
       }
       ctx.save();
-      ctx.globalAlpha = dim ? 0.35 : 1;
+      ctx.globalAlpha = alpha;
       roundRect(ctx, x0, y, bw, h, Math.min(6, bw / 2));
       ctx.fillStyle = withAlpha(b.color, isHover || sel ? 0.42 : 0.26);
       ctx.fill();
@@ -1024,7 +1027,7 @@ export class Timeline {
 
       // Rahmen
       ctx.save();
-      ctx.globalAlpha = dim ? 0.35 : 1;
+      ctx.globalAlpha = alpha;
       roundRect(ctx, x0 + 0.5, y + 0.5, bw - 1, h - 1, Math.min(6, bw / 2));
       ctx.strokeStyle = isHover || sel ? '#ffffff' : withAlpha(b.color, 0.9);
       ctx.lineWidth = isHover ? 2 : 1;
@@ -1142,7 +1145,7 @@ export class Timeline {
     for (const clip of this.song.clips) {
       const b = this.song.bausteine[clip.baustein];
       const row = this.trackIndex.get(clip.track);
-      ctx.fillStyle = hoverId && hoverId !== clip.baustein ? withAlpha(b.color, 0.25) : b.color;
+      ctx.fillStyle = this._muted(clip) || (hoverId && hoverId !== clip.baustein) ? withAlpha(b.color, 0.25) : b.color;
       ctx.fillRect(clip.start * scale, 2 + band + row * rowH, Math.max(1, placeBeats(this.song, clip) * scale - 0.5), rowH - 1);
     }
     // sichtbarer Bereich

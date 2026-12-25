@@ -78,6 +78,7 @@ const SECTIONS = [
     { name: 'Ebenen', rows: [
       ['„+ Ebene“', 'Neue Ebene anlegen (links unter der letzten)'],
       ['Klick auf den Namen', 'Ebene umbenennen'],
+      ['„M“ neben dem Namen', 'Mute: Ebene stumm / wieder an, auch während der Song läuft. Stumme Ebenen sind blass'],
       ['✕ neben dem Namen', 'Ebene löschen (erscheint, wenn die Maus darauf steht)'],
     ] },
     { name: 'Sound-Ebene', rows: [
