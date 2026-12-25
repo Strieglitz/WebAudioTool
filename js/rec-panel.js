@@ -1,8 +1,9 @@
 // Fenster „Aufnahme“: mit dem Mikrofon aufnehmen, gleich anhören, Effekte ausprobieren. Erst „Speichern“ legt sie in die Bibliothek.
 // Zwei Ansichten: bereit (großer Aufnahme-Knopf) und anhören (Welle, Effekte, Speichern).
-// Gespeicherte Aufnahmen öffnen direkt die zweite. Die Aufnahme selbst wird nie verändert, nur ihre Effekte (fx.js).
+// Gespeicherte Aufnahmen und hochgeladene Klang-Dateien öffnen direkt die zweite. Die Aufnahme selbst wird nie verändert, nur ihre Effekte (fx.js).
 
-import { EFFECTS, FX_PRESETS, cleanFx, fxCut, randomFx, renderFx } from './fx.js';
+import { EFFECTS, FX_PRESETS, cleanFx, fadeCurve, fxCut, fxFades, randomFx, renderFx } from './fx.js';
+import { peakOf } from './dsp.js';
 import { drawWave } from './preview.js';
 import { encodeWav, findVoice, isSilent, listMics, normalizeTake, startRecording } from './recorder.js';
 import { MAX_SECONDS, NAME_MAX, freeName } from './samples.js';
@@ -10,7 +11,11 @@ import { lengthFactor, tuneText } from './tune.js';
 
 const DRAFT = 'rec_draft'; // Kennung, unter der die Aufnahme klingt, solange das Fenster offen ist
 const MIC_KEY = 'webaudiotool.mic';
-const LIVE_H = 150, RAW_H = 84, OUT_H = 110;
+const LIVE_H = 150, RAW_H = 130, OUT_H = 90;
+const ZOOM = 0.12, ZOOM_MIN = 0.3, ZOOM_MAX = 1.5; // Ansicht „Anfang“ und „Ende“: dieser Teil vom Ganzen, in Sekunden mindestens und höchstens
+const TAIL = 1.5;          // Sekunden, so viel hört man beim Bearbeiten in der Ansicht „Ende“
+const DOT_GAP = 16;        // px
+const PAD = 24;            // px links und rechts neben der Kurve, damit man die Griffe auch ganz am Rand gut trifft
 const GAP = 30;            // ms, so weit bleiben die Griffe auseinander
 const RAW_COLOR = '#8a93a8', OUT_COLOR = '#ffd166', REC_COLOR = '#ff4d6d';
 const STEPS_PER_BAR = 16;
@@ -25,7 +30,11 @@ export class RecPanel {
     this.onKey = (e) => this._key(e);
     dialog.addEventListener('close', () => this._closed());
     // Klick neben das Fenster schließt es, aber nicht mitten in der Aufnahme.
-    dialog.addEventListener('pointerdown', (e) => { if (e.target === dialog && !this.rec) dialog.close(); });
+    dialog.addEventListener('pointerdown', (e) => {
+      const r = dialog.getBoundingClientRect();
+      const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      if (e.target === dialog && outside && !this.rec) dialog.close();
+    });
     dialog.addEventListener('cancel', (e) => { if (this.rec) { e.preventDefault(); this._finish(); } });
     window.addEventListener('resize', () => { if (dialog.open && this.raw && !this.rec) this._draw(); });
   }
@@ -35,7 +44,8 @@ export class RecPanel {
     this.meta = meta;
     this.dialog.showModal();
     window.addEventListener('keydown', this.onKey, true);
-    if (meta) this._show(this.sound.takes[meta.id].raw, cleanFx(meta.fx));
+    // Eine Klang-Datei, die noch nie bearbeitet wurde, hat keine fx.
+    if (meta) this._show(this.sound.takes[meta.id]?.raw || this.sound.sampleBuffers[meta.id], cleanFx(meta.fx || { on: [], file: 1 }));
     else if (this.draft) this._show(this.draft.raw, this.draft.fx);
     else this._ready();
   }
@@ -64,7 +74,7 @@ export class RecPanel {
     const grip = this.raw && this.grips.find((g) => g.el === e.target);
     if (grip && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
-      grip.move(grip.ms + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 100 : 10));
+      grip.move(grip.ms + grip.dir * (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1) * (this.zoom ? 1 : 10));
       this._commit(true);
       return;
     }
@@ -199,11 +209,13 @@ export class RecPanel {
     this.fx = this.saved = fx;
     this.history = [];
     this.out = null;
-    const { meta } = this;
+    this.peak = peakOf(raw.getChannelData(0));
+    this._look('');
+    const { meta } = this, what = fx.file ? 'Sound' : 'Aufnahme';
     this._frameHtml(meta ? `„${meta.name}“ ändern` : 'Deine Aufnahme', `
       <div class="kit-listen">
         <button class="btn rec-once" type="button">► Anhören</button>
-        <button class="btn ghost rec-plain" type="button" title="Zum Vergleichen: die Aufnahme ohne Effekte">► Ohne Effekte</button>
+        <button class="btn ghost rec-plain" type="button" title="Zum Vergleichen: ohne Effekte">► Ohne Effekte</button>
         <button class="btn kit-loop" type="button" title="Läuft im Tempo durch. Änderungen hörst du sofort. (Leertaste)"></button>
         <button class="btn kit-beat" type="button" title="Dasselbe mit Kick und Hi-Hat dazu"></button>
         <span class="muted rec-tune"></span>
@@ -211,7 +223,8 @@ export class RecPanel {
         <button class="btn rec-again" type="button" title="Diese Aufnahme verwerfen und gleich noch einmal aufnehmen">● Neu aufnehmen</button>
         <button class="btn ghost rec-drop" type="button">Verwerfen</button>
       </div>
-      <div class="kit-view rec-raw"><canvas></canvas><span class="rec-label">Aufnahme · Griffe ziehen zum Zuschneiden</span></div>
+      <div class="kit-view rec-raw"><canvas></canvas><span class="rec-label">${what} · Grüne Griffe: zuschneiden · Weiße Punkte: ein- und ausfaden</span></div>
+      <div class="rec-zoom"><span class="muted">Ansicht</span></div>
       <div class="kit-view rec-out"><canvas title="Klicken: anhören"></canvas><span class="rec-label"></span><div class="sound-playhead" hidden></div></div>
       <div class="kit-starts"><span class="muted">Fertige Mischungen</span></div>
       <div class="kit-groups rec-fx"></div>
@@ -247,7 +260,7 @@ export class RecPanel {
       $('.kit-starts').appendChild(b);
       return b;
     };
-    const cut = () => ({ from: this.fx.from, to: this.fx.to });
+    const cut = () => ({ from: this.fx.from, to: this.fx.to, fadeIn: this.fx.fadeIn, fadeOut: this.fx.fadeOut });
     for (const p of FX_PRESETS) button(p.name, p.fx.on.length ? `Effekte wie bei „${p.name}“ einstellen` : 'Alle Effekte aus', () => this._jump({ ...this.fx, ...p.fx, ...cut() }));
     button('Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', () => this._jump(randomFx(this.fx)));
     this.undoBtn = button('↶ Zurück', 'Letzte Änderung zurücknehmen', () => this._undo());
@@ -255,6 +268,16 @@ export class RecPanel {
     this.cards = EFFECTS.map((e) => this._card(e));
     $('.rec-fx').append(...this.cards.map((c) => c.card));
     this.grips = this._grips($('.rec-raw'));
+    this.zoomBtns = [['', 'Ganz', 'Die ganze Kurve'], ['start', 'Anfang', 'Nah an den Anfang heran'], ['end', 'Ende', 'Nah an das Ende heran. Beim Bearbeiten hörst du dann nur den Schluss']].map(([zoom, text, title]) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn small ghost';
+      btn.textContent = text;
+      btn.title = title;
+      btn.addEventListener('click', () => { this._look(zoom); this._draw(); });
+      $('.rec-zoom').appendChild(btn);
+      return { zoom, btn };
+    });
 
     $('.kit-name').value = meta ? meta.name : freeName('Meine Aufnahme');
     const b = this.getBaustein();
@@ -263,7 +286,7 @@ export class RecPanel {
     if (offer) $('.kit-use span').textContent = `gleich in den Baustein „${b.name}“`;
     const use = () => offer && $('.kit-use input').checked;
     $('.kit-store').textContent = meta ? 'Änderungen speichern' : 'In Bibliothek speichern';
-    $('.kit-store').title = meta ? 'Gilt überall, wo du die Aufnahme benutzt, auch in anderen Songs' : 'Kommt in die Bibliothek unter „Eigene Sounds“';
+    $('.kit-store').title = meta ? 'Gilt überall, wo du den Sound benutzt, auch in anderen Songs' : 'Kommt in die Bibliothek unter „Eigene Sounds“';
     $('.kit-copy').hidden = !meta;
     $('.kit-copy').title = `„${meta?.name}“ bleibt, wie sie ist`;
     $('.kit-save').addEventListener('submit', (e) => { e.preventDefault(); this._save(meta?.id, use()); });
@@ -321,8 +344,9 @@ export class RecPanel {
     if (JSON.stringify(this.fx) !== JSON.stringify(this.saved)) this.history.push(this.saved);
     this.saved = this.fx;
     this.undoBtn.disabled = !this.history.length;
+    if (this.zoom) { this._look(this.zoom); this._draw(); } // die Ansicht folgt dem Schnitt
     if (this.player.playing) return;
-    if (restart || !this._sounding()) this.rendered.then((ok) => ok && this._play());
+    if (restart || !this._sounding()) this.rendered.then((ok) => ok && this._play(undefined, undefined, this.zoom === 'end' ? Math.max(0, this.out.body - TAIL) : 0));
   }
 
   _jump(fx) { this._set(fx); this._commit(true); }
@@ -374,10 +398,10 @@ export class RecPanel {
 
   _sounding() { return !!this.voice && this.voice.end > this.sound.now; }
 
-  _play(time = this.sound.now, buffer = this.out?.buffer) {
+  _play(time = this.sound.now, buffer = this.out?.buffer, offset = 0) {
     if (!buffer) return;
     this.voice?.stop(time);
-    this.voice = this.sound.playBuffer(DRAFT, buffer, time, 0, this.meta?.tune);
+    this.voice = this.sound.playBuffer(DRAFT, buffer, time, offset, this.meta?.tune);
     this.plain = buffer !== this.out.buffer;
     this._follow();
   }
@@ -455,17 +479,39 @@ export class RecPanel {
 
   _draw() {
     const w = this.$('.rec-raw').clientWidth;
-    const { raw, fx, out } = this;
+    const { raw, fx, out } = this, rw = w - 2 * PAD;
     const canvas = this.$('.rec-raw canvas');
-    drawWave(canvas, raw.getChannelData(0), RAW_COLOR, { w, h: RAW_H });
-    const cut = fxCut(fx, raw.duration);
-    const a = (cut.from / raw.duration) * w, b = (cut.to / raw.duration) * w;
+    const { from, to } = this.view, at = (sec) => ((sec - from) / (to - from)) * rw;
+    drawWave(canvas, raw.getChannelData(0).subarray(Math.round(from * raw.sampleRate), Math.round(to * raw.sampleRate)), RAW_COLOR, { w: rw, h: RAW_H, peak: this.peak });
+    const cut = fxCut(fx, raw.duration), fades = fxFades(fx, cut.to - cut.from);
+    const a = at(cut.from), b = at(cut.to), inEnd = at(cut.from + fades.in), outStart = at(cut.to - fades.out);
     const ctx = canvas.getContext('2d');
+    // Was wegfällt, ist dunkel: außerhalb der Griffe ganz, im Fade je nach Lautstärke.
     ctx.fillStyle = 'rgba(14, 16, 21, 0.78)';
-    ctx.fillRect(0, 0, a, RAW_H);
-    ctx.fillRect(b, 0, w - b, RAW_H);
-    this.grips[0].place(a, cut.from * 1000);
-    this.grips[1].place(b, cut.to * 1000);
+    for (let x = 0; x < rw; x++) {
+      const level = x < a || x > b ? 0 : x < inEnd ? fadeCurve((x - a) / (inEnd - a)) : x > outStart ? fadeCurve((b - x) / (b - outStart)) : 1;
+      const h = level ? ((1 - level) * RAW_H) / 2 : RAW_H;
+      ctx.fillRect(x, 0, 1, h);
+      if (level) ctx.fillRect(x, RAW_H - h, 1, h);
+    }
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    for (const [edge, full] of [[a, inEnd], [b, outStart]]) {
+      if (edge === full) continue;
+      ctx.beginPath();
+      for (let k = 0; k <= 40; k++) ctx.lineTo(edge + (full - edge) * (k / 40), 1 + ((1 - fadeCurve(k / 40)) * RAW_H) / 2);
+      ctx.stroke();
+    }
+    const [start, end, fadeIn, fadeOut] = this.grips;
+    start.place(a, cut.from * 1000);
+    end.place(b, cut.to * 1000);
+    // Ohne Fade liegen die Punkte ein Stück innen, damit man Griff und Punkt einzeln trifft.
+    fadeIn.place(Math.max(inEnd, a + DOT_GAP), fades.in * 1000);
+    fadeOut.place(Math.min(outStart, b - DOT_GAP), fades.out * 1000);
+    for (const { zoom, btn } of this.zoomBtns) {
+      btn.classList.toggle('active', zoom === this.zoom);
+      btn.setAttribute('aria-pressed', String(zoom === this.zoom));
+    }
     if (!out) return;
     const result = this.$('.rec-out canvas');
     drawWave(result, out.buffer.getChannelData(0), OUT_COLOR, { w, h: OUT_H, peak: 1 });
@@ -478,25 +524,38 @@ export class RecPanel {
     }
   }
 
+  // Welchen Teil der Aufnahme das Bild zeigt: '' = alles, sonst nah am Anfang oder Ende des Zuschnitts.
+  _look(zoom) {
+    const all = this.raw.duration, cut = fxCut(this.fx, all);
+    this.zoom = zoom;
+    const span = zoom ? Math.min(all, Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, all * ZOOM))) : all;
+    const from = zoom === 'start' ? cut.from - span * 0.3 : zoom === 'end' ? cut.to - span * 0.7 : 0;
+    this.view = { from: Math.max(0, Math.min(from, all - span)) };
+    this.view.to = this.view.from + span;
+  }
+
+  // Griffe für den Zuschnitt und Punkte für die Fades. dir: −1, wenn der Wert beim Ziehen nach links wächst.
   _grips(view) {
-    const make = (side, label, set) => {
+    const make = (cls, label, key, set, dir = 1) => {
       const el = document.createElement('div');
-      el.className = `kit-grip ${side}`;
+      el.className = cls;
       el.tabIndex = 0;
       el.setAttribute('role', 'slider');
       el.setAttribute('aria-label', label);
       el.setAttribute('aria-valuemin', '0');
       el.title = `${label}: ziehen. Doppelklick: zurücksetzen`;
+      const tag = cls.includes('rec-fade') && el.appendChild(document.createElement('span'));
       let grab = null;
       const grip = {
-        el, ms: 0,
+        el, dir, ms: 0,
         move: (ms) => this._set({ ...this.fx, ...set(ms, this.raw.duration * 1000) }),
         place: (x, ms) => {
           grip.ms = ms;
-          el.style.left = x + 'px';
+          el.style.left = PAD + x + 'px';
           el.setAttribute('aria-valuemax', String(Math.round(this.raw.duration * 1000)));
           el.setAttribute('aria-valuenow', String(Math.round(ms)));
           el.setAttribute('aria-valuetext', `${Math.round(ms)} ms`);
+          if (tag) tag.textContent = ms ? `${label} ${Math.round(ms)} ms` : label;
         },
       };
       el.addEventListener('pointerdown', (e) => {
@@ -509,18 +568,22 @@ export class RecPanel {
       el.addEventListener('pointermove', (e) => {
         if (!grab || (!grab.moved && e.clientX === grab.x)) return;
         grab.moved = true;
-        grip.move(grab.ms + ((e.clientX - grab.x) / view.clientWidth) * this.raw.duration * 1000);
+        grip.move(grab.ms + dir * ((e.clientX - grab.x) / (view.clientWidth - 2 * PAD)) * (this.view.to - this.view.from) * 1000);
       });
       const drop = () => { const { moved } = grab || {}; grab = null; if (moved) this._commit(true); };
       el.addEventListener('pointerup', drop);
       el.addEventListener('pointercancel', drop);
-      el.addEventListener('dblclick', () => this._jump({ ...this.fx, [side === 'start' ? 'from' : 'to']: undefined }));
+      el.addEventListener('dblclick', () => this._jump({ ...this.fx, [key]: undefined }));
       view.appendChild(el);
       return grip;
     };
+    const room = () => { const { from, to } = fxCut(this.fx, this.raw.duration); return (to - from) * 1000; };
     return [
-      make('start', 'Anfang', (ms, all) => ({ from: Math.max(0, Math.min(ms, (this.fx.to ?? all) - GAP, all - GAP)) })),
-      make('end', 'Ende', (ms, all) => ({ to: ms >= all ? undefined : Math.max(ms, (this.fx.from || 0) + GAP) })),
+      make('kit-grip start', 'Anfang', 'from', (ms, all) => ({ from: Math.max(0, Math.min(ms, (this.fx.to ?? all) - GAP, all - GAP)) })),
+      make('kit-grip end', 'Ende', 'to', (ms, all) => ({ to: ms >= all ? undefined : Math.max(ms, (this.fx.from || 0) + GAP) })),
+      // Ein Fade reicht höchstens bis zum anderen.
+      make('kit-handle rec-fade', 'Fade-in', 'fadeIn', (ms) => ({ fadeIn: Math.min(ms, room() - (this.fx.fadeOut || 0)) })),
+      make('kit-handle rec-fade end', 'Fade-out', 'fadeOut', (ms) => ({ fadeOut: Math.min(ms, room() - (this.fx.fadeIn || 0)) }), -1),
     ];
   }
 
@@ -539,7 +602,7 @@ export class RecPanel {
     if (!id) name = freeName(name);
     this.$('.rec-problem').textContent = '';
     try {
-      await this.onSave({ id, name, raw, fx, use, tune: meta?.tune, bytes: id ? undefined : encodeWav(raw.getChannelData(0), raw.sampleRate) });
+      await this.onSave({ id, name, raw, fx, use, tune: meta?.tune, copyOf: meta?.id, bytes: meta ? undefined : encodeWav(raw.getChannelData(0), raw.sampleRate) });
       if (!meta) this.draft = null;
       this.raw = null; // gespeichert: beim Schließen nicht als Entwurf merken
       this.dialog.close();

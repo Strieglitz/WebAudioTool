@@ -10,7 +10,7 @@ const NAME_MAX = 24;
 
 // id, name, color: der Sound. scope: Text, wofür die Regler gelten. before: Regler, die schon darunter liegen (die der Spur bei einem Schlag).
 // hits: Leiste zum Auswählen eines einzelnen Schlags, steht unter der Überschrift.
-// build: { text, title, open } für den Knopf zum Umbauen, nur bei Sounds aus dem Baukasten und bei Aufnahmen.
+// build: { text, title, open } für den Knopf zum Umbauen, nur bei Sounds aus dem Baukasten, Aufnahmen und Klang-Dateien.
 // get/set: die Regler selbst. listen: einmal anspielen. onSave(tune, name): speichern, gibt einen Hinweis-Text zurück.
 export function tunePanel({ hits, id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, build, onClose }) {
   const el = document.createElement('div');

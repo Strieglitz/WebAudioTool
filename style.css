@@ -1067,7 +1067,13 @@ label.kit-group-head { cursor: pointer; }
 .rec-mic select { max-width: 18rem; }
 .rec-gap { flex: 1; }
 .rec-raw, .rec-out { margin-bottom: 0.5rem; }
-.rec-raw canvas { cursor: default; }
+.rec-raw canvas { margin: 0 24px; cursor: default; }
+/* Punkte zum Ein- und Ausfaden, mit Beschriftung nach innen. */
+.rec-fade { top: 15px; cursor: ew-resize; }
+.rec-fade:focus-visible { outline: 2px solid #7ee0a1; }
+.rec-fade.end span { left: auto; right: 20px; }
+.rec-raw .rec-label { top: auto; bottom: 4px; }
+.rec-zoom { display: flex; align-items: center; gap: 0.4rem; font-size: 13px; }
 .rec-label { position: absolute; left: 26px; top: 4px; padding: 0 0.35rem; font-size: 11px; line-height: 17px; color: #c7cddb; background: rgba(14, 16, 21, 0.75); border-radius: 4px; pointer-events: none; }
 .rec-out .rec-label { left: 4px; }
 .rec-fx { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); align-items: start; }

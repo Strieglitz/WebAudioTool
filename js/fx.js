@@ -1,7 +1,9 @@
-// Effekte für Aufnahmen. Die Aufnahme selbst bleibt immer, wie sie ist: gespeichert werden nur die Einstellungen (fx),
+// Effekte und Zuschnitt für Aufnahmen und hochgeladene Klang-Dateien. Die Aufnahme selbst bleibt immer, wie sie ist: gespeichert werden nur die Einstellungen (fx),
 // und daraus wird der fertige Klang ausgerechnet (renderFx). Deshalb lassen sich Effekte jederzeit ändern oder ausschalten.
 //
-// fx: { on: [eingeschaltete Effekte], ein Wert pro Regler, from, to: Zuschnitt in ms (fehlt = ganze Aufnahme) }
+// fx: { on: [eingeschaltete Effekte], ein Wert pro Regler, from, to: Zuschnitt in ms (fehlt = ganze Aufnahme),
+//       fadeIn, fadeOut: so viele ms ein- und ausfaden (fehlt = gar nicht),
+//       file: 1 bei hochgeladenen Dateien. Die behalten ihre Lautstärke und beide Seiten (links und rechts). }
 //
 // Es gibt zwei Sorten Effekte:
 //   - prepare(): braucht die ganze Aufnahme am Stück (rückwärts, höher/tiefer, stottern),
@@ -83,15 +85,20 @@ export function cleanFx(fx) {
   const from = Number.isFinite(fx?.from) ? Math.max(0, Math.round(fx.from)) : 0;
   if (from) out.from = from;
   if (Number.isFinite(fx?.to)) out.to = Math.max(from + MIN_CUT, Math.round(fx.to));
+  for (const key of ['fadeIn', 'fadeOut']) {
+    const v = Number.isFinite(fx?.[key]) ? Math.min(MAX_SECONDS * 1000, Math.round(fx[key])) : 0;
+    if (v > 0) out[key] = v;
+  }
+  if (fx?.file) out.file = 1;
   return out;
 }
 
 const pitchFactor = (fx) => Math.pow(2, fx.pitch / 12);
 
-// Zwei bis drei zufällige Effekte mit zufälligen Werten. Der Zuschnitt bleibt.
-export function randomFx({ from, to }) {
+// Zwei bis drei zufällige Effekte mit zufälligen Werten. Zuschnitt und Fades bleiben.
+export function randomFx({ from, to, fadeIn, fadeOut, file }) {
   const on = EFFECTS.map((e) => e.id).sort(() => Math.random() - 0.5).slice(0, 2 + Math.floor(Math.random() * 2));
-  const out = { on, from, to };
+  const out = { on, from, to, fadeIn, fadeOut, file };
   // Nicht ganz an die Ränder, dort klingt vieles nach gar nichts oder nur noch nach Krach.
   for (const { key, min, max } of KNOBS) out[key] = min + (max - min) * (0.15 + Math.random() * 0.7);
   return cleanFx(out);
@@ -107,49 +114,78 @@ export function fxCut({ from = 0, to = Infinity }, seconds) {
   return { from: start, to: Math.min(seconds, Math.max(start + min, to / 1000)) };
 }
 
+// Fades in Sekunden für einen Klang, der nach dem Zuschneiden `seconds` lang ist. Sie überlappen sich nie.
+export function fxFades({ fadeIn = 0, fadeOut = 0 }, seconds) {
+  const out = Math.min(fadeOut / 1000, seconds);
+  return { in: Math.min(fadeIn / 1000, seconds - out), out };
+}
+
+// Lautstärke im Fade, x läuft von 0 (Rand) bis 1. Oben und unten rund, damit man keinen Knick hört.
+export const fadeCurve = (x) => 0.5 - 0.5 * Math.cos(Math.PI * x);
+
 // Fertigen Klang ausrechnen. raw: AudioBuffer der Aufnahme. Gibt { buffer, body } zurück,
 // body = Länge in Sekunden ohne das, was Echo und Hall hinten anhängen.
 export async function renderFx(raw, fx, tempo) {
   const rate = raw.sampleRate;
   const secPerStep = 60 / tempo / 4;
-  const data = prepare(raw, fx, secPerStep);
-  const body = data.length / rate;
+  const cut = cutOut(raw, fx);
+  const sides = prepare(cut, fx, secPerStep, rate);
+  const length = sides[0].length, body = length / rate;
+  // Hochgeladene Datei ohne Effekte: nur zugeschnitten, sonst genau wie das Original.
+  if (fx.file && !fx.on.length) {
+    const buffer = new AudioBuffer({ numberOfChannels: sides.length, length, sampleRate: rate });
+    sides.forEach((d, c) => buffer.copyToChannel(d, c));
+    return { buffer, body };
+  }
   // Hall und Chor klingen erst mit zwei verschiedenen Seiten breit.
-  const channels = fx.on.includes('room') || fx.on.includes('choir') ? 2 : 1;
+  const channels = sides.length > 1 || fx.on.includes('room') || fx.on.includes('choir') ? 2 : 1;
   const seconds = Math.min(Math.max(MAX_SECONDS, body), body + fxTail(fx, secPerStep));
   const ctx = new OfflineAudioContext(channels, Math.max(1, Math.ceil(seconds * rate)), rate);
   // Erst füllen, dann zuweisen: Firefox übernimmt den Inhalt beim Zuweisen, was danach kommt, bleibt stumm.
-  const dry = ctx.createBuffer(1, data.length, rate);
-  dry.copyToChannel(data, 0);
+  const dry = ctx.createBuffer(sides.length, length, rate);
+  sides.forEach((d, c) => dry.copyToChannel(d, c));
   const src = ctx.createBufferSource();
   src.buffer = dry;
   connectFx(ctx, src, fx, secPerStep).connect(ctx.destination);
   src.start(0);
-  return { buffer: finish(await ctx.startRendering()), body };
+  return { buffer: finish(await ctx.startRendering(), fx.file && loudestSide(cut, rate)), body };
 }
 
 // ---------- Effekte, die die ganze Aufnahme brauchen ----------
 
-function prepare(raw, fx, secPerStep) {
+// Zugeschnitten und mit Fades, ein Feld pro Seite: eins bei Aufnahmen, bei Dateien auch zwei.
+function cutOut(raw, fx) {
   const rate = raw.sampleRate;
-  const cut = fxCut(fx, raw.duration);
-  let d = raw.getChannelData(0).slice(Math.round(cut.from * rate), Math.max(1, Math.round(cut.to * rate)));
-  if (fx.on.includes('drive') || fx.on.includes('robot')) quietGaps(d, rate);
-  fade(d, rate, 0.002, 0.008);
-  if (fx.on.includes('reverse')) d.reverse();
-  if (fx.on.includes('pitch')) d = shift(d, pitchFactor(fx), fx.fast / 100, rate);
-  if (fx.on.includes('choir') && fx.octave) {
-    const high = shift(d, 2, 1, rate), amount = (fx.octave / 100) * 0.9;
-    d = d.map((v, i) => v + (high[i] || 0) * amount);
+  const { from, to } = fxCut(fx, raw.duration);
+  const sides = Array.from({ length: fx.file ? Math.min(2, raw.numberOfChannels) : 1 }, (_, c) => raw.getChannelData(c)
+    .slice(Math.round(from * rate), Math.max(1, Math.round(to * rate))));
+  // Ganz kurz abrunden, damit der Schnitt nicht knackt. Unberührte Ränder einer Datei bleiben, wie sie sind.
+  const secIn = fx.file && !from ? 0 : 0.002, secOut = fx.file && to >= raw.duration ? 0 : 0.008;
+  const fades = fxFades(fx, to - from);
+  for (const d of sides) {
+    if (fx.on.includes('drive') || fx.on.includes('robot')) quietGaps(d, rate);
+    fade(d, rate, secIn, secOut);
+    fade(d, rate, fades.in, fades.out, fadeCurve);
   }
-  if (fx.on.includes('stutter')) d = stutter(d, fx.times, Math.round(fx.chop * secPerStep * rate), rate);
-  return d;
+  return sides;
 }
 
-function fade(d, rate, secIn, secOut) {
+function prepare(cut, fx, secPerStep, rate) {
+  let sides = cut;
+  if (fx.on.includes('reverse')) sides = sides.map((d) => d.slice().reverse());
+  if (fx.on.includes('pitch')) sides = shift(sides, pitchFactor(fx), fx.fast / 100, rate);
+  if (fx.on.includes('choir') && fx.octave) {
+    const high = shift(sides, 2, 1, rate), amount = (fx.octave / 100) * 0.9;
+    sides = sides.map((d, c) => d.map((v, i) => v + (high[c][i] || 0) * amount));
+  }
+  if (fx.on.includes('stutter')) sides = sides.map((d) => stutter(d, fx.times, Math.round(fx.chop * secPerStep * rate), rate));
+  return sides;
+}
+
+function fade(d, rate, secIn, secOut, curve = (x) => x) {
   const a = Math.min(d.length, Math.round(secIn * rate)), b = Math.min(d.length, Math.round(secOut * rate));
-  for (let i = 0; i < a; i++) d[i] *= i / a;
-  for (let i = 0; i < b; i++) d[d.length - 1 - i] *= i / b;
+  for (let i = 0; i < a; i++) d[i] *= curve(i / a);
+  for (let i = 0; i < b; i++) d[d.length - 1 - i] *= curve(i / b);
 }
 
 // Verzerrung macht auch das Zimmer-Rauschen laut. Deshalb wird es in den Pausen vorher leise gedreht.
@@ -166,10 +202,10 @@ function quietGaps(d, rate) {
 
 // Höhe und Tempo unabhängig voneinander: erst in die Länge ziehen (oder stauchen), dann schneller (oder langsamer) abspielen.
 // Passen beide zusammen, reicht das Abspielen. Das klingt am saubersten.
-function shift(d, pitch, fast, rate) {
+function shift(sides, pitch, fast, rate) {
   const long = pitch / fast;
-  if (Math.abs(long - 1) > 0.02) d = stretch(d, long, rate);
-  return pitch === 1 ? d : playFaster(d, pitch, rate);
+  if (Math.abs(long - 1) > 0.02) sides = stretch(sides, long, rate);
+  return pitch === 1 ? sides : sides.map((d) => playFaster(d, pitch, rate));
 }
 
 // Schneller abspielen macht höher und kürzer, langsamer (factor < 1) tiefer und länger, wie bei einer Schallplatte.
@@ -190,10 +226,11 @@ function playFaster(d, factor, rate) {
 }
 
 // Länger oder kürzer bei gleicher Tonhöhe: kurze Stücke überlappend neu aneinanderlegen.
-// Jedes Stück wird ein wenig verschoben, bis seine Welle an die vorige passt.
-function stretch(d, factor, rate) {
+// Jedes Stück wird ein wenig verschoben, bis seine Welle an die vorige passt, links und rechts gleich weit.
+function stretch(sides, factor, rate) {
+  const d = sides.length > 1 ? sides[0].map((v, i) => (v + sides[1][i]) / 2) : sides[0];
   const hop = Math.round(0.02 * rate), size = hop * 2, search = Math.round(0.01 * rate);
-  const out = new Float32Array(Math.ceil(d.length * factor));
+  const length = Math.ceil(d.length * factor), out = sides.map(() => new Float32Array(length));
   const win = Float32Array.from({ length: size }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size));
   const match = (pos, next, jump) => {
     let sum = 0, energy = 1e-9;
@@ -205,7 +242,7 @@ function stretch(d, factor, rate) {
     return sum / Math.sqrt(energy);
   };
   let pos = -hop;
-  for (let at = -hop; at < out.length; at += hop) {
+  for (let at = -hop; at < length; at += hop) {
     if (at >= 0) {
       const next = pos + hop, middle = Math.round(at / factor);
       const best = (from, to, by, jump) => {
@@ -222,7 +259,9 @@ function stretch(d, factor, rate) {
         pos = best(rough - 5, rough + 5, 1, 3);
       } else pos = 0;
     }
-    for (let i = Math.max(0, -at); i < size && at + i < out.length; i++) out[at + i] += (d[pos + i] || 0) * win[i];
+    sides.forEach((side, c) => {
+      for (let i = Math.max(0, -at); i < size && at + i < length; i++) out[c][at + i] += (side[pos + i] || 0) * win[i];
+    });
   }
   return out;
 }
@@ -393,14 +432,17 @@ export function roomSound(ctx, seconds) {
   return buffer;
 }
 
+const loudestSide = (sides, rate) => Math.max(...sides.map((d) => loudest(d, rate)));
+
 // Stille am Ende weg und auf eine gute Lautstärke bringen. Verzerrtes klingt lauter, deshalb zählt nicht nur der höchste Ausschlag.
-function finish(buffer) {
+// loud: so laut war die hochgeladene Datei, dann bleibt es dabei.
+function finish(buffer, loud = 0) {
   const rate = buffer.sampleRate;
   const sides = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
   const peak = Math.max(...sides.map(peakOf));
   let end = buffer.length;
   while (end > 1 && sides.every((d) => Math.abs(d[end - 1]) < peak * 0.003)) end--;
-  const level = peak < 1e-4 ? 1 : Math.min(0.9 / peak, 0.35 / Math.max(...sides.map((d) => loudest(d, rate))));
+  const level = peak < 1e-4 ? 1 : Math.min((loud ? 1 : 0.9) / peak, (loud || 0.35) / loudestSide(sides, rate));
   const out = new AudioBuffer({ numberOfChannels: sides.length, length: end, sampleRate: rate });
   sides.forEach((d, c) => {
     const o = out.getChannelData(c);

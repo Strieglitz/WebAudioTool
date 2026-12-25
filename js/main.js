@@ -516,7 +516,7 @@ const editor = new Editor({
   onSaveSound: (id, tune, name) => saveTunedSound(id, tune, name),
   onBuildSound: (id) => {
     const meta = listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
-    if (meta.fx) openRecorder(meta); else openKit(meta);
+    if (meta.kit) openKit(meta); else openRecorder(meta);
   },
   onRecord: () => openRecorder(),
   onLayout: () => along.layout(),
@@ -591,7 +591,7 @@ async function uploadFiles(files, toSong) {
   const names = done.map((n) => `„${n}"`).join(', ');
   note(toSong
     ? `✓ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek und ${done.length > 1 ? 'sind Zeilen' : 'ist eine Zeile'} im Raster.`
-    : `✓ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek.`);
+    : `✓ ${names} ${done.length > 1 ? 'liegen' : 'liegt'} jetzt in der Sound-Bibliothek. Zuschneiden und ausfaden: „Edit“ auf der Karte.`);
 }
 
 const findSound = (id) => DRUM_BY_ID[id] || SYNTH_BY_ID[id] || listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
@@ -802,19 +802,21 @@ const recPanel = new RecPanel({
   onLeave: () => soundNote('Deine Aufnahme ist noch nicht gespeichert. Sie wartet unter „Eigene Sounds“ bei „Sounds aufnehmen“, bis du die Seite schließt.'),
 });
 
-// meta: gespeicherte Aufnahme zum Ändern, fehlt = neue.
+// meta: gespeicherte Aufnahme oder Klang-Datei zum Ändern, fehlt = neue Aufnahme.
 async function openRecorder(meta) {
-  if (meta && !(await soundBuffer(meta.id, cleanFx(meta.fx)))) { soundNote(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`); return; }
+  if (meta && !(await soundBuffer(meta.id, meta.fx && cleanFx(meta.fx)))) { soundNote(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`); return; }
   recPanel.open(meta);
   updateTransport();
 }
 
-// Aufnahme speichern. Mit id: nur die Effekte ändern, überall wo sie benutzt wird. Sonst kommt bytes (die Aufnahme ohne Effekte) dazu.
-async function saveRecording({ id, bytes, raw, fx, name, tune, use }) {
+// Aufnahme speichern. Mit id: nur die Effekte ändern, überall wo sie benutzt wird. Sonst kommt bytes (die Aufnahme ohne Effekte) dazu,
+// oder copyOf: der Sound, dessen Klang-Datei die neue auch bekommt.
+async function saveRecording({ id, bytes, copyOf, raw, fx, name, tune, use }) {
   const isNew = !id;
   id ||= newSampleId();
   if (isNew) {
-    try { await putSampleData(id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für die Aufnahme.'); }
+    if (copyOf) bytes = await getSampleData(copyOf);
+    try { await putSampleData(id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für den Sound.'); }
   }
   const buffer = await sound.setTake(id, raw, fx);
   const meta = soundMeta({ id, name, color: findSound(id)?.color, tune, fx, edited: Date.now(), ...shapeOf(buffer) });
@@ -2061,16 +2063,17 @@ function ownCard(meta) {
   if (meta.tune) {
     const tip = document.createElement('div');
     tip.className = 'sound-tip';
-    tip.textContent = `${source ? source.name : meta.kit ? 'Baukasten' : meta.fx ? 'Aufnahme' : 'Klang-Datei'}: ${tuneText(meta.tune)}`;
+    tip.textContent = `${source ? source.name : meta.kit ? 'Baukasten' : meta.fx && !meta.fx.file ? 'Aufnahme' : 'Klang-Datei'}: ${tuneText(meta.tune)}`;
     foot.before(tip);
   }
-  if (meta.kit || meta.fx) {
+  if (meta.kit || !meta.base) {
+    const mic = meta.fx && !meta.fx.file;
     const build = document.createElement('button');
     build.type = 'button';
     build.className = 'mini-btn sound-use';
     build.textContent = 'Edit';
-    build.title = meta.kit ? 'Im Baukasten umbauen' : 'Effekte und Zuschnitt dieser Aufnahme ändern';
-    build.setAttribute('aria-label', meta.kit ? `${meta.name} umbauen` : `Effekte von ${meta.name} ändern`);
+    build.title = meta.kit ? 'Im Baukasten umbauen' : mic ? 'Effekte und Zuschnitt dieser Aufnahme ändern' : 'Zuschneiden, ein- und ausfaden, Effekte';
+    build.setAttribute('aria-label', meta.kit ? `${meta.name} umbauen` : mic ? `Effekte von ${meta.name} ändern` : `${meta.name} zuschneiden`);
     build.addEventListener('click', (e) => { e.stopPropagation(); if (meta.kit) openKit(meta); else openRecorder(meta); });
     foot.appendChild(build);
   }

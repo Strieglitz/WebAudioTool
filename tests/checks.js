@@ -1778,6 +1778,130 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true }); }
   },
 
+  'Hochgeladenen Sound zuschneiden und ausfaden': async (page) => {
+    const dir = await mkdtemp(join(tmpdir(), 'wat-'));
+    try {
+      const file = join(dir, 'Schnipsel.wav');
+      await writeFile(file, sineWav(44100, 2));
+      await (await page.$('#sound-file')).uploadFile(file);
+      await page.waitForSelector('#sound-list .sound-card .sound-len');
+      // Der Sound steckt schon im Song, bevor er bearbeitet wird.
+      await press(page, 'in Song', '#sound-list');
+      const entry = async () => ({
+        lib: await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1'))),
+        song: (await saved(page)).samples,
+      });
+      const before = await entry();
+      assert.equal(before.song.length, 1);
+      const open = async () => {
+        await press(page, 'Edit', '#sound-list');
+        await page.waitForFunction(() => /\d s/.test(document.querySelector('.rec-out .rec-label')?.textContent));
+      };
+      const drag = async (sel, dx) => {
+        const r = await (await page.$(sel)).boundingBox();
+        const x = r.x + r.width / 2, y = r.y + r.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + dx, y, { steps: 5 });
+        await page.mouse.up();
+      };
+      const value = (sel) => page.$eval(sel, (el) => Number(el.getAttribute('aria-valuenow')));
+      const START = '.rec-raw .kit-grip.start', END = '.rec-raw .kit-grip.end', IN = '.rec-fade:not(.end)', OUT = '.rec-fade.end';
+
+      await open();
+      assert.equal(await seconds(page), 2);
+      const width = await page.$eval('.rec-raw canvas', (el) => el.clientWidth);
+      await quiet(page, 'vor dem Schneiden');
+      await hears(page, 'Nach dem Schneiden', () => drag(START, width / 4)); // 0,5 s
+      await drag(END, -width / 4);
+      await drag(OUT, -width / 8);  // 0,25 s
+      await drag(IN, width / 16);   // 0,125 s
+      const near = async (sel, want, tol = 12) => assert.ok(Math.abs(await value(sel) - want) <= tol, `${sel}: ${await value(sel)} statt ${want}`);
+      await near(START, 500);
+      await near(END, 1500);
+      await near(OUT, 250);
+      await near(IN, 125);
+      await page.waitForFunction(() => document.querySelector('.rec-out .rec-label').textContent.includes('1,0 s'));
+
+      // Nah am Ende: derselbe Weg mit der Maus ist viel weniger Zeit, und die Pfeiltasten gehen in einzelnen Millisekunden.
+      const end = await value(END);
+      await press(page, 'Ende', '.rec-zoom');
+      await drag(END, 40);
+      const fine = await value(END) - end;
+      assert.ok(fine > 5 && fine < 25, `40 Pixel sind ${fine} ms`);
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await value(END), end + fine - 1);
+      await press(page, 'Zurück', '#rec');
+      assert.equal(await value(END), end + fine);
+      await press(page, 'Ganz', '.rec-zoom');
+
+      // Eine fertige Mischung ändert den Zuschnitt nicht.
+      await press(page, 'Halle', '#rec .kit-starts');
+      await near(OUT, 250);
+      await press(page, 'Ohne', '#rec .kit-starts');
+
+      // Schließen ohne Speichern ändert nichts.
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await entry(), before);
+
+      await open();
+      await drag(END, -width / 2);
+      await page.click('#rec .kit-store');
+      await page.waitForFunction(() => !document.querySelector('#rec').open);
+      const after = await entry();
+      assert.ok(Math.abs(after.lib[0].fx.to - 1000) < 12);
+      assert.deepEqual(after.song[0].fx, after.lib[0].fx, 'der Song hat noch den alten Stand');
+      await page.waitForFunction(() => document.querySelector('#sound-list .sound-len')?.textContent === '1,0 s');
+
+      // Ein Song, der noch den Stand vor dem Schneiden gespeichert hat, zieht beim Laden nach. Das Original ist noch ganz da.
+      await page.evaluate((samples) => {
+        window.addEventListener('pagehide', () => {
+          const key = `webaudiotool.song.${JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current}`;
+          localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), samples }));
+        });
+      }, before.song);
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector('#sound-list .sound-len')?.textContent === '1,0 s');
+      await hears(page, 'Geschnittener Sound', () => page.click('#sound-list .sound-card .card-title'));
+      await open();
+      await near(END, 1000);
+      await page.click(END, { count: 2 });
+      await page.waitForFunction(() => document.querySelector('.rec-out .rec-label').textContent.includes('2,0 s'));
+      await drag(END, -width / 4);
+      await press(page, 'Als neuen Sound speichern', '#rec');
+      await page.waitForFunction(() => [...document.querySelectorAll('#sound-list .sound-len')].map((el) => el.textContent).sort().join() === '1,0 s,1,5 s');
+    } finally { await rm(dir, { recursive: true }); }
+  },
+
+  'Zuschneiden lässt Lautstärke und Stereo einer Datei in Ruhe': async (page) => {
+    const r = await page.evaluate(async () => {
+      const { cleanFx, renderFx } = await import('./js/fx.js');
+      const rate = 44100, raw = new AudioBuffer({ numberOfChannels: 2, length: rate, sampleRate: rate });
+      for (let c = 0; c < 2; c++) {
+        const d = raw.getChannelData(c);
+        for (let i = 0; i < rate; i++) d[i] = (c ? 0.05 : 0.2) * Math.cos((2 * Math.PI * 220 * i) / rate);
+      }
+      const render = async (fx) => {
+        const { buffer } = await renderFx(raw, cleanFx({ on: [], file: 1, ...fx }), 150);
+        const sides = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+        const peak = (from, to) => sides.map((d) => Math.max(...d.slice(from * rate, to * rate).map(Math.abs)));
+        return { buffer, sides, peak };
+      };
+      const same = (await render({})).sides.every((d, c) => d.length === rate && d.every((v, i) => v === raw.getChannelData(c)[i]));
+      const faded = await render({ from: 100, to: 900, fadeOut: 400 });
+      const wet = {};
+      for (const on of ['drive', 'pitch', 'reverse', 'choir', 'stutter']) wet[on] = (await render({ on: [on] })).peak(0.2, 0.4);
+      return { same, length: faded.buffer.duration, full: faded.peak(0.1, 0.3), half: faded.peak(0.595, 0.605), end: faded.peak(0.79, 0.8), wet };
+    });
+    assert.ok(r.same, 'ohne Änderung klingt die Datei anders als das Original');
+    assert.ok(Math.abs(r.length - 0.8) < 0.001);
+    const close = (is, want) => is.every((v, i) => Math.abs(v - want[i]) < 0.01);
+    assert.ok(close(r.full, [0.2, 0.05]) && close(r.half, [0.1, 0.025]) && close(r.end, [0, 0]), JSON.stringify(r));
+    for (const [name, [left, right]] of Object.entries(r.wet)) {
+      assert.ok(left > 0.08 && left < 0.5 && right < left * 0.8, `${name}: links ${left}, rechts ${right}`);
+    }
+  },
+
   'Eigene Sounds mit ✎ umbenennen, ohne sie abzuspielen': async (page) => {
     const names = () => page.$$eval('#sound-list .sound-card .card-name', (all) => all.map((el) => el.textContent.replace('◆ ', '')).sort());
     const pen = async (name) => {
