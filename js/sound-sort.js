@@ -3,12 +3,13 @@
 
 const SORT_KEY = 'webaudiotool.soundSort';
 
-// up/down: was zuerst kommt, normal und umgedreht.
+// up/down: was zuerst kommt, aufsteigend und absteigend. start: was der erste Klick nimmt, fehlt = up.
 const SORTS = {
   added: { up: 'Älteste zuerst', down: 'Neueste zuerst' },
   color: { up: 'Nach Farbton, von Rot bis Pink, Weiß und Grau am Ende', down: 'Nach Farbton umgekehrt, Weiß und Grau zuerst' },
   name: { up: 'Von A bis Z', down: 'Von Z bis A' },
   length: { up: 'Kürzeste zuerst', down: 'Längste zuerst' },
+  song: { up: 'Nicht benutzte zuerst, häufigste ganz hinten', down: 'Häufigste im Song zuerst, nicht benutzte ganz hinten', start: 'down' },
 };
 
 // Platz einer Farbe (#rrggbb) im Farbkreis: Rot vorn, dann Orange bis Pink. Weiß und Grau haben keinen Farbton und stehen dahinter.
@@ -25,9 +26,10 @@ const COMPARE = {
   color: (a, b) => hueRank(a.color) - hueRank(b.color) || a.color.localeCompare(b.color),
   name: byName,
   length: (a, b) => a.seconds - b.seconds,
+  song: (a, b) => a.uses - b.uses,
 };
 
-// sounds: [{ id, name, color, seconds }] in der Reihenfolge des Hinzufügens. Gleiche bleiben in dieser Reihenfolge,
+// sounds: [{ id, name, color, seconds, uses }] in der Reihenfolge des Hinzufügens. uses: wie oft im Song, -1 = gar nicht darin. Gleiche bleiben in dieser Reihenfolge,
 // Sounds ohne bekannte Länge stehen beim Sortieren nach Länge immer hinten.
 export function sortSounds(sounds, by, down) {
   if (by === 'added') return down ? [...sounds].reverse() : [...sounds];
@@ -46,15 +48,15 @@ export function soundSort({ root, onSort, onFilter }) {
 
   const labels = buttons.map((b) => b.textContent);
   const show = () => buttons.forEach((b, i) => {
-    const on = b.dataset.sort === by, { up, down: back } = SORTS[b.dataset.sort];
+    const on = b.dataset.sort === by, { up, down: back, start } = SORTS[b.dataset.sort];
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
     b.textContent = on ? `${labels[i]} ${down ? '↓' : '↑'}` : labels[i];
-    b.title = on ? `${down ? back : up}. Noch ein Klick dreht die Reihenfolge um.` : up;
+    b.title = on ? `${down ? back : up}. Noch ein Klick dreht die Reihenfolge um.` : start === 'down' ? back : up;
   });
   for (const b of buttons) {
     b.addEventListener('click', () => {
-      down = b.dataset.sort === by && !down;
+      down = b.dataset.sort === by ? !down : SORTS[b.dataset.sort].start === 'down';
       by = b.dataset.sort;
       localStorage.setItem(SORT_KEY, `${by} ${down ? 'down' : 'up'}`);
       show();
