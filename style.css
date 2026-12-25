@@ -55,7 +55,10 @@ body {
 }
 .track-name:hover { background: #1f2330; }
 .track-name:focus { background: #262b38; box-shadow: 0 0 0 1px #4a5268; }
-.track-head .track-name { align-self: flex-start; max-width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; }
+.track-title { display: flex; align-items: center; min-width: 0; }
+.track-fold { flex: none; width: 18px; height: 22px; margin: 0 3px 0 -9px; padding: 0; font: inherit; font-size: 10px; line-height: 1; color: #9aa3b8; background: none; border: none; cursor: pointer; }
+.track-fold:hover { color: #ffffff; }
+.track-head .track-name { max-width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; }
 .track-tools { display: flex; align-items: center; gap: 6px; }
 :is(.track-play, .track-mute) { width: 24px; height: 22px; font-size: 12px; font-weight: 600; }
 .track-play.on { color: #10121a; background: #7ee0a1; border-color: #7ee0a1; }
@@ -65,6 +68,12 @@ body {
 .track-head:hover .track-del, .track-del:focus-visible, .track-del.danger { opacity: 1; }
 .track-del.danger { width: auto; padding: 0 4px; border-color: #ff4d6d; color: #ff8fa3; }
 @media (hover: none) { .track-del { opacity: 0.6; } }
+/* Eingeklappt: eine schmale Zeile. Die Knöpfe liegen rechts über dem Namen und erscheinen mit der Maus, oder wenn einer an ist. */
+.track-head.closed { position: relative; }
+.closed .track-tools { position: absolute; right: 0; top: 0; bottom: 0; gap: 3px; padding: 0 5px; background: #13161d; opacity: 0; pointer-events: none; }
+.closed .track-tools:is(:has(.on), :has(:focus-visible)), .track-head.closed:hover .track-tools { opacity: 1; pointer-events: auto; }
+.closed :is(.track-play, .track-mute) { width: 20px; height: 18px; font-size: 11px; }
+.closed .track-del { display: none; }
 .track-add {
   display: block;
   width: 100%;

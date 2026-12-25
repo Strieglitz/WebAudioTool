@@ -3336,6 +3336,75 @@ export const CHECKS = {
     assert.deepEqual(found.out, []);
   },
 
+  'Ebenen lassen sich einklappen und wieder ausklappen': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const kick = { steps: 64, instruments: ['kick'], pattern: { kick: Array.from({ length: 64 }, (_, i) => (i % 4 ? 0 : 1)) } };
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 4, sections: [], tracks: [1, 2, 3].map((n) => ({ id: `e${n}`, name: `Ebene ${n}` })),
+        bausteine: { a: { name: 'Oben', color: '#ff4d6d', ...kick }, b: { name: 'Mitte', color: '#4dabf7', ...kick }, c: { name: 'Unten', color: '#ffd43b', ...kick } },
+        clips: ['a', 'b', 'c'].map((baustein, i) => ({ track: `e${i + 1}`, baustein, start: 0 })),
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song), { once: true });
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const before = await savedOnce(page);
+    const head = (id) => `.track-head[data-id="${id}"]`;
+    const heights = () => page.$$eval('.track-head[data-id]', (all) => all.map((el) => el.offsetHeight));
+    const fits = () => page.evaluate(() => Math.abs(document.querySelector('#timeline').getBoundingClientRect().bottom - document.querySelector('.sound-head').getBoundingClientRect().bottom) < 2);
+    // Mitte einer Ebene in der Zeitleiste, auf Höhe ihres Kopfes links.
+    const spot = (id) => page.evaluate((sel) => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelector(sel).getBoundingClientRect();
+      return [c.left + 60, h.top + h.height / 2];
+    }, head(id));
+    const picks = async (id, name) => {
+      await page.mouse.click(...await spot(id));
+      assert.ok((await text(page, '#sel-info')).includes(name), `Klick auf ${id} trifft nicht „${name}“`);
+      await page.keyboard.press('Escape');
+    };
+    const [open] = await heights();
+
+    await page.click(`${head('e1')} .track-fold`);
+    await page.click(`${head('e2')} .track-fold`);
+    const [first, second, third] = await heights();
+    assert.ok(first < open / 2 && second === first && third === open, `Höhen: ${[first, second, third]}`);
+    assert.ok(await fits(), 'Kopf und Zeitleiste enden nicht auf gleicher Höhe');
+    const folded = await saved(page);
+    assert.deepEqual(folded.tracks.map((t) => !!t.closed), [true, true, false]);
+    assert.ok(isDeepStrictEqual({ ...folded, tracks: 0 }, { ...before, tracks: 0 }), 'Einklappen hat den Song verändert');
+    await picks('e1', 'Oben');
+    await picks('e2', 'Mitte');
+    await picks('e3', 'Unten');
+
+    // Zu hören ist sie weiterhin, und Mute und Abspielen gehen mit der Maus darauf.
+    await page.hover(head('e1'));
+    await hears(page, 'eingeklappte Ebene', () => page.click(`${head('e1')} .track-play`));
+    await page.click(`${head('e1')} .track-play`);
+    await page.click(`${head('e1')} .track-mute`);
+    assert.equal((await saved(page)).tracks[0].muted, true);
+
+    // Aus der eingeklappten Ebene in die offene ziehen.
+    const [from, to] = [await spot('e2'), await spot('e3')];
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 6 });
+    await page.mouse.up();
+    assert.deepEqual((await saved(page)).clips.map((c) => c.track), ['e1', 'e3', 'e3']);
+    await ctrl(page, 'z');
+
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual(await heights(), [first, first, open], 'nach dem Neuladen vergessen');
+    await page.click(`${head('e1')} .track-fold`);
+    await page.click(`${head('e2')} .track-fold`);
+    assert.deepEqual(await heights(), [open, open, open]);
+    assert.ok(await fits(), 'ausgeklappt enden Kopf und Zeitleiste nicht auf gleicher Höhe');
+    await picks('e2', 'Mitte');
+    await ctrl(page, 'z');
+    assert.deepEqual(await heights(), [open, first, open], 'Undo nimmt das Ausklappen nicht zurück');
+  },
+
   'Sound-Ebene ist eingeklappt und lässt sich aufklappen': async (page) => {
     const height = () => page.$eval('.sound-head', (el) => el.offsetHeight);
     const fits = () => page.evaluate(() => {

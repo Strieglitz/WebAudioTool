@@ -27,6 +27,7 @@ const SOUND_PAD = 5;
 const SOUND_MIN_ROW = 16;     // minimierte Sound-Ebene: eine einzige Zeile für alle Sounds
 const SOUND_OPEN_H = 62;      // so hoch ist sie aufgeklappt mindestens, damit links die Knöpfe hineinpassen
 export const SOUND_FOOT = 16; // Zeile „3 hidden“ unter den Sounds, wenn welche ausgeblendet sind
+export const CLOSED_ROW_H = 28; // eingeklappte Ebene: nur noch Farbe und Name der Bausteine
 export const ADD_ROW_H = 30; // Streifen unter der letzten Ebene, links steht dort „+ Ebene“
 
 export class Timeline {
@@ -139,12 +140,12 @@ export class Timeline {
     const [ya, yb] = [Math.min(y0, y1), Math.max(y0, y1)];
     const ba = this.startBeat + xa / this.pxPerBeat;
     const bb = this.startBeat + xb / this.pxPerBeat;
-    const pad = 6;
     return this.song.clips.filter((c) => {
       const row = this.trackIndex.get(c.track);
       if (row == null) return false;
+      const pad = this.rowPad(row);
       const top = this.trackY(row) + pad;
-      const bottom = this.trackY(row) + this.rowHeight - pad;
+      const bottom = this.trackY(row) + this.rowH(row) - pad;
       const len = placeBeats(this.song, c);
       return c.start < bb && c.start + len > ba && top < yb && bottom > ya;
     });
@@ -165,10 +166,24 @@ export class Timeline {
     return Math.max(SOUND_OPEN_H, rows * this.soundRowH + (this.hiddenSounds.length ? SOUND_FOOT : 0) + SOUND_PAD * 2);
   }
   get soundTop() { return this.song.soundLane.pos === 'top' ? RULER_H : RULER_H + this.tracksH; }
-  get tracksH() { return this.song.tracks.length * this.rowHeight + ADD_ROW_H; }
+  get rowsH() { return this.song.tracks.reduce((h, _, i) => h + this.rowH(i), 0); }
+  get tracksH() { return this.rowsH + ADD_ROW_H; }
   get tracksTop() { return this.song.soundLane.pos === 'top' ? RULER_H + this.soundH : RULER_H; }
   get stepPx() { return this.pxPerBeat / STEPS_PER_BEAT; }
-  trackY(i) { return this.tracksTop + i * this.rowHeight; }
+  rowH(i) { return this.song.tracks[i].closed ? CLOSED_ROW_H : this.rowHeight; }
+  rowPad(i) { return this.song.tracks[i].closed ? 4 : 6; } // Abstand der Bausteine zum Rand ihrer Ebene
+  trackY(i) {
+    let y = this.tracksTop;
+    for (let k = 0; k < i; k++) y += this.rowH(k);
+    return y;
+  }
+  // Nummer der Ebene auf dieser Höhe. Darüber -1, unter der letzten so viele, wie es Ebenen gibt.
+  rowAt(y) {
+    let bottom = this.tracksTop;
+    if (y < bottom) return -1;
+    const i = this.song.tracks.findIndex((_, k) => y < (bottom += this.rowH(k)));
+    return i < 0 ? this.song.tracks.length : i;
+  }
   inSound(y) { return y >= this.soundTop && y < this.soundTop + this.soundH; }
 
   // Welche Sounds eine Zeile haben: alle, die im Song zu hören sind, ohne die ausgeblendeten.
@@ -658,7 +673,7 @@ export class Timeline {
   mouseSpot() {
     const m = this.mouse;
     if (!m || m.y < this.tracksTop || this.inSound(m.y)) return null;
-    const row = Math.floor((m.y - this.tracksTop) / this.rowHeight);
+    const row = this.rowAt(m.y);
     if (row < 0 || row >= this.song.tracks.length) return null;
     const beat = Math.floor((this.startBeat + m.x / this.pxPerBeat) / BEATS_PER_BAR) * BEATS_PER_BAR;
     return { beat, row };
@@ -678,16 +693,14 @@ export class Timeline {
   // len: seine Länge in Beats. offset: an welcher Stelle (in Beats) man den Baustein festhält.
   // snap: Raster in Beats (4 = ganzer Takt, 1 = Beat, 0.25 = Step).
   positionAt(x, y, len, offset = 0, snap = BEATS_PER_BAR) {
-    const row = clamp(Math.floor((y - this.tracksTop) / this.rowHeight), 0, this.song.tracks.length - 1);
+    const row = clamp(this.rowAt(y), 0, this.song.tracks.length - 1);
     const beat = this.startBeat + x / this.pxPerBeat - offset;
     const snapped = Math.round(beat / snap) * snap;
     return { track: this.song.tracks[row].id, start: clamp(snapped, 0, Math.max(0, this.songBeats - len)) };
   }
 
   clipAt(x, y) {
-    if (y < this.tracksTop) return null;
-    const row = Math.floor((y - this.tracksTop) / this.rowHeight);
-    const track = this.song.tracks[row];
+    const track = this.song.tracks[this.rowAt(y)];
     if (!track) return null;
     const beat = this.startBeat + x / this.pxPerBeat;
     for (let i = this.song.clips.length - 1; i >= 0; i--) {
@@ -750,7 +763,7 @@ export class Timeline {
     // Spurhintergründe
     this.song.tracks.forEach((t, i) => {
       ctx.fillStyle = i % 2 ? '#181b22' : '#1c2029';
-      ctx.fillRect(0, this.trackY(i), w, this.rowHeight);
+      ctx.fillRect(0, this.trackY(i), w, this.rowH(i));
     });
 
     this._drawSectionTint(w);
@@ -789,8 +802,9 @@ export class Timeline {
     const { steps, color } = this.song.bausteine[g.baustein] || g;
     const x0 = this._x(g.start);
     const bw = Math.max(4, (steps / STEPS_PER_BEAT) * this.pxPerBeat);
-    const y = this.trackY(this.trackIndex.get(g.track)) + 6;
-    const h = this.rowHeight - 12;
+    const row = this.trackIndex.get(g.track), pad = this.rowPad(row);
+    const y = this.trackY(row) + pad;
+    const h = this.rowH(row) - pad * 2;
     ctx.save();
     roundRect(ctx, x0 + 1, y + 1, bw - 2, h - 2, Math.min(6, bw / 2));
     ctx.fillStyle = withAlpha(color, 0.3);
@@ -938,7 +952,7 @@ export class Timeline {
   // Abschnitte zart hinter den Ebenen, damit man sieht, was zu welchem gehört.
   _drawSectionTint(w) {
     const { ctx } = this;
-    const h = this.song.tracks.length * this.rowHeight;
+    const h = this.rowsH;
     for (const s of this.song.sections) {
       const x0 = this._x(s.from * BEATS_PER_BAR), x1 = this._x(s.to * BEATS_PER_BAR);
       if (x1 < 0 || x0 > w) continue;
@@ -1019,7 +1033,6 @@ export class Timeline {
   _drawClips(w) {
     const { ctx } = this;
     const hoverId = this.hover && this.hover.baustein;
-    const pad = 6;
     for (const clip of this.song.clips) {
       const b = this.song.bausteine[clip.baustein];
       const len = placeBeats(this.song, clip);
@@ -1027,8 +1040,9 @@ export class Timeline {
       const x1 = this._x(clip.start + len);
       if (x1 < 0 || x0 > w) continue;
       const row = this.trackIndex.get(clip.track);
+      const { closed } = this.song.tracks[row], pad = this.rowPad(row);
       const y = this.trackY(row) + pad;
-      const h = this.rowHeight - pad * 2;
+      const h = this.rowH(row) - pad * 2;
       const gap = x1 - x0 > 6 ? 1 : 0;
       const bw = Math.max(1, x1 - x0 - gap);
       const sel = this.selection.has(clip) || (this.top?.carry && this.top.clips.some((c) => c.clip === clip)); // geht gerade mit seinem Abschnitt mit
@@ -1057,14 +1071,16 @@ export class Timeline {
       ctx.fill();
       ctx.clip();
 
-      if (this.view === 'steps' && !isSolo(b)) {
+      if (closed && bw > 18) {
+        // Eingeklappt füllt die Kopfzeile mit dem Namen fast alles aus.
+      } else if (this.view === 'steps' && !isSolo(b)) {
         // Mini-Raster: was im Baustein angeklickt ist
         const top = bw > 18 ? y + 21 : y + 3;
         drawSteps(ctx, this.song, b, fullX + 1, top, fullW - 2, y + h - 3 - top);
       } else {
         // Lautstärke-Kurve
         this._drawCurve(b, fullX, y, fullW, h, isHover, volumeOf(clip));
-        if (b.children.length) this._drawKombiParts(b, fullX, y, fullW, h);
+        if (b.children.length && !closed) this._drawKombiParts(b, fullX, y, fullW, h);
       }
 
       // Kopfzeile mit dem Namen, nur wenn Platz ist
