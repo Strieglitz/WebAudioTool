@@ -1,4 +1,4 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
@@ -914,6 +914,7 @@ document.addEventListener('pointerdown', (e) => {
 const selInfo = document.getElementById('sel-info');
 const selPlay = document.getElementById('sel-play');
 const selEdit = document.getElementById('sel-edit');
+const selOwn = document.getElementById('sel-own');
 const selReplace = document.getElementById('sel-replace');
 const selProps = placementControls({
   getSong: () => song,
@@ -954,7 +955,7 @@ function renderSelection() {
   const b = type && song.bausteine[type];
   selInfo.textContent = b ? `${b.name} × ${sel.length} ausgewählt` : `${sel.length} Bausteine ausgewählt`;
   selInfo.style.color = b ? b.color : '';
-  selEdit.hidden = !b;
+  selEdit.hidden = selOwn.hidden = !b;
   updateSelPlay();
   selProps.update();
   bausteinOptions(selReplace, '⇄ Ersetzen durch…', Object.keys(song.bausteine).filter((id) => id !== type));
@@ -990,6 +991,15 @@ function updateListening() {
 }
 
 selEdit.addEventListener('click', () => { if (selectedType()) openEditor(selectedType()); });
+// Die ausgewählten Stellen bekommen eine eigene Kopie vom Baustein. Alle anderen bleiben beim Original.
+selOwn.addEventListener('click', () => {
+  const type = selectedType();
+  if (!type) return;
+  const copy = newBaustein(song, song.bausteine[type]);
+  for (const c of timeline.selection) c.baustein = copy;
+  changed();
+  if (editor.id === type) openEditor(copy);
+});
 selReplace.addEventListener('change', () => {
   const id = selReplace.value;
   if (!id) return;
@@ -1071,6 +1081,7 @@ function renderLibrary() {
   const uses = timeline.useCount;
   library.innerHTML = '';
   for (const [id, b] of Object.entries(song.bausteine)) {
+    if (!inLibrary(song, id)) continue;
     const card = document.createElement('div');
     card.className = 'card';
     if (id === editor.id) card.classList.add('editing');
