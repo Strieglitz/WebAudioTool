@@ -64,6 +64,7 @@ const SECTIONS = [
       ['`Shift` + Klick', 'Dazunehmen oder wieder abwählen'],
       ['Freie Fläche ziehen', 'Kästchen aufziehen, alles darin wird ausgewählt (mit `Shift` dazunehmen)'],
       ['Doppelklick', 'Alle gleichen Bausteine auswählen'],
+      ['„⧉ Eigene Kopie“ in der Leiste', 'Nur die ausgewählten Stellen ändern: Sie bekommen eine eigene Kopie, alle anderen bleiben, wie sie sind'],
     ] },
     { name: 'Ändern', rows: [
       ['Baustein ziehen', 'Umsetzen, auch mehrere auf einmal'],
@@ -162,7 +163,7 @@ const SECTIONS = [
       ['Kicks, Snares, Claps …', 'Unter „Sounds“ gibt es von jeder Sorte mehrere Varianten'],
       ['Synths', 'Sortiert nach Melodien, Stabs & Akkorden, langen Tönen und Effekten. Eine Glocke braucht nur einen kurzen Ton, ein Pad einen langen'],
       ['Klick auf eine Karte', 'Anhören'],
-      ['Karte in die Zeitleiste ziehen', 'Sound direkt einsetzen, ohne erst einen Baustein zu bauen. Er liegt dann als eigener kleiner Baustein da, so lang wie der Sound. Rastet auf Takte ein, mit `Shift` auf Beats, mit `Strg` auf Steps'],
+      ['Karte in die Zeitleiste ziehen', 'Sound direkt einsetzen, ohne erst einen Baustein zu bauen. Er liegt dann als eigener kleiner Baustein da, so lang wie der Sound. In der Bausteinbibliothek steht er nicht: zum Ändern anklicken und „✎ Bearbeiten“. Rastet auf Takte ein, mit `Shift` auf Beats, mit `Strg` auf Steps'],
       ['„＋ in Baustein“', 'In den offenen Baustein nehmen. Du kannst die Karte auch hineinziehen'],
       ['„＋ in Song“', 'Wenn kein Baustein offen ist: als Zeile in die Sound-Ebene der Zeitleiste nehmen'],
       ['„＋ Hinzufügen“ → „Mehr …“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],

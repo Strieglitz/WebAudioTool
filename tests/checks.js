@@ -2350,39 +2350,102 @@ export const CHECKS = {
     await ctrl(page, 'z');
     assert.equal((await added(start)).clips.length, 1, 'Strg+Z nimmt den Sound nicht wieder heraus');
 
-    // Zu hören, und die Kurve zeigt den ganzen Ton: auch hinten noch hoch, danach nichts.
-    await hears(page, 'Sound im Baustein', () => page.click(`#library [data-id="${id}"] .card-play`));
-    await page.click(`#library [data-id="${id}"] .card-play`);
+    // In der Bausteinbibliothek steht er nicht. Bearbeiten geht über die Leiste an der Zeitleiste.
+    const card = (k) => page.$(`#library [data-id="${k}"]`);
+    const edit = async (track, beat) => {
+      await page.evaluate(() => scrollTo(0, 0));
+      await scrolled(page);
+      const at = await page.evaluate((track, beat, bars) => {
+        const c = document.querySelector('#timeline').getBoundingClientRect();
+        const h = document.querySelector(`.track-head[data-id="${track}"]`).getBoundingClientRect();
+        return { x: c.left + (beat + 7) / (bars * 4) * c.width, y: h.top + h.height / 2 };
+      }, track, beat, start.songBars);
+      await page.mouse.click(at.x, at.y);
+      await page.click('#sel-edit');
+      await scrolled(page);
+    };
+    assert.equal(await card(id), null, 'der Sound steht in der Bausteinbibliothek');
+    await edit(clip.track, clip.start);
+    assert.equal(await page.$eval('.ed-name', (el) => el.value), 'Ansage');
+
+    await hears(page, 'Sound im Baustein', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+
+    // Kommt etwas dazu, ist es ein richtiger Baustein mit Karte.
+    await page.click('.ed-drums .cell:nth-of-type(9)');
+    assert.ok(await card(id), 'mit einem zweiten Schlag fehlt die Karte');
+    await ctrl(page, 'z');
+    assert.equal(await card(id), null);
+
+    // Verändert und nirgends mehr benutzt: Er taucht auf, damit nichts verloren geht. Die Karte zeigt den ganzen Ton, danach nichts.
+    await page.click('.ed-name', { count: 3 });
+    await page.keyboard.type('Meine Ansage');
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.click('#sel-del');
     const tops = await page.$eval(`#library [data-id="${id}"] canvas`, (c) => [0.1, 0.5, 0.9, 0.98].map((x) => {
       const d = c.getContext('2d').getImageData(Math.floor(c.width * x), 0, 1, c.height).data;
       return Array.from({ length: c.height }, (_, y) => d[y * 4 + 3] > 200).filter(Boolean).length / c.height;
     }));
     assert.ok(tops.slice(0, 3).every((h) => h > 0.6) && tops[3] < 0.1, `die Kurve stimmt nicht: ${tops}`);
+    await ctrl(page, 'z');
+    assert.equal(await card(id), null);
+
+    // Eigene Kopie für eine von zwei Stellen: auch sie bleibt aus der Bibliothek, das Original unverändert.
+    await edit(clip.track, clip.start);
+    await page.click('#sel-rep');
+    await page.click('#sel-own');
+    now = await added(start);
+    assert.deepEqual(now.clips.map((c) => c.baustein === id), [true, false], 'die Kopie gilt nicht nur für die ausgewählte Stelle');
+    assert.deepEqual(now.bausteine.map(([k]) => k).filter((k) => k !== id), [now.clips[1].baustein]);
+    assert.equal(await card(now.clips[1].baustein), null);
+    await ctrl(page, 'z');
+    await ctrl(page, 'z');
+    assert.equal((await added(start)).clips.length, 1);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
 
     // Neues Tempo: der Baustein bleibt so lang wie der Sound, auch nach dem Neuladen.
     await page.$eval('#tempo', (el) => { el.value = 200; el.dispatchEvent(new Event('change')); });
     assert.equal((await saved(page)).bausteine[id].steps, 72);
     await page.reload();
     await page.waitForSelector('#sound-list .card');
-    await page.waitForFunction((k) => document.querySelector(`#library [data-id="${k}"] .card-meta`).textContent.includes('18 Beats'), {}, id);
+    assert.equal(await card(id), null, 'nach dem Neuladen steht er in der Bibliothek');
 
     // Im Editor steht die krumme Länge zur Auswahl. Wählt man eine andere, bleibt es dabei.
-    await page.click(`#library [data-id="${id}"] canvas`);
-    assert.equal(await page.$eval('#editor .ed-len select, #editor select', (el) => el.value), '72');
+    await edit(clip.track, clip.start);
+    assert.equal(await page.$eval('#editor select', (el) => el.value), '72');
+    await page.select('#editor select', '64');
+    assert.equal(await card(id), null, 'mit anderer Länge steht er in der Bibliothek');
+    await page.$eval('#tempo', (el) => { el.value = 180; el.dispatchEvent(new Event('change')); });
+    assert.equal((await saved(page)).bausteine[id].steps, 64);
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
     // Eingebaute Sounds: ein Beat lang, mit Shift auf Beats eingerastet. Bass und Synth gehen genauso.
     const before = await saved(page);
-    for (const [tab, row] of [['Kicks', 2], ['Bässe', 3]]) {
+    for (const [tab, x] of [['Kicks', 0.71], ['Bässe', 0.5]]) {
       await press(page, tab, '#sound-tabs');
       const name = await text(page, '#sound-list .sound-card .card-name');
-      await drop(name, { x: 0.71, row, shift: true });
+      await drop(name, { x, row: 2, shift: true });
       const { bausteine, clips } = await added(before);
       assert.equal(bausteine.at(-1)[1].name, name);
       assert.equal(bausteine.at(-1)[1].steps, 4);
       assert.equal(clips.at(-1).start % 1, 0);
-      await hears(page, name, () => page.click(`#library [data-id="${bausteine.at(-1)[0]}"] .card-play`));
-      await page.click(`#library [data-id="${bausteine.at(-1)[0]}"] .card-play`);
+      const [key] = bausteine.at(-1);
+      assert.equal(await card(key), null);
+      // So schmal wie er hier ist: mit einem Kästchen auswählen und anhören.
+      await page.evaluate(() => scrollTo(0, 0));
+      await scrolled(page);
+      const box = await (await page.$('#timeline')).boundingBox(), head = await (await page.$$('.track-head[data-id]'))[2].boundingBox();
+      await page.mouse.move(box.x + box.width * x - 30, head.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * x + 30, head.y + 60, { steps: 4 });
+      await page.mouse.up();
+      assert.match(await text(page, '#sel-info'), / × 1 /);
+      await hears(page, name, () => page.click('#sel-play'));
+      await page.click('#sel-play');
+      await page.keyboard.press('Escape');
     }
 
     // Den Sound ganz aus dem Song nehmen: sein Baustein geht mit.

@@ -12,7 +12,8 @@
 //   - fxCurves: Effekte, die sich im Verlauf des Bausteins ändern ({ filter: [[0, -0.8], [16, 0]] }: Step und Wert). Auch die Lautstärke (volume). Eine Kurve gilt statt des festen Werts in fx,
 //   - hitFx: Effekte einzelner Schläge ({ kick: { 4: { echo: 0.5 } } }). Ein Ton hat seine direkt dabei (fx),
 //   - instruments: welche Instrumente im Editor zu sehen sind (Drum-Zeilen, eigene Sounds und Bass/Synth-Klangfarben),
-//   - solo: Kennung eines Sounds. Der Baustein ist entstanden, weil dieser Sound direkt in die Zeitleiste gezogen wurde (siehe soundBaustein),
+//   - solo: Kennung eines Sounds. Der Baustein ist entstanden, weil dieser Sound direkt in die Zeitleiste gezogen wurde (siehe soundBaustein).
+//     fixed: seine Länge ist selbst gewählt und richtet sich nicht mehr nach dem Sound,
 //   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
 //     ein Baustein kann also auch Bausteine enthalten, die wieder Bausteine enthalten.
 // Alte Songs mit getrennten Sorten (kind 'drum', 'synth', 'kombi') werden beim Laden umgewandelt.
@@ -419,6 +420,7 @@ function serialize(song) {
     const base = { name: b.name, symbol: b.symbol, color: b.color };
     if (b.volume !== 1) base.volume = b.volume;
     if (b.solo) base.solo = b.solo;
+    if (b.fixed) base.fixed = true;
     bausteine[id] = { ...base, steps: b.steps, instruments: b.instruments };
     // Nur gespeicherte Drum-Zeilen, in denen etwas angeklickt ist.
     const pattern = {};
@@ -700,7 +702,7 @@ export function setLength(b, steps) {
   }
   for (const points of Object.values(b.fxCurves || {})) for (const p of points) p[0] *= steps / old;
   b.steps = steps;
-  delete b.solo; // selbst gewählte Länge: richtet sich nicht mehr nach dem Sound
+  if (b.solo) b.fixed = true;
   normalize(b);
 }
 
@@ -724,9 +726,26 @@ export function soloSteps(song, id) {
   return Math.max(1, Math.min(MAX_STEPS / STEPS_PER_BEAT, beats)) * STEPS_PER_BEAT;
 }
 
+// Kommt der Baustein irgendwo vor, im Song oder in einem anderen Baustein?
+const isUsed = (song, id) => song.clips.some((c) => c.baustein === id) || kombiUses(song, id) > 0;
+
+// Wurde am Baustein eines einzelnen Sounds etwas verändert (Name, Volume, Effekte, Klang, Länge)?
+function isTouched(song, b) {
+  const { name } = DRUM_BY_ID[b.solo] || SYNTH_BY_ID[b.solo] || song.samples.find((s) => s.id === b.solo) || {};
+  const own = [b.soundVolumes, b.tunes, b.hitTunes, b.hitFx].some((x) => Object.keys(x).length);
+  return b.name !== name || b.volume !== 1 || !!b.fixed || !!b.fx || !!b.fxCurves || own || b.notes.some((n) => n.p || n.v != null || n.tune || n.fx);
+}
+
+// Steht der Baustein in der Bibliothek? Ein einzelner Sound nicht, er wohnt in der Zeitleiste.
+// Nur wenn er nirgends mehr vorkommt und etwas an ihm verändert wurde, taucht er auf. Sonst käme man an die Arbeit daran nicht mehr heran.
+export function inLibrary(song, id) {
+  const b = song.bausteine[id];
+  return !isSolo(b) || (!isUsed(song, id) && isTouched(song, b));
+}
+
 // Der Baustein für diesen Sound. Es gibt ihn nur einmal, auch wenn man den Sound mehrmals hineinzieht. Der Sound muss schon im Song sein.
 export function soundBaustein(song, id, name) {
-  const have = Object.keys(song.bausteine).find((key) => song.bausteine[key].solo === id && isSolo(song.bausteine[key]));
+  const have = Object.keys(song.bausteine).find((key) => song.bausteine[key].solo === id && !inLibrary(song, key));
   if (have) return have;
   const key = newBaustein(song, null), b = song.bausteine[key], steps = soloSteps(song, id);
   Object.assign(b, { name, solo: id, steps, instruments: [id] });
@@ -740,7 +759,7 @@ export function soundBaustein(song, id, name) {
 // Anderes Tempo oder ein neu zugeschnittener Sound: die Länge zieht mit.
 export function fitSolos(song) {
   for (const b of Object.values(song.bausteine)) {
-    if (!isSolo(b) || !waveOf(b.solo)) continue;
+    if (b.fixed || !isSolo(b) || !waveOf(b.solo)) continue;
     const steps = soloSteps(song, b.solo);
     if (steps === b.steps) continue;
     for (const points of Object.values(b.fxCurves || {})) for (const p of points) p[0] *= steps / b.steps;
@@ -789,7 +808,7 @@ export function newBaustein(song, from) {
   if (from) {
     b = { name: copyName(song, from.name), color: freshColor(song), steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
-      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), fxCurves: structuredClone(from.fxCurves), hitFx: structuredClone(from.hitFx), volume: from.volume, solo: from.solo };
+      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), fxCurves: structuredClone(from.fxCurves), hitFx: structuredClone(from.hitFx), volume: from.volume, solo: from.solo, fixed: from.fixed };
   } else {
     b = { name: 'Baustein ' + count, color: freshColor(song), steps: 16, instruments: [] };
   }
