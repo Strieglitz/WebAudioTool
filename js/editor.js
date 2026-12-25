@@ -9,7 +9,7 @@
 import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
 import {
   COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
-  snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitToAudio, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
+  snapOf, dragStart, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitToAudio, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune, hitFx, noteFx,
 } from './data.js';
 import { drawPreview } from './preview.js';
@@ -1977,8 +1977,9 @@ export class Editor {
     const fill = startFill(this.song, list, c, dir);
     L.setPointerCapture(e.pointerId);
     this.moving = { moved: false };
+    const pull = dragStart(e.clientX, e.clientY);
     const move = (ev) => {
-      if (ev.pointerId !== e.pointerId || !pullFill(list, fill, beatAt(ev) + offset, lenBeats, true)) return;
+      if (ev.pointerId !== e.pointerId || !pull(ev.clientX, ev.clientY).x || !pullFill(list, fill, beatAt(ev) + offset, lenBeats, true)) return;
       this.childSel = new Set([fill.first, ...fill.copies]);
       this._renderKombi();
     };
@@ -2008,8 +2009,12 @@ export class Editor {
     const cb = this.song.bausteine[c.baustein];
     this.moving = { moved: false };
     el.classList.add('moving');
+    const pull = dragStart(e.clientX, e.clientY), home = { start: c.start, lane: c.lane };
     const move = (ev) => {
+      const pulled = pull(ev.clientX, ev.clientY);
       const pos = this._kombiPos(ev.clientX, ev.clientY, placeBeats(this.song, c), offset, snapOf(ev));
+      if (pos && !pulled.x) pos.start = home.start;
+      if (pos && !pulled.y) pos.lane = home.lane;
       if (!pos || (pos.start === c.start && pos.lane === c.lane)) return;
       Object.assign(c, pos);
       this.moving.moved = true;

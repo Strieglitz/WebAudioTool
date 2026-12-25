@@ -57,6 +57,21 @@ export function snapOf(e) {
   return BEATS_PER_BAR;
 }
 
+// Beim Klicken wackelt die Hand. Erst ab so vielen Pixeln mit gedrückter Maus gilt es als Ziehen.
+const DRAG_PX = 8;
+
+// Beim Anfassen aufrufen, danach bei jeder Bewegung die Funktion, die zurückkommt: { x, y } sagt, in welche Richtung
+// schon gezogen wird. Jede zählt für sich, damit etwas beim Ziehen zur Seite nicht in die nächste Ebene rutscht und umgekehrt.
+// Einmal losgezogen, folgt es der Maus genau, auch zurück bis zum Anfang.
+export function dragStart(x0, y0) {
+  const pulled = { x: false, y: false };
+  return (x, y) => {
+    pulled.x ||= Math.abs(x - x0) >= DRAG_PX;
+    pulled.y ||= Math.abs(y - y0) >= DRAG_PX;
+    return pulled;
+  };
+}
+
 // Mögliche Längen in Steps: ab einem Beat bis 16 Takte.
 export const LENGTHS = [4, 8, 12, 16, 32, 64, 128, 256];
 // Dazu kommt die Länge der Klang-Dateien im Baustein, auf ganze Beats (siehe fitSteps). Mehr geht nicht (30 Sekunden bei 260 BPM passen noch).
