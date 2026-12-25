@@ -3,9 +3,9 @@
 // Volume steht nur beim ganzen Baustein und hat statt des Reglers immer das kleine Bild der Kurve.
 // Was sich ändert und wie es klingt, regelt der Editor.
 
-import { STEPS_PER_BAR } from './data.js';
 import { curveLane, miniCurve } from './fx-curve.js';
 import { CURVE_FX, LIVE_FX, cleanLiveFx, fxValue } from './live-fx.js';
+import { placeStep } from './step-columns.js';
 
 export const WHOLE = '*'; // Auswahl „Ganzer Baustein“
 
@@ -122,7 +122,7 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     const lane = Array.from({ length: steps }, (_, s) => {
       const cell = document.createElement('div');
       cell.className = 'fx-cell';
-      if (s % STEPS_PER_BAR === 0 && s > 0) cell.classList.add('bar-start');
+      placeStep(cell, s);
       row.appendChild(cell);
       return cell;
     });
