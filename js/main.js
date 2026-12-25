@@ -1,4 +1,4 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeSongSound, inSong, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
@@ -72,6 +72,7 @@ function changed() {
 
 function saveSoon() {
   fitLength(song);
+  countSoon();
   history.touch();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { saveTimer = 0; saveSong(song); updateUndo(); }, 300);
@@ -2025,12 +2026,34 @@ const ownBar = soundSort({
 });
 const ownCards = () => [...soundList.querySelectorAll('.sound-card')];
 const ownColor = (meta) => meta.color || SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id, meta.kit).color) || OWN_COLOR;
-const sortedOwn = (own) => ownBar.sort(own.map((meta) => ({ id: meta.id, name: meta.name, color: ownColor(meta), seconds: ownSeconds.get(meta.id), meta }))).map((s) => s.meta);
+const sortedOwn = (own) => ownBar.sort(own.map((meta) => ({ id: meta.id, name: meta.name, color: ownColor(meta), seconds: ownSeconds.get(meta.id), uses: usesOf(meta.id), meta }))).map((s) => s.meta);
 
 // Vorhandene Karten umräumen, ohne sie neu zu zeichnen.
 function sortOwn() {
-  const cards = new Map(ownCards().map((card) => [card.dataset.id, card]));
-  soundList.append(...sortedOwn(listLibrary()).map((meta) => cards.get(meta.id)).filter(Boolean));
+  const before = ownCards(), cards = new Map(before.map((card) => [card.dataset.id, card]));
+  const after = sortedOwn(listLibrary()).map((meta) => cards.get(meta.id)).filter(Boolean);
+  if (after.some((card, i) => card !== before[i])) soundList.append(...after);
+}
+
+// Wie oft jeder Sound im Song vorkommt. Steht auf seiner Karte, sobald er zum Song gehört.
+let uses = new Map();
+const usesOf = (id) => uses.get(id) || (inSong(song, id) ? 0 : -1);
+function showUses(card) {
+  const n = usesOf(card.dataset.id), badge = card.querySelector('.sound-uses');
+  badge.hidden = n < 0;
+  badge.textContent = `${n}×`;
+  badge.title = n ? `Kommt im Song ${n}-mal dran` : 'Gehört zum Song, ist aber nirgends gesetzt';
+}
+
+// Nach Änderungen am Song neu zählen, höchstens einmal pro Bild. Beim Umbenennen und Ziehen bleiben die Karten liegen.
+let countFrame = 0;
+function countSoon() {
+  countFrame ||= requestAnimationFrame(() => {
+    countFrame = 0;
+    uses = soundCounts(song);
+    for (const card of ownCards()) showUses(card);
+    if (soundTab === OWN_TAB && ownBar.by === 'song' && !soundDrag && !soundList.querySelector('.card-rename')) sortOwn();
+  });
 }
 
 function filterOwn() {
@@ -2046,6 +2069,7 @@ function filterOwn() {
 let knownOwn = null; // Sounds beim letzten Zeichnen, um neue zu erkennen
 
 function renderSounds() {
+  uses = soundCounts(song);
   const own = listLibrary();
   for (const meta of own) registerCustom(meta);
   const sounds = [...DRUMS, ...SYNTHS.filter((x) => !x.custom)];
@@ -2092,7 +2116,6 @@ function renderSounds() {
       shape: def.peak ? def : { peak: 0.8, decay: 10 },
       wave: () => soundWave(def.id),
       listen: () => (def.type ? sound.playNote(def.id, 0, NOTE_SEC) : sound.play(def.id)),
-      removable: !def.core && !def.type,
     });
     card.title = 'Klicken: anhören · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: hineinnehmen';
     title.title = def.name;
@@ -2107,8 +2130,8 @@ function renderSounds() {
 }
 
 // Karte für einen Sound: Name, Wellenform, Klick zum Anhören, Fußzeile mit den Knöpfen zum Benutzen.
-// wave: lädt oder berechnet { data, seconds }, listen: spielt ihn einmal, removable: lässt sich aus dem Song nehmen.
-function soundCard({ id, name, color, shape, wave, listen, removable }) {
+// wave: lädt oder berechnet { data, seconds }, listen: spielt ihn einmal.
+function soundCard({ id, name, color, shape, wave, listen }) {
   const used = editor.id ? editor.baustein.instruments.includes(id) : inSong(song, id);
   const card = document.createElement('div');
   card.className = 'card sound-card';
@@ -2129,11 +2152,14 @@ function soundCard({ id, name, color, shape, wave, listen, removable }) {
   const head = document.createElement('div');
   head.className = 'sound-playhead';
   head.hidden = true;
-  waveBox.append(canvas, head);
+  const badge = document.createElement('span');
+  badge.className = 'sound-uses';
+  waveBox.append(canvas, head, badge);
   const foot = document.createElement('div');
   foot.className = 'sound-foot';
-  foot.append(...useControls(id, used, removable));
+  foot.append(...useControls(id, used));
   card.append(title, waveBox, foot);
+  showUses(card);
 
   drawSoundShape(canvas, shape, color);
   // Sobald die Wellenform da ist: zeigen, dazu die Länge.
@@ -2159,37 +2185,19 @@ function soundCard({ id, name, color, shape, wave, listen, removable }) {
   return { card, title, foot };
 }
 
-// Fußzeile: ist der Sound im offenen Baustein (oder, wenn keiner offen ist, im Song)? Und der Knopf, um das zu ändern.
-function useControls(id, used, removable) {
+// Fußzeile: ist der Sound im offenen Baustein? Wenn nicht, der Knopf dafür. Ist keiner offen: ist er im Song?
+function useControls(id, used) {
   const state = document.createElement('span');
   state.className = 'card-meta';
-  const button = (text, tip, onClick) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'mini-btn sound-use';
-    b.textContent = text;
-    b.title = tip;
-    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(b); });
-    return b;
-  };
-  if (editor.id) {
-    if (used) { state.textContent = '✓ im Baustein'; return [state]; }
-    return [state, button('＋ in Baustein', `In den offenen Baustein „${editor.baustein.name}" nehmen`, () => useSound(id))];
-  }
-  if (!used) {
-    if (isSynth(id)) { state.textContent = 'Zum Benutzen Baustein öffnen'; return [state]; }
-    return [state, button('＋ in Song', 'Als Zeile in die Sound-Ebene der Zeitleiste nehmen. Für einen Baustein: erst den Baustein öffnen.', () => useSound(id))];
-  }
-  state.textContent = '✓ im Song';
-  if (!removable) return [state];
-  let sure = false;
-  return [state, button('− aus Song', 'Aus diesem Song nehmen, mit allen seinen Schlägen. Der Sound bleibt in der Bibliothek.', (b) => {
-    if (sure) { removeSongSound(song, id); soundsChanged(); return; }
-    sure = true;
-    b.textContent = 'überall weg?';
-    b.classList.add('danger');
-    setTimeout(() => { sure = false; if (b.isConnected) { b.textContent = '− aus Song'; b.classList.remove('danger'); } }, 3000);
-  })];
+  if (used) state.textContent = editor.id ? '✓ im Baustein' : '✓ im Song';
+  if (used || !editor.id) return [state];
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'mini-btn sound-use';
+  add.textContent = '＋ in Baustein';
+  add.title = `In den offenen Baustein „${editor.baustein.name}" nehmen`;
+  add.addEventListener('click', (e) => { e.stopPropagation(); useSound(id); });
+  return [state, add];
 }
 
 // Eigener Sound: zusätzlich umbenennen und aus der Bibliothek löschen.
@@ -2201,7 +2209,6 @@ function ownCard(meta) {
     shape: meta,
     wave: () => ownWave(meta),
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
-    removable: !isSynth(meta.id),
   });
   card.title = 'Klicken: anhören · Farbpunkt: Farbe ändern · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
   const source = DRUM_BY_ID[meta.base] || SYNTH_BY_ID[meta.base];

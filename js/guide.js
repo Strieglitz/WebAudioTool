@@ -179,9 +179,9 @@ const SECTIONS = [
       ['Kicks, Snares, Claps …', 'Unter „Sounds“ gibt es von jeder Sorte mehrere Varianten'],
       ['Synths', 'Sortiert nach Melodien, Stabs & Akkorden, langen Tönen und Effekten. Eine Glocke braucht nur einen kurzen Ton, ein Pad einen langen'],
       ['Klick auf eine Karte', 'Anhören'],
+      ['„12×“ auf der Karte', 'So oft kommt der Sound im ganzen Song dran. „0×“: Er gehört zum Song, ist aber nirgends gesetzt'],
       ['Karte in die Zeitleiste ziehen', 'Sound direkt einsetzen, ohne erst einen Baustein zu bauen. Er liegt dann als eigener kleiner Baustein da, so lang wie der Sound. In der Bausteinbibliothek steht er nicht: zum Ändern anklicken und „✎ Bearbeiten“. Rastet auf Takte ein, mit `Shift` auf Beats, mit `Strg` auf Steps'],
       ['„＋ in Baustein“', 'In den offenen Baustein nehmen. Du kannst die Karte auch hineinziehen'],
-      ['„＋ in Song“', 'Wenn kein Baustein offen ist: in den Song nehmen, als Zeile in der Sound-Ebene der Zeitleiste'],
       ['„＋ Hinzufügen“ → „Mehr …“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
     { name: 'Kick, Clap, Snare, Bass und Synth selbst bauen', rows: [
@@ -222,10 +222,9 @@ const SECTIONS = [
       ['„↑ Sounds hochladen“', 'Klang-Dateien (WAV, MP3, OGG …) dazuholen. Du kannst sie auch auf „Sounds“ ziehen, oder gleich in die Zeitleiste'],
       ['Klick', 'Anhören'],
       ['✎', 'Umbenennen, ohne den Sound abzuspielen'],
-      ['„Sortieren:“ Hinzugefügt, Farbe, Name, Länge', 'Reihenfolge der Karten. Noch ein Klick auf denselben Knopf dreht sie um'],
+      ['„Sortieren:“ Hinzugefügt, Farbe, Name, Länge, Im Song', 'Reihenfolge der Karten. Noch ein Klick auf denselben Knopf dreht sie um. Bei „Im Song“ stehen die am häufigsten benutzten vorn'],
       ['„Name suchen“', 'Zeigt nur Sounds, in deren Namen der Text vorkommt. `Escape` oder ✕ zeigt wieder alle'],
       ['Farbpunkt vor dem Namen', 'Farbe geben. Sie gilt in allen Songs: auf der Karte, als Zeile im Baustein, im Mixer und direkt in der Zeitleiste'],
-      ['„− aus Song“', 'Wenn kein Baustein offen ist: mit allen Schlägen aus diesem Song nehmen. Bleibt in der Bibliothek'],
     ] },
     { name: 'Mixer', rows: [
       ['Regler', 'Grundlautstärke pro Sound für den ganzen Song'],

@@ -104,6 +104,18 @@ async function synthBaustein(page, name) {
 }
 
 // Der gespeicherte Song und darin der neueste Baustein. Gespeichert wird kurz nach jeder Änderung.
+// Zieht eine Karte aus der Sound-Bibliothek in die Zeitleiste. Ohne id die erste.
+async function intoTimeline(page, id) {
+  await page.evaluate((id) => {
+    const data = new DataTransfer(), canvas = document.querySelector('#timeline'), r = canvas.getBoundingClientRect();
+    const head = document.querySelectorAll('.track-head[data-id]')[3].getBoundingClientRect();
+    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + r.width / 2, clientY: head.top + head.height / 2 }));
+    fire(document.querySelector(`#sound-list ${id ? `[data-id="${id}"]` : '.sound-card'}`), 'dragstart');
+    fire(canvas, 'dragover');
+    fire(canvas, 'drop');
+  }, id);
+}
+
 async function saved(page) {
   await wait(500);
   return page.evaluate(() => {
@@ -1859,7 +1871,7 @@ export const CHECKS = {
       await (await page.$('#sound-file')).uploadFile(file);
       await page.waitForSelector('#sound-list .sound-card .sound-len');
       // Der Sound steckt schon im Song, bevor er bearbeitet wird.
-      await press(page, 'in Song', '#sound-list');
+      await intoTimeline(page);
       const entry = async () => ({
         lib: await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1'))),
         song: (await saved(page)).samples,
@@ -2019,6 +2031,21 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true }); }
   },
 
+  'Karten haben keine Knöpfe mehr für „in Song“ und „aus Song“': async (page) => {
+    const feet = () => page.$$eval('#sound-list .sound-foot', (all) => all.map((f) => f.textContent).join('|'));
+    for (const tab of ['Kicks', 'Synths']) {
+      await press(page, tab, '#sound-tabs');
+      assert.doesNotMatch(await feet(), /[＋−]/);
+    }
+    // Hineinziehen reicht. Dass der Sound im Song ist, steht weiter da.
+    await press(page, 'Kicks', '#sound-tabs');
+    const id = await page.$eval('#sound-list .sound-card:not(.in-song)', (el) => el.dataset.id);
+    await intoTimeline(page, id);
+    await page.waitForFunction((id) => document.querySelector(`#sound-list [data-id="${id}"]`).classList.contains('in-song'), {}, id);
+    assert.equal(await text(page, `#sound-list [data-id="${id}"] .sound-foot`), '✓ im Song');
+    assert.equal(await text(page, `#sound-list [data-id="${id}"] .sound-uses`), '1×');
+  },
+
   'Eigene Sounds sortieren und nach Namen filtern': async (page) => {
     const names = () => page.$$eval('#sound-list .sound-card', (all) => all.filter((c) => c.offsetParent).map((c) => c.querySelector('.card-name').textContent.replace('◆ ', '')));
     const sort = (by) => page.click(`#own-bar [data-sort="${by}"]`);
@@ -2102,6 +2129,74 @@ export const CHECKS = {
     // Bei den eingebauten Sounds gibt es die Leiste nicht.
     await press(page, 'Kicks', '#sound-tabs');
     assert.ok(await page.$eval('#own-bar', (el) => el.hidden));
+  },
+
+  'Eigene Sounds zeigen, wie oft sie im Song sind, und lassen sich danach sortieren': async (page) => {
+    await page.evaluate((base64) => {
+      const data = new DataTransfer(), bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      for (const name of ['Nie', 'Oft', 'Selten', 'Leer']) data.items.add(new File([bytes], `${name}.wav`, { type: 'audio/wav' }));
+      const input = document.querySelector('#sound-file');
+      input.files = data.files;
+      input.dispatchEvent(new Event('change'));
+    }, sineWav().toString('base64'));
+    await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 4);
+    const cards = () => page.$$eval('#sound-list .sound-card', (all) => all.map((c) => {
+      const uses = c.querySelector('.sound-uses');
+      return `${c.querySelector('.card-name').textContent.replace('◆ ', '')} ${uses.hidden ? '-' : uses.textContent}`;
+    }));
+    const ids = await page.$$eval('#sound-list .sound-card', (all) => Object.fromEntries(all.map((c) => [c.querySelector('.card-name').textContent.replace('◆ ', ''), c.dataset.id])));
+    assert.deepEqual(await cards(), ['Nie -', 'Oft -', 'Selten -', 'Leer -']);
+
+    // Oft: zwei Schläge im inneren Baustein. Der steckt zweimal im äußeren und liegt einmal selbst da (6), dazu ein gekürzter
+    // Clip mit einem Schlag (7) und ein Schlag in der Sound-Ebene (8). Leer ist nur im Raster, der Baustein liegt nirgends.
+    await saved(page);
+    await page.click('#mixer-btn');
+    await page.click('.mix-mute');
+    await saved(page);
+    await page.evaluate((ids) => {
+      const key = `webaudiotool.song.${JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current}`;
+      const samples = JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')).filter((s) => s.id !== ids.Nie);
+      localStorage.setItem(key, JSON.stringify({
+        tempo: 150, songBars: 64, nextId: 9, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }, { id: 'e2', name: 'Ebene 2' }], samples,
+        free: { [ids.Oft]: [40] },
+        bausteine: {
+          a: { name: 'Innen', color: '#ff4d6d', steps: 16, instruments: [ids.Oft], pattern: { [ids.Oft]: [1, 0, 0, 0, 0, 0, 0, 0, 1] } },
+          b: { name: 'Außen', color: '#06d6a0', steps: 32, instruments: [ids.Selten], pattern: { [ids.Selten]: [1] }, children: [{ baustein: 'a', start: 0, lane: 0 }, { baustein: 'a', start: 4, lane: 0 }] },
+          c: { name: 'Liegt nirgends', color: '#4895ef', steps: 16, instruments: [ids.Leer], pattern: { [ids.Leer]: [1] } },
+        },
+        clips: [{ track: 'e1', baustein: 'b', start: 0 }, { track: 'e1', baustein: 'a', start: 16 }, { track: 'e2', baustein: 'a', start: 32, to: 8 }],
+      }));
+    }, ids);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 4);
+    assert.deepEqual(await cards(), ['Nie -', 'Oft 8×', 'Selten 1×', 'Leer 0×']);
+    await page.click('#own-bar [data-sort="song"]');
+    assert.deepEqual(await cards(), ['Oft 8×', 'Selten 1×', 'Leer 0×', 'Nie -']);
+    await page.click('#own-bar [data-sort="song"]');
+    assert.deepEqual(await cards(), ['Nie -', 'Leer 0×', 'Selten 1×', 'Oft 8×']);
+
+    // Änderungen in der Zeitleiste zählen sofort, auch rückgängig gemachte.
+    await page.evaluate(() => scrollTo(0, 0));
+    await scrolled(page);
+    const { songBars } = await saved(page);
+    const at = await page.evaluate((bars) => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelector('.track-head[data-id="e1"]').getBoundingClientRect();
+      return { x: c.left + 4 / (bars * 4) * c.width, y: h.top + h.height / 2 };
+    }, songBars);
+    await page.mouse.click(at.x, at.y);
+    await page.keyboard.press('Delete');
+    await wait(200);
+    assert.deepEqual(await cards(), ['Nie -', 'Selten 0×', 'Leer 0×', 'Oft 4×']);
+    await ctrl(page, 'z');
+    await wait(200);
+    assert.deepEqual(await cards(), ['Nie -', 'Leer 0×', 'Selten 1×', 'Oft 8×']);
+
+    // Auch eingebaute Sounds zeigen es, und bei offenem Baustein steht es weiter da.
+    await page.click('#library .card .card-curve');
+    await page.waitForSelector('.ed-drums .cell');
+    assert.deepEqual(await cards(), ['Nie -', 'Leer 0×', 'Selten 1×', 'Oft 8×']);
+    await press(page, 'Kicks', '#sound-tabs');
+    assert.ok((await cards()).some((c) => c.endsWith(' 0×')), 'die festen Kicks zeigen nichts an');
   },
 
   'Angeklickter Sound ist trotz Suchtext zu sehen': async (page) => {
@@ -3072,15 +3167,8 @@ export const CHECKS = {
       await page.keyboard.press('Escape');
     }
 
-    // Den Sound ganz aus dem Song nehmen: sein Baustein geht mit.
-    await press(page, 'Eigene Sounds', '#sound-tabs');
-    await press(page, 'aus Song', '#sound-list');
-    await press(page, 'überall weg?', '#sound-list');
-    const rest = await saved(page);
-    assert.equal(rest.bausteine[id], undefined);
-    assert.ok(rest.clips.every((c) => c.baustein !== id));
-
     // Eine kaputte Datei lässt den Song, wie er ist.
+    const rest = await saved(page);
     await drop('Kaputt', { x: 0.5, row: 3, file: Buffer.from('kein Klang').toString('base64') });
     await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.includes('nicht als Klang lesen'));
     assert.deepEqual((await saved(page)).clips, rest.clips);
@@ -3149,11 +3237,14 @@ export const CHECKS = {
       input.dispatchEvent(new Event('change'));
     }, sineWav().toString('base64'));
     await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.startsWith('✓'));
-    await press(page, 'in Song', '#sound-list');
+    // Nur in einem Baustein: Nimmt man dort seine Zeile heraus, ist er auch aus dem Song.
+    await page.click('#library .card .card-curve');
+    await page.waitForSelector('.ed-drums .cell');
+    await press(page, 'in Baustein', '#sound-list');
     const inSong = await saved(page);
     assert.equal(inSong.samples.length, 1);
-    await press(page, 'aus Song', '#sound-list');
-    await press(page, 'überall weg?', '#sound-list');
+    await scrolled(page);
+    await page.click('.ed-inst-del[aria-label*="Testton"]');
     assert.equal((await saved(page)).samples.length, 0);
     await ctrl(page, 'z');
     assert.deepEqual(await saved(page), inSong, 'der Sound kommt nicht zurück in den Song');

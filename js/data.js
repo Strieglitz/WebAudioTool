@@ -33,7 +33,7 @@ import { blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceF
 import { isNewer, listLibrary, soundMeta, waveOf } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
-import { cleanProps, clipProps, placeBeats, speedOf, volumeOf } from './placement.js';
+import { cleanProps, clipProps, cutOf, placeBeats, speedOf, volumeOf } from './placement.js';
 import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, currentSongSounds, isSynth, setSongSounds } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
@@ -489,6 +489,23 @@ export function removeSongSound(song, id) {
 export function inSong(song, id) {
   if (SYNTH_BY_ID[id]) return Object.values(song.bausteine).some((b) => b.instruments.includes(id));
   return INSTRUMENTS.some((i) => i.id === id);
+}
+
+// Wie oft kommt jeder Sound im Song dran? Map id -> Anzahl der Schläge und Töne in der ganzen Zeitleiste.
+// Bausteine zählen so oft, wie sie dort liegen, gekürzte nur mit ihrem Ausschnitt. Braucht das zusammengerechnete Raster (resolveAll).
+export function soundCounts(song) {
+  const counts = new Map();
+  const add = (id) => counts.set(id, (counts.get(id) || 0) + 1);
+  for (const clip of song.clips) {
+    const b = song.bausteine[clip.baustein];
+    if (!b) continue;
+    const { from, to } = cutOf(song, clip);
+    const inside = (x) => x.s >= from && x.s < to;
+    for (const h of b.hits) if (inside(h)) add(h.id);
+    for (const n of b.resolvedNotes) if (inside(n)) add(n.sound);
+  }
+  for (const [id, row] of Object.entries(song.free)) for (const on of row) if (on) add(id);
+  return counts;
 }
 
 // Arbeits-Song in die speicherbare Form bringen (ohne ausgerechnete Werte).
