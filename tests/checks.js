@@ -429,7 +429,7 @@ export const CHECKS = {
       const tone = normalize({ name: 'b', color: '#fff', steps: 32, instruments: ['hoover'], notes: [{ s: 0, p: 0, len: 32, sound: 'hoover' }],
         fxCurves: { volume: [[0, 0], [32, 1]], filter: [[0, -1], [32, 0]] } });
       const run = (sound, clip) => {
-        const song = { bausteine: { a: drums, b: tone }, clips: [clip], free, tempo: 150 };
+        const song = { tracks: [], bausteine: { a: drums, b: tone }, clips: [clip], free, tempo: 150 };
         resolveAll(song);
         const p = new Player(sound, song);
         p.mode = 'song';
@@ -812,7 +812,7 @@ export const CHECKS = {
           const len = 4 / speed, places = [0, 1, 2, 3].map((i) => ({ track: 'e1', baustein: 'a', lane: 0, start: i * len, speed }));
           const a = normalize({ steps: 16, pattern: { kick: Array(16).fill(1) }, notes: [0, 5, 10, 15].map((s) => ({ s, p: 0, len: 1, sound: 'acid' })) });
           const box = normalize({ steps: 256, children: places });
-          const song = { tempo: 150, songBars: 64, BEATS_PER_BAR: 4, bausteine: { a, box }, clips: inside ? [{ track: 'e1', baustein: 'box', start: 0 }] : places,
+          const song = { tempo: 150, songBars: 64, tracks: [{ id: 'e1' }], BEATS_PER_BAR: 4, bausteine: { a, box }, clips: inside ? [{ track: 'e1', baustein: 'box', start: 0 }] : places,
             free: Object.fromEntries(INSTRUMENTS.map((i) => [i.id, []])) };
           resolveAll(song);
           const got = [], tones = [];
