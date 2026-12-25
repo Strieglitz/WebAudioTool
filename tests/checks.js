@@ -3462,6 +3462,73 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true }); }
     assert.equal(await page.$$eval('#song-list > *', (all) => all.length), songs + 1, 'der importierte Song fehlt in der Liste');
   },
+
+  'Song als WAV exportieren': async (page) => {
+    // Kurzer Song über mehrere Stücke des Exports hinweg: Kick auf jedem Takt, am Ende ein langer Ton mit Echo. Eine Ebene ist stumm.
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      localStorage.setItem(`webaudiotool.song.${current}`, JSON.stringify({
+        tempo: 120, songBars: 64, nextId: 9, sections: [], free: {},
+        tracks: [{ id: 'e1', name: 'Ebene 1' }, { id: 'e2', name: 'Ebene 2', muted: true }],
+        bausteine: {
+          a: { name: 'A', color: '#ff4d6d', steps: 16, pattern: { kick: [1] } },
+          b: { name: 'B', color: '#4d6dff', steps: 16, notes: [{ sound: 'sub', p: 0, s: 0, len: 16 }], fx: { echo: 0.5 } },
+          c: { name: 'C', color: '#6dff4d', steps: 16, pattern: { snare: [0, 0, 0, 0, 0, 0, 0, 0, 1] } },
+        },
+        clips: [...Array.from({ length: 14 }, (_, i) => ({ track: 'e1', baustein: 'a', start: i * 4 })), { track: 'e1', baustein: 'b', start: 56 },
+          ...Array.from({ length: 14 }, (_, i) => ({ track: 'e2', baustein: 'c', start: i * 4 }))],
+      }));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await page.evaluate(() => {
+      const make = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
+      URL.createObjectURL = (blob) => { window.exported = blob; return make.call(URL, blob); };
+      HTMLAnchorElement.prototype.click = function () { window.exportName = this.download; click.call(this); };
+    });
+    await page.click('#song-btn');
+    await page.click('#song-wav');
+    await page.waitForFunction(() => /WAV|wav|nicht/.test(document.querySelector('#song-msg').textContent), { timeout: 30000 });
+    const wav = await page.evaluate(async () => {
+      const bytes = await window.exported.arrayBuffer(), view = new DataView(bytes);
+      const buffer = await new OfflineAudioContext(2, 1, view.getUint32(24, true)).decodeAudioData(bytes);
+      const d = buffer.getChannelData(0), rate = buffer.sampleRate;
+      const loud = (from, to) => { let m = 0; for (let i = Math.round(from * rate); i < to * rate; i++) m = Math.max(m, Math.abs(d[i])); return m; };
+      return {
+        name: window.exportName, channels: buffer.numberOfChannels, seconds: buffer.duration,
+        kicks: Array.from({ length: 14 }, (_, i) => loud(i * 2, i * 2 + 0.2)),
+        gaps: Array.from({ length: 14 }, (_, i) => loud(i * 2 + 0.9, i * 2 + 1.95)),
+        tone: loud(28.5, 29.5), echo: loud(30.2, 30.6), open: document.querySelector('#bounce').open,
+      };
+    });
+    assert.equal(wav.name, 'Beispiel-Song.wav');
+    assert.equal(wav.channels, 2);
+    assert.ok(wav.kicks.every((v) => v > 0.3), `ein Kick fehlt: ${wav.kicks}`);
+    assert.ok(wav.gaps.every((v) => v < 0.01), `zwischen den Kicks ist etwas zu hören, obwohl die Ebene stumm ist: ${wav.gaps}`);
+    assert.ok(wav.tone > 0.1 && wav.echo > 0.01, `Ton ${wav.tone}, Echo ${wav.echo}`);
+    assert.ok(wav.seconds > 30.5 && wav.seconds < 40, `Die Datei ist ${wav.seconds} s lang, der Song hört nach 30 s und dem Echo auf`);
+    assert.equal(wav.open, false, 'das Fenster ist noch offen');
+
+    // Alles stumm: ein Hinweis statt einer leeren Datei.
+    await page.evaluate(() => { window.exported = null; });
+    await page.click('#mixer-btn');
+    await page.click('.mix-row.master .mix-mute');
+    await page.click('#song-btn');
+    await page.click('#song-wav');
+    await page.waitForFunction(() => document.querySelector('#song-msg').textContent.includes('nichts zu hören'), { timeout: 30000 });
+    assert.equal(await page.evaluate(() => window.exported), null);
+  },
+
+  'Export als WAV abbrechen': async (page) => {
+    await page.evaluate(() => { const make = URL.createObjectURL; URL.createObjectURL = (b) => { window.exported = b; return make.call(URL, b); }; });
+    await page.click('#song-btn');
+    await page.click('#song-wav');
+    await page.click('#bounce-stop');
+    await page.waitForFunction(() => document.querySelector('#song-msg').textContent.includes('abgebrochen'), { timeout: 30000 });
+    assert.equal(await page.evaluate(() => window.exported), undefined);
+    // Danach geht es wie gewohnt weiter.
+    await hears(page, 'Abspielen nach dem Abbrechen', () => page.click('#play'));
+  },
 };
 
 // Eine halbe Sekunde Ton als WAV-Datei.

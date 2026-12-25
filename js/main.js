@@ -26,6 +26,8 @@ import { KitPanel } from './kit-panel.js';
 import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
 import { cleanFx } from './fx.js';
+import { bounceSong } from './bounce.js';
+import { encodeWav } from './recorder.js';
 import { Along } from './along.js';
 import { History, bindHistory } from './history.js';
 import { Editor, SOUND_DRAG_TYPE, coloredOption } from './editor.js';
@@ -828,13 +830,11 @@ async function saveRecording({ id, bytes, copyOf, raw, fx, name, tune, use }) {
 }
 
 // Klang-Dateien aller Sounds des offenen Songs laden.
+// Das Ergebnis ist fertig, sobald alle da sind.
 function loadSongSamples() {
-  for (const s of song.samples) {
-    if (s.base || s.kit || sound.sampleBuffers[s.id]) continue;
-    getSampleData(s.id)
-      .then((bytes) => bytes && sound.loadSample(s.id, bytes, s.fx))
-      .catch(() => { /* fehlt oder kaputt: bleibt still */ });
-  }
+  return Promise.all(song.samples.filter((s) => !s.base && !s.kit && !sound.sampleBuffers[s.id]).map((s) => getSampleData(s.id)
+    .then((bytes) => bytes && sound.loadSample(s.id, bytes, s.fx))
+    .catch(() => { /* fehlt oder kaputt: bleibt still */ })));
 }
 
 // Einmalig: Sounds, die schon vor der Bibliothek in Songs geladen wurden, in die Bibliothek übernehmen.
@@ -876,7 +876,9 @@ tempoInput.addEventListener('change', () => {
 });
 
 // Echo und Stottern in Aufnahmen laufen im Tempo des Songs mit.
-async function tempoChanged() {
+let tempoReady = Promise.resolve();
+function tempoChanged() { return (tempoReady = retune()); }
+async function retune() {
   const ids = await sound.setTempo(song.tempo);
   for (const id of ids) waves.delete(id);
   if (ids.length) renderSounds();
@@ -990,6 +992,7 @@ const reference = new Reference({
 const zoomCenter = (f) => timeline.zoomAt(f, timeline.width / 2);
 window.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+  if (bounceBox.open) return; // solange exportiert wird, darf sich nichts am Song ändern
   if (reference.open) { reference.key(e); return; } // sonst würde hinter dem Fenster der Song bedient
   if (e.key === ' ') {
     e.preventDefault();
@@ -1656,16 +1659,49 @@ document.getElementById('song-export').addEventListener('click', async () => {
       if (bytes) sampleData[s.id] = toBase64(bytes);
     } catch { /* fehlt: Song geht trotzdem */ }
   }
-  const blob = new Blob([exportSong(song, sampleData)], { type: 'application/json' });
+  const name = download(new Blob([exportSong(song, sampleData)], { type: 'application/json' }), '.webaudiotool.json');
+  showSongMsg(`Gespeichert als „${name}" (im Download-Ordner).`);
+});
+
+// Datei mit dem Namen des Songs herunterladen. Gibt ihren Namen zurück.
+function download(blob, ending) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   const safe = song.name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'song';
-  a.download = `${safe}.webaudiotool.json`;
+  a.download = safe + ending;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  showSongMsg(`Gespeichert als „${a.download}" (im Download-Ordner).`);
+  return a.download;
+}
+
+// Den Song als Audiodatei. Solange er ausgerechnet wird, liegt ein Fenster über dem Tool.
+const bounceBox = document.getElementById('bounce');
+document.getElementById('bounce-stop').addEventListener('click', () => bounceBox.close());
+document.getElementById('song-wav').addEventListener('click', async () => {
+  player.stop();
+  showSongMsg('');
+  const bar = bounceBox.querySelector('progress');
+  bar.value = 0;
+  bounceBox.showModal();
+  let text, bad = false;
+  try {
+    await Promise.all([loadSongSamples(), tempoReady]);
+    const out = await bounceSong(song, sound, { onProgress: (p) => { bar.value = p; }, stopped: () => !bounceBox.open });
+    if (!out) text = 'Export abgebrochen.';
+    else if (out.silent) { text = 'Im Song ist noch nichts zu hören. Entweder liegt nichts darin oder alles ist stumm.'; bad = true; }
+    else {
+      const name = download(new Blob([encodeWav(out.sides, out.rate)], { type: 'audio/wav' }), '.wav');
+      text = `Gespeichert als „${name}" (${fmtTime(out.seconds)} Minuten, im Download-Ordner).`;
+    }
+  } catch (err) {
+    console.error(err);
+    text = 'Der Export hat nicht geklappt. Vielleicht ist der Song zu lang für den Speicher vom Browser.';
+    bad = true;
+  }
+  bounceBox.close();
+  showSongMsg(text, bad);
 });
 
 document.getElementById('song-import').addEventListener('click', () => songFile.click());

@@ -270,3 +270,9 @@ export const SENDS = {
   choir: { make: makeChoir, dry: 0.6 },
   robot: { make: makeRobot, dry: 0 },
 };
+
+// So lange klingen die gemeinsamen Effekte höchstens nach, bis nichts mehr davon zu hören ist.
+export function sendSeconds(fx, tempo) {
+  const on = (key) => fx?.[key] || fx?.curves?.some((c) => c.key === key);
+  return Math.max(0, on('echo') ? echoSeconds(tempo) * 14 : 0, on('room') ? ROOM_SECONDS : 0, on('flanger') || on('choir') || on('robot') ? 0.3 : 0);
+}
