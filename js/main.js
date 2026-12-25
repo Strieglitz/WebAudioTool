@@ -2100,7 +2100,8 @@ function sortOwn() {
   if (after.some((card, i) => card !== before[i])) soundList.append(...after);
 }
 
-// Wie oft jeder Sound im Song vorkommt. Steht auf seiner Karte, sobald er zum Song gehört.
+// Wie oft jeder Sound im Song vorkommt. Steht auf seiner Karte, sobald er zum Song gehört: unten als „✓ 5× im Song“.
+// Ist ein Baustein offen, braucht dessen Knopf den Platz. Dann steht die Zahl auf der Wellenform.
 let uses = new Map();
 const usesOf = (id) => uses.get(id) || (inSong(song, id) ? 0 : -1);
 function showUses(card) {
@@ -2219,10 +2220,13 @@ function soundCard({ id, name, color, shape, wave, listen }) {
   head.hidden = true;
   const badge = document.createElement('span');
   badge.className = 'sound-uses';
-  waveBox.append(canvas, head, badge);
+  waveBox.append(canvas, head);
   const foot = document.createElement('div');
   foot.className = 'sound-foot';
   foot.append(...useControls(id, used));
+  if (editor.id) waveBox.append(badge);
+  else if (used) foot.firstChild.append('✓ ', badge, ' im Song');
+  else foot.firstChild.append(badge);
   card.append(title, waveBox, foot);
   showUses(card);
 
@@ -2254,7 +2258,7 @@ function soundCard({ id, name, color, shape, wave, listen }) {
 function useControls(id, used) {
   const state = document.createElement('span');
   state.className = 'card-meta';
-  if (used) state.textContent = editor.id ? '✓ im Baustein' : '✓ im Song';
+  if (used && editor.id) state.textContent = '✓ im Baustein';
   if (used || !editor.id) return [state];
   const add = document.createElement('button');
   add.type = 'button';

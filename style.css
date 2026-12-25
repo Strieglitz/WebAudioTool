@@ -753,7 +753,9 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 
 .sound-wave { position: relative; width: 160px; }
 .sound-playhead { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #ffffff; box-shadow: 0 0 6px #ffffff; border-radius: 1px; pointer-events: none; }
-.sound-uses { position: absolute; top: 0; right: 0; padding: 0 0.35rem; border-radius: 4px; font-size: 12px; font-weight: 700; line-height: 17px; color: var(--c); background: #10121acc; font-variant-numeric: tabular-nums; }
+.sound-uses { font-weight: 700; color: #ffffff; font-variant-numeric: tabular-nums; }
+.sound-foot .sound-uses { font-size: 14px; }
+.sound-wave .sound-uses { position: absolute; top: 0; right: 0; padding: 0 0.35rem; border: 1px solid var(--c); border-radius: 4px; font-size: 13px; line-height: 17px; background: #10121a; }
 .sound-card .card-title { display: flex; align-items: baseline; gap: 0.4rem; }
 .sound-len { margin-left: auto; flex: none; font-size: 12px; font-weight: 500; color: color-mix(in srgb, var(--c) 60%, #8a93a8); font-variant-numeric: tabular-nums; }
 /* Bausteine darin: genau unter den Kästchen des Rasters, damit Längen vergleichbar sind. */
