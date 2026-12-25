@@ -9,7 +9,7 @@
 import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
 import {
   COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
-  snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
+  snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitToAudio, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune, hitFx, noteFx,
 } from './data.js';
 import { drawPreview } from './preview.js';
@@ -294,7 +294,9 @@ export class Editor {
     });
     this.nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.nameInput.blur(); });
     this.lenSelect.addEventListener('change', () => {
-      setLength(this.baustein, Number(this.lenSelect.value));
+      const steps = Number(this.lenSelect.value);
+      if (steps === fitSteps(this.song, this.baustein)) fitToAudio(this.song, this.baustein);
+      else setLength(this.baustein, steps);
       this._changed(true);
     });
     this.playBtn.addEventListener('click', () => {
@@ -479,12 +481,7 @@ export class Editor {
     this._renderAdds();
     this.root.style.setProperty('--c', b.color);
     this.nameInput.value = b.name;
-    this.lenSelect.innerHTML = '';
-    // Ein Sound direkt aus der Zeitleiste kann auch dazwischen liegen, z. B. 13 Beats.
-    for (const steps of [...new Set([...LENGTHS, b.steps])].sort((x, y) => x - y)) {
-      this.lenSelect.add(new Option(lengthFull(steps), String(steps)));
-    }
-    this.lenSelect.value = String(b.steps);
+    this.paintLengths();
     this.volInput.value = String(Math.round(b.volume * 100));
     this.volVal.textContent = Math.round(b.volume * 100) + ' %';
     const prev = this.back.length && this.song.bausteine[this.back[this.back.length - 1]];
@@ -506,8 +503,23 @@ export class Editor {
     if (!this.secs.drums.hidden) this._renderDrums(); else this.drumGrid.innerHTML = '';
     if (!this.secs.notes.hidden) this._renderNotes(); else this.noteGrid.innerHTML = '';
     if (!this.secs.parts.hidden) this._renderKombi();
+    this._alignHits(); // erst jetzt hat das Raster seine neue Breite
     this.updatePlayButton();
     this.onLayout();
+  }
+
+  // Auswahl der Längen. Ganz oben steht die, bei der alle Klang-Dateien im Baustein ausklingen. Sie ändert sich mit den Schlägen und dem Tempo.
+  paintLengths() {
+    const b = this.baustein;
+    if (!b) return;
+    const fit = b.hits ? fitSteps(this.song, b) : null;
+    // Die jetzige Länge kann auch dazwischen liegen, z. B. 13 Beats.
+    const rest = [...new Set([...LENGTHS, b.steps])].filter((steps) => steps !== fit).sort((x, y) => x - y);
+    const options = rest.map((steps) => new Option(lengthFull(steps), String(steps)));
+    if (fit) options.unshift(new Option(`So lang wie das Audio: ${lengthText(fit)}`, String(fit)));
+    const list = (all) => [...all].map((o) => o.text).join();
+    if (list(options) !== list(this.lenSelect.options)) this.lenSelect.replaceChildren(...options);
+    this.lenSelect.value = String(b.steps);
   }
 
   // Wo die Kästchen gerade auf dem Bildschirm liegen: linker Rand des ersten und Abstand von einem zum nächsten. null = kein Raster.

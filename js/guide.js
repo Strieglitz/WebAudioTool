@@ -103,6 +103,10 @@ const SECTIONS = [
       ['„⧉ Duplicate“', 'Eigenständige Kopie direkt daneben, in einer neuen Farbe. Änderungen daran lassen das Original, wie es ist'],
       ['✕', 'Löschen, mit Nachfrage. Verschwindet dann auch überall aus dem Song'],
     ] },
+    { name: 'Länge', rows: [
+      ['„Länge“ oben im Baustein', 'Beim Verlängern wiederholen sich Schläge und Töne, Effekt-Kurven ziehen sich mit'],
+      ['„So lang wie das Audio“', 'Steht ganz oben in der Auswahl, wenn eine Aufnahme oder Klang-Datei im Baustein liegt. Er endet dann mit ihr, auf den nächsten Beat aufgerundet'],
+    ] },
     { name: 'Mithören', rows: [
       ['„Mithören“ oben im Baustein', 'Öffnet eine Fläche über dem Baustein. Was darin liegt, läuft beim Anhören im Takt mit. Am Baustein und am Song ändert sich nichts'],
       ['Karte auf die Fläche ziehen', 'Diesen Baustein mithören, auch mehrere. Beim Ziehen erscheint die Fläche von selbst. Oder über „＋ Baustein…“ auswählen'],

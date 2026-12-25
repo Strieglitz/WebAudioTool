@@ -2204,6 +2204,62 @@ export const CHECKS = {
     assert.ok(!('fxCurves' in await saved()), '„Effekte aus“ lässt Kurven übrig');
   },
 
+  'Baustein so lang wie das Audio darin': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    const first = () => page.$eval('.ed-len select', (el) => el.options[0].text);
+    assert.equal(await first(), '1 Beat = 4 Steps', 'ohne Audio gibt es nichts anzupassen');
+    await page.$eval('#editor input[type=file]', (el, wav) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Ansage.wav', { type: 'audio/wav' }));
+      el.files = data.files;
+      el.dispatchEvent(new Event('change'));
+    }, sineWav(44100, 5.3).toString('base64'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Ansage')));
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await page.waitForFunction(() => document.querySelectorAll('.ed-drums .ed-label').length === 2);
+    if (await page.$eval('.ed-adds', (el) => !el.hidden)) await page.click('.ed-add-btn');
+    await scrolled(page);
+    const hit = async (name) => (await page.evaluateHandle((n) => [...document.querySelectorAll('.ed-drums .ed-row')]
+      .find((r) => r.querySelector('.ed-label')?.textContent.includes(n)).querySelector('.cell'), name)).click();
+    await hit('Ansage');
+    await hit('Kick');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await page.click('[data-fx="filter"] .fx-curve-btn');
+    await press(page, 'Rauf', '.fx-curve-side');
+
+    // 5,3 Sekunden, auf ganze Beats aufgerundet. Der Text kommt einmal, der Kick füllt die neue Länge, die Kurve geht bis ans Ende.
+    const { tempo, samples } = await saved(page), old = await savedBaustein(page);
+    const steps = Math.ceil((5.3 * tempo) / 60) * 4, label = `So lang wie das Audio: ${steps / 4} Beats`;
+    assert.equal(await first(), label);
+    await page.select('.ed-len select', String(steps));
+    const b = await savedBaustein(page);
+    const id = samples.find((s) => s.name === 'Ansage').id;
+    const hits = (row) => row.flatMap((v, s) => (v ? [s] : []));
+    assert.equal(b.steps, steps);
+    assert.deepEqual(hits(b.pattern[id]), [0], 'der Text fängt mehrmals an');
+    const kick = Object.keys(b.pattern).find((k) => k !== id && b.pattern[k].some((v) => v));
+    assert.deepEqual(hits(b.pattern[kick]), Array.from({ length: Math.ceil(steps / old.steps) }, (_, i) => i * old.steps));
+    assert.equal(b.fxCurves.filter.at(-1)[0], steps, 'die Kurve geht nicht über das ganze Audio');
+    const [grid, curve] = await page.evaluate(() => ['.ed-drums .ed-row:last-child .cell', '.fx-curve-cell'].map((sel) => [...document.querySelectorAll(sel)].at(-1).getBoundingClientRect().right));
+    assert.ok(Math.abs(grid - curve) < 2, `die Kurve endet nicht unter dem Raster: ${curve} statt ${grid}`);
+    const chosen = () => page.$eval('.ed-len select', (el) => el.selectedOptions[0].text);
+    assert.equal(await chosen(), label);
+
+    // Nach dem Neuladen bleibt die Länge. Bei neuem Tempo bietet die Auswahl die neue an, ändert aber nichts von selbst.
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id]');
+    await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
+    await scrolled(page);
+    await page.waitForFunction((t) => document.querySelector('.ed-len select').selectedOptions[0].text === t, {}, label);
+    await page.$eval('#tempo', (el) => { el.value = 200; el.dispatchEvent(new Event('change')); });
+    assert.equal(await first(), 'So lang wie das Audio: 18 Beats');
+    assert.equal((await savedBaustein(page)).steps, steps);
+    await hears(page, 'Baustein mit Audio', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+  },
+
   'Effekt-Kurven klingen gleitend, auch in langen Tönen und in Bausteinen im Baustein': async (page) => {
     const { bad, tones, nested, after } = await page.evaluate(async () => {
       const { Sound } = await import('./js/sounds.js');

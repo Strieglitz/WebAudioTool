@@ -46,6 +46,7 @@ sound.onLoaded = (id, buffer) => {
   rememberWave(id, buffer);
   if (!song.samples.some((s) => s.id === id)) return;
   resolveAll(song);
+  editor.paintLengths();
   timeline.requestDraw();
   for (const canvas of library.querySelectorAll('.card-curve')) drawCard(canvas);
 };
@@ -55,6 +56,7 @@ sound.onLoaded = (id, buffer) => {
 let saveTimer = 0;
 function changed() {
   resolveAll(song);
+  editor.paintLengths();
   timeline.pruneSelection();
   renderSelection();
   timeline.requestDraw();

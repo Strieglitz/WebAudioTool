@@ -59,7 +59,7 @@ export function snapOf(e) {
 
 // Mögliche Längen in Steps: ab einem Beat bis 16 Takte.
 export const LENGTHS = [4, 8, 12, 16, 32, 64, 128, 256];
-// Bausteine aus einem einzelnen Sound sind so lang wie er, auf ganze Beats. Mehr geht nicht (30 Sekunden bei 260 BPM passen noch).
+// Dazu kommt die Länge der Klang-Dateien im Baustein, auf ganze Beats (siehe fitSteps). Mehr geht nicht (30 Sekunden bei 260 BPM passen noch).
 const MAX_STEPS = 1024;
 
 // Länge als Text: "1 Beat", "3 Beats", "1 Takt", "4 Takte".
@@ -749,7 +749,8 @@ export function cleanNotes(notes, steps) {
 // Länge ändern. Schläge und Töne: beim Verlängern wird das Vorhandene wiederholt, beim Kürzen abgeschnitten.
 // Effekt-Kurven ziehen sich mit in die Länge, damit ein Verlauf weiter über den ganzen Baustein geht.
 // Enthaltene Bausteine hinter dem Ende bleiben gespeichert, klingen aber nicht (bis man wieder verlängert).
-export function setLength(b, steps) {
+// once(id, s): true für Schläge, die sich beim Verlängern nicht wiederholen.
+export function setLength(b, steps, once = () => false) {
   const old = b.steps;
   const notes = [];
   for (let off = 0; off < steps; off += old) {
@@ -758,7 +759,7 @@ export function setLength(b, steps) {
   b.notes = notes;
   for (const inst of INSTRUMENTS) {
     const row = b.pattern[inst.id];
-    b.pattern[inst.id] = Array.from({ length: steps }, (_, i) => row[i % row.length]);
+    b.pattern[inst.id] = Array.from({ length: steps }, (_, i) => (i >= old && once(inst.id, i % old) ? 0 : row[i % old]));
   }
   for (const all of [b.hitTunes, b.hitFx]) {
     for (const [id, single] of Object.entries(all)) {
@@ -769,6 +770,31 @@ export function setLength(b, steps) {
   b.steps = steps;
   if (b.solo) b.fixed = true;
   normalize(b);
+}
+
+const stepSeconds = (song) => 60 / song.tempo / STEPS_PER_BEAT;
+
+// So lang müsste der Baustein sein, damit alle Klang-Dateien darin ausklingen, auf ganze Beats aufgerundet. null, wenn keine darin ist.
+// Zählt auch die aus enthaltenen Bausteinen mit. Braucht das zusammengerechnete Raster (resolveAll).
+export function fitSteps(song, b) {
+  let beats = 0;
+  for (const h of b.hits) {
+    const wave = waveOf(h.id, h.tune);
+    if (!wave) continue;
+    const end = h.s + wave.seconds / stepSeconds(song);
+    beats = Math.max(beats, Math.floor(h.s / STEPS_PER_BEAT) + 1, Math.ceil(end / STEPS_PER_BEAT - 0.05));
+  }
+  return beats ? Math.min(MAX_STEPS, beats * STEPS_PER_BEAT) : null;
+}
+
+// Den Baustein so lang machen wie die Klang-Dateien darin. Drums und Töne füllen die neue Länge wie bei setLength.
+// Gesprochenes und andere längere Dateien fangen dabei nicht noch einmal von vorn an.
+export function fitToAudio(song, b) {
+  const steps = fitSteps(song, b);
+  if (!steps) return;
+  const long = Math.min(b.steps, 2 * STEPS_PER_BEAT) * stepSeconds(song);
+  setLength(b, steps, (id, s) => waveOf(id, hitTune(b, id, s))?.seconds > long);
+  if (isSolo(b) && steps === soloSteps(song, b.solo)) delete b.fixed; // richtet sich wieder nach dem Sound, auch bei neuem Tempo
 }
 
 // ---------- Ein Sound direkt in der Zeitleiste ----------
