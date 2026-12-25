@@ -1368,6 +1368,66 @@ export const CHECKS = {
     assert.deepEqual(await saved(page), before, 'Mithören hat den Song verändert');
   },
 
+  'Alle Kästchen im Raster sind gleich breit, auch am Taktanfang': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const kick = Array.from({ length: 128 }, (_, i) => (i % 4 ? 0 : 1));
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 4, sections: [], clips: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        bausteine: {
+          offen: { name: 'Offen', color: '#4da3ff', steps: 128, instruments: ['kick', 'hoover'], pattern: { kick }, notes: [{ s: 0, p: 0, len: 1, sound: 'hoover' }] },
+          lang: { name: 'Lang', color: '#ff4d6d', steps: 128, instruments: ['kick'], pattern: { kick } },
+        },
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#library [data-id="offen"] canvas');
+    await page.click('#library [data-id="offen"] canvas');
+    await page.waitForSelector('.ed-notes .cell');
+    await scrolled(page);
+
+    // Jede Zeile mit Steps: gleich breite Spalten, zwischen den Takten etwas mehr Luft, und alles genau unter dem Drum-Raster.
+    const check = async (sel, length) => {
+      const boxes = (q) => page.$$eval(q, (all) => all.map((c) => { const r = c.getBoundingClientRect(); return [r.left, r.width]; }));
+      const cells = await boxes(sel), drums = await boxes('.ed-drums .ed-row:last-child .cell');
+      assert.equal(cells.length, length, `${sel}: falsche Anzahl`);
+      const wrong = cells.flatMap(([, w], s) => (Math.abs(w - cells[1][1]) > 0.1 ? [`${s + 1}: ${w} statt ${cells[1][1]}`] : []));
+      assert.deepEqual(wrong, [], `${sel}: Kästchen sind verschieden breit`);
+      for (const [s, [left, w]] of cells.entries()) {
+        assert.ok(Math.abs(left - drums[s][0]) < 0.5, `${sel}: Step ${s + 1} steht nicht unter dem Raster`);
+        if (!s) continue;
+        const gap = left - cells[s - 1][0] - w;
+        assert.ok(Math.abs(gap - (s % 16 ? 3 : 9)) < 0.1, `${sel}: vor Step ${s + 1} sind ${gap} Pixel Luft`);
+      }
+    };
+    for (const steps of [32, 64, 128]) {
+      await page.select('.ed-len select', String(steps));
+      for (const sel of ['.ed-drums .ed-row:last-child .cell', '.ed-notes .ed-row:nth-child(2) .cell', '.ed-notes .level', '.ed-drums .ed-num']) await check(sel, steps);
+    }
+    await page.click('.ed-tune[data-sound="kick"]');
+    await check('.tune-hit:not(.tune-whole)', 128);
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await page.click('[data-fx="filter"] .fx-curve-btn');
+    await check('.fx-curve-cell', 128);
+
+    // Mithören darüber richtet sich nach denselben Spalten.
+    await page.click('.ed-along');
+    await page.select('.along-add', 'lang');
+    await scrolled(page);
+    const off = await page.evaluate(() => {
+      const canvas = document.querySelector('.along-row canvas'), r = canvas.getBoundingClientRect(), k = canvas.width / r.width;
+      const ctx = canvas.getContext('2d');
+      const red = (x) => { const [a, b] = ctx.getImageData(Math.round((x - r.left) * k), canvas.height / 2, 1, 1).data; return a > 200 && b < 120; };
+      return [...document.querySelectorAll('.ed-drums .ed-row:last-child .cell')].flatMap((c, s) => {
+        const b = c.getBoundingClientRect();
+        return [b.left + 2, b.right - 2].every((x) => red(x) === (s % 4 === 0)) ? [] : [s + 1];
+      });
+    });
+    assert.deepEqual(off, [], 'Mithören ist gegen das Raster verschoben');
+  },
+
   'Mitgehörte Bausteine bleiben bei jeder Länge im Takt': async (page) => {
     const wrong = await page.evaluate(async () => {
       const { Player } = await import('./js/player.js');

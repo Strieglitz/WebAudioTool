@@ -2,8 +2,9 @@
 // Klicken setzt einen Punkt, Ziehen am Punkt verschiebt ihn, Ziehen auf freier Fläche malt, Doppelklick auf einen Punkt löscht ihn.
 // Die Daten: [[Step, Wert], …] mit je einem Punkt am Anfang und am Ende (siehe cleanCurves in live-fx.js).
 
-import { STEPS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { STEPS_PER_BEAT } from './data.js';
 import { curveAt, fxValue } from './live-fx.js';
+import { placeStep } from './step-columns.js';
 
 const GRAB = 12;      // so nah (in Pixeln) greift man einen Punkt
 const PAD = 7;        // Luft oben und unten, damit Punkte am Rand ganz zu sehen sind
@@ -72,7 +73,7 @@ export function curveLane({ effect, steps, vars, get, start, set, done }) {
     const cell = document.createElement('div');
     cell.className = 'fx-curve-cell';
     if (Math.floor(s / STEPS_PER_BEAT) % 2) cell.classList.add('alt');
-    if (s % STEPS_PER_BAR === 0 && s > 0) cell.classList.add('bar-start');
+    placeStep(cell, s);
     el.appendChild(cell);
     return cell;
   });

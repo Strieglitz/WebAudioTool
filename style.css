@@ -352,10 +352,10 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 
 .editor { --ed-label-w: 10.6rem; }
 .ed-grid-wrap { overflow-x: auto; padding-bottom: 0.3rem; }
-.ed-grid { --steps: 16; display: grid; gap: 4px; min-width: max-content; }
+.ed-grid { display: grid; gap: 4px; min-width: max-content; }
 .ed-row {
   display: grid;
-  grid-template-columns: var(--ed-label-w) repeat(var(--steps), minmax(var(--cell, 30px), 1fr));
+  grid-template-columns: var(--cols); /* siehe step-columns.js */
   gap: 3px;
   align-items: center;
 }
@@ -385,7 +385,6 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   touch-action: none;
 }
 .cell.alt { background: #262b38; }
-.cell.bar-start { margin-left: 6px; }
 .cell:hover { border-color: #6f788d; }
 .cell.on { background: var(--c); border-color: var(--c); }
 .cell.now { box-shadow: inset 0 0 0 2px #ffffff; }
@@ -710,7 +709,6 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   border-radius: 4px;
   background: linear-gradient(to top, transparent calc(66.67% - 1px), #4a5268 calc(66.67% - 1px), #4a5268 66.67%, transparent 66.67%), #191c25;
 }
-.level.bar-start { margin-left: 6px; }
 .level.on { cursor: ns-resize; touch-action: none; }
 .level.on::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: max(3px, var(--h)); border-radius: 3px; background: var(--sc); opacity: 0.85; }
 .level.on:hover::before { opacity: 1; }
@@ -880,7 +878,6 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   position: relative; height: 16px; min-width: 0; padding: 0; font: inherit; font-size: 12px; cursor: pointer;
   color: var(--tc); background: color-mix(in srgb, var(--tc) 22%, transparent); border: 1px solid var(--tc); border-radius: 4px;
 }
-.tune-hit.bar-start { margin-left: 6px; }
 .tune-hit.empty { visibility: hidden; }
 .tune-hit:hover { background: color-mix(in srgb, var(--tc) 45%, transparent); }
 .tune-hit.on { background: var(--tc); color: #10121a; box-shadow: 0 0 0 2px #ffffff; }
@@ -945,7 +942,6 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .fx-curve-del:disabled { visibility: hidden; }
 .fx-curve-cell { height: 150px; background: #171a22; border-radius: 4px; }
 .fx-curve-cell.alt { background: #1f2430; }
-.fx-curve-cell.bar-start { margin-left: 6px; }
 .fx-curve-cell.now { background: #3a4152; }
 .fx-curve-plot { position: absolute; top: 0; bottom: 0; z-index: 1; cursor: crosshair; touch-action: none; user-select: none; }
 .fx-curve-plot.grab { cursor: grab; }
@@ -963,7 +959,6 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .fx-lane { min-width: max-content; }
 .fx-lane .fx-label { position: sticky; left: 0; z-index: 1; background: #1c2029; }
 .fx-cell { position: relative; height: 32px; border-radius: 4px; background: #171a22; }
-.fx-cell.bar-start { margin-left: 6px; }
 .fx-cell.hit { cursor: ns-resize; touch-action: none; background: color-mix(in srgb, var(--fc) 16%, #171a22); }
 .fx-cell.hit:hover { background: color-mix(in srgb, var(--fc) 26%, #171a22); }
 .fx-lane.both .fx-cell.hit::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--fc) 55%, #171a22); }

@@ -16,6 +16,7 @@ import { drawPreview } from './preview.js';
 import { tunePanel } from './tune-panel.js';
 import { KITS } from './kits.js';
 import { miniCurve } from './fx-curve.js';
+import { COL_GAP, placeStep, stepColumns } from './step-columns.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
 import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
 import { combineTunes, lengthFactor, tuneText } from './tune.js';
@@ -26,7 +27,6 @@ import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, pullFill,
 export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
 
 const LANE_H = 58;
-const ROW_GAP = 3; // Abstand der Kästchen (.ed-row in style.css)
 const pitchText = (p) => (p === 0 ? 'Grundton' : p > 0 ? '+' + p : '−' + -p);
 const percent = (v) => Math.round(v * 100) + ' %';
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
@@ -492,7 +492,7 @@ export class Editor {
     this._renderHeader();
     const cell = b.steps <= 16 ? '30px' : b.steps <= 32 ? '20px' : b.steps <= 64 ? '13px' : '9px';
     for (const g of [this.drumGrid, this.noteGrid]) {
-      g.style.setProperty('--steps', b.steps);
+      g.style.setProperty('--cols', stepColumns(b.steps));
       g.style.setProperty('--cell', cell);
     }
     this.lastStep = -1;
@@ -522,14 +522,17 @@ export class Editor {
     this.lenSelect.value = String(b.steps);
   }
 
-  // Wo die Kästchen gerade auf dem Bildschirm liegen: linker Rand des ersten und Abstand von einem zum nächsten. null = kein Raster.
+  // Wo die Kästchen gerade auf dem Bildschirm liegen: linker Rand des ersten, Abstand von einem zum nächsten
+  // und wie viel vor jedem neuen Takt dazukommt. null = kein Raster.
   gridAt() {
     const row = (!this.secs.drums.hidden && this.drumCells[0]) || (!this.secs.notes.hidden && this.noteCells[0]);
     if (!row) return null;
-    // Vom rechten Rand aus gemessen, denn am Taktanfang ist links etwas mehr Luft.
-    const first = row[0].getBoundingClientRect().right, last = row.at(-1).getBoundingClientRect().right;
-    const pitch = (last - first) / (row.length - 1);
-    return { pitch, left: first - pitch + ROW_GAP };
+    // Am rechten Rand gemessen, denn links reichen lange Töne bis an das Kästchen davor.
+    const right = (s) => row[s].getBoundingClientRect().right;
+    const last = Math.min(row.length, STEPS_PER_BAR) - 1;
+    const pitch = (right(last) - right(0)) / last;
+    const barGap = row.length > STEPS_PER_BAR ? right(STEPS_PER_BAR) - right(last) - pitch : 0;
+    return { pitch, barGap, left: right(0) - pitch + COL_GAP };
   }
 
   // Nach Änderungen von außen (z. B. etwas hineingezogen).
@@ -573,6 +576,7 @@ export class Editor {
     for (let s = 0; s < b.steps; s++) {
       const n = document.createElement('span');
       n.className = 'ed-num';
+      placeStep(n, s);
       n.title = posText(s / STEPS_PER_BEAT);
       if (s % STEPS_PER_BEAT === 0) {
         const bar = Math.floor(s / STEPS_PER_BAR) + 1;
@@ -613,7 +617,7 @@ export class Editor {
         cell.type = 'button';
         cell.className = 'cell';
         if (Math.floor(s / STEPS_PER_BEAT) % 2) cell.classList.add('alt');
-        if (s % STEPS_PER_BAR === 0 && s > 0) cell.classList.add('bar-start');
+        placeStep(cell, s);
         this._paintHit(cell, inst.id, s);
         cell.addEventListener('contextmenu', (e) => {
           e.preventDefault();
@@ -769,7 +773,7 @@ export class Editor {
     const scope = this.fxFor;
     // Ohne Raster darüber (nur Bausteine darin) passt sich die Kurve an die Breite an, wie die Zeitleiste der Bausteine.
     const noGrid = this.secs.drums.hidden && this.secs.notes.hidden;
-    const vars = { '--steps': String(b.steps), '--cell': noGrid ? '0px' : this.drumGrid.style.getPropertyValue('--cell') };
+    const vars = { '--cols': stepColumns(b.steps), '--cell': noGrid ? '0px' : this.drumGrid.style.getPropertyValue('--cell') };
     const curve = this.fxCurve === undefined ? CURVE_FX.find(({ key }) => b.fxCurves?.[key])?.key : this.fxCurve;
     this.fx = fxPanel({
       scope, steps: b.steps,
@@ -934,7 +938,7 @@ export class Editor {
     const strip = document.createElement('div');
     strip.className = 'ed-row tune-hits';
     strip.style.setProperty('--tc', color);
-    for (const v of ['--steps', '--cell']) strip.style.setProperty(v, this.drumGrid.style.getPropertyValue(v));
+    for (const v of ['--cols', '--cell']) strip.style.setProperty(v, this.drumGrid.style.getPropertyValue(v));
     const pick = (step) => { this.tuning = { id: inst.id, step }; this._renderTuned(); this._listenTuned(false); };
     const whole = document.createElement('button');
     whole.type = 'button';
@@ -947,7 +951,7 @@ export class Editor {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'tune-hit';
-      if (s % STEPS_PER_BAR === 0 && s > 0) btn.classList.add('bar-start');
+      placeStep(btn, s);
       btn.title = `Nur diesen Schlag verändern (${posText(s / STEPS_PER_BEAT)})`;
       btn.setAttribute('aria-label', btn.title);
       btn.addEventListener('click', () => pick(s));
@@ -1135,7 +1139,7 @@ export class Editor {
         cell.type = 'button';
         cell.className = 'cell';
         if (Math.floor(s / STEPS_PER_BEAT) % 2) cell.classList.add('alt');
-        if (s % STEPS_PER_BAR === 0 && s > 0) cell.classList.add('bar-start');
+        placeStep(cell, s);
         cell.addEventListener('contextmenu', (e) => {
           e.preventDefault();
           const at = b.notes.filter((n) => n.p === p && s >= n.s && s < n.s + n.len);
@@ -1179,7 +1183,7 @@ export class Editor {
     for (let s = 0; s < b.steps; s++) {
       const cell = document.createElement('div');
       cell.className = 'level';
-      if (s % STEPS_PER_BAR === 0 && s > 0) cell.classList.add('bar-start');
+      placeStep(cell, s);
       row.appendChild(cell);
       this.levelCells.push(cell);
     }

@@ -159,6 +159,7 @@ export class Along {
     const lane = this.rows[0].lane.getBoundingClientRect();
     const grid = this.getGrid();
     this.pitch = grid ? grid.pitch : lane.width / steps;
+    this.barGap = grid ? grid.barGap : 0;
     this.left = grid ? grid.left - lane.left : 0;
     for (const row of this.rows) row.canvas.style.left = this.left + 'px';
     this._paint();
@@ -176,13 +177,17 @@ export class Along {
     const steps = this.song.bausteine[this.getId()]?.steps;
     if (!steps) return;
     const round = this.step === null ? 0 : Math.floor(this.step / steps) * steps;
-    const width = this.pitch * steps;
+    const { pitch, barGap } = this;
+    const width = pitch * steps + barGap * Math.floor((steps - 1) / STEPS_PER_BAR);
     for (const row of this.rows) {
       const { b, canvas, head } = row;
       head.hidden = this.step === null;
-      if (!head.hidden) head.style.left = this.left + (this.step - round) * this.pitch + 'px';
+      if (!head.hidden) {
+        const at = this.step - round;
+        head.style.left = this.left + at * pitch + Math.floor(at / STEPS_PER_BAR) * barGap + 'px';
+      }
       const from = round % b.steps;
-      const key = `${from}|${width}|${window.devicePixelRatio}`;
+      const key = `${from}|${width}|${barGap}|${window.devicePixelRatio}`;
       if (row.drawn === key) continue;
       row.drawn = key;
       const bar = (s) => Math.floor(s / STEPS_PER_BAR) + 1;
@@ -195,8 +200,18 @@ export class Along {
       canvas.height = Math.round(LANE_H * dpr);
       const ctx = canvas.getContext('2d');
       ctx.scale(dpr, dpr);
-      for (let s = -from; s < steps; s += b.steps) {
-        drawSteps(ctx, this.song, b, s * this.pitch, 2, b.steps * this.pitch, LANE_H - 4, { outlines: false, rows: row.insts });
+      // Mit Luft zwischen den Takten: Takt für Takt zeichnen, jeden ein Stück weiter rechts.
+      const part = barGap ? STEPS_PER_BAR : steps;
+      for (let start = 0; start < steps; start += part) {
+        ctx.save();
+        ctx.translate((start / part) * barGap, 0);
+        ctx.beginPath();
+        ctx.rect(start * pitch, 0, part * pitch, LANE_H);
+        ctx.clip();
+        for (let s = -from; s < steps; s += b.steps) {
+          if (s < start + part && s + b.steps > start) drawSteps(ctx, this.song, b, s * pitch, 2, b.steps * pitch, LANE_H - 4, { outlines: false, rows: row.insts });
+        }
+        ctx.restore();
       }
     }
   }
