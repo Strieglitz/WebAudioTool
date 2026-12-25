@@ -1919,7 +1919,7 @@ function ownCard(meta) {
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
     removable: !isSynth(meta.id),
   });
-  card.title = 'Klicken: anhören · Doppelklick auf den Namen: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
+  card.title = 'Klicken: anhören · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
   const source = DRUM_BY_ID[meta.base] || SYNTH_BY_ID[meta.base];
   if (meta.tune) {
     const tip = document.createElement('div');
@@ -1958,27 +1958,48 @@ function ownCard(meta) {
     if (editor.id) editor.render();
   });
   foot.appendChild(del);
-  title.addEventListener('dblclick', (e) => {
-    e.stopPropagation();
-    const input = document.createElement('input');
-    input.className = 'ed-label-edit';
-    input.value = meta.name;
-    input.maxLength = 24;
-    title.replaceWith(input);
-    input.focus();
-    input.select();
-    let done = false;
-    const finish = (save) => {
-      if (done) return;
-      done = true;
-      const v = input.value.trim();
-      if (save && v && v !== meta.name) renameSound(meta.id, v); else renderSounds();
-    };
-    input.addEventListener('click', (ev) => ev.stopPropagation());
-    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); });
-    input.addEventListener('blur', () => finish(true));
-  });
+  const pen = document.createElement('button');
+  pen.type = 'button';
+  pen.className = 'card-pen';
+  pen.textContent = '✎';
+  pen.title = 'Umbenennen';
+  pen.setAttribute('aria-label', `${meta.name} umbenennen`);
+  pen.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
+  pen.addEventListener('click', (e) => { e.stopPropagation(); renameSoundCard(meta.id); });
+  title.appendChild(pen);
+  title.addEventListener('dblclick', (e) => { e.stopPropagation(); if (!pen.contains(e.target)) renameSoundCard(meta.id); });
   return card;
+}
+
+// Name eines eigenen Sounds direkt auf seiner Karte ändern, ohne ihn dabei abzuspielen.
+function renameSoundCard(id) {
+  soundList.querySelector('.card-rename')?.blur(); // ein angefangenes Umbenennen erst speichern, das zeichnet alle Karten neu
+  const meta = listLibrary().find((m) => m.id === id);
+  const card = soundList.querySelector(`.sound-card[data-id="${CSS.escape(id)}"]`);
+  const title = card?.querySelector('.card-title');
+  if (!meta || !title) return;
+  const input = document.createElement('input');
+  input.className = 'ed-label-edit card-rename';
+  input.value = meta.name;
+  input.maxLength = 24;
+  card.draggable = false; // sonst zieht Markieren mit der Maus die Karte
+  title.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    const v = input.value.trim();
+    if (save && v && v !== meta.name) renameSound(id, v); else renderSounds();
+  };
+  input.addEventListener('click', (e) => e.stopPropagation());
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
 }
 
 // Eigene Sounds dazuholen: aufnehmen oder hochladen. Steht vorn, damit es auch bei vielen Sounds gleich zu sehen ist.
