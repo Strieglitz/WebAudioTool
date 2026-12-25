@@ -2102,7 +2102,7 @@ export const CHECKS = {
     const id = await page.$eval('#sound-list .sound-card:not(.in-song)', (el) => el.dataset.id);
     await intoTimeline(page, id);
     await page.waitForFunction((id) => document.querySelector(`#sound-list [data-id="${id}"]`).classList.contains('in-song'), {}, id);
-    assert.equal(await text(page, `#sound-list [data-id="${id}"] .sound-foot`), '✓ im Song');
+    assert.equal(await text(page, `#sound-list [data-id="${id}"] .sound-foot`), '✓ 1× im Song');
     assert.equal(await text(page, `#sound-list [data-id="${id}"] .sound-uses`), '1×');
   },
 
@@ -2234,6 +2234,10 @@ export const CHECKS = {
     assert.deepEqual(await cards(), ['Oft 8×', 'Selten 1×', 'Leer 0×', 'Nie -']);
     await page.click('#own-bar [data-sort="song"]');
     assert.deepEqual(await cards(), ['Nie -', 'Leer 0×', 'Selten 1×', 'Oft 8×']);
+
+    // Die Zahl steht beim Haken, nicht auf der Wellenform, wo sie bei lauten Sounds untergeht.
+    assert.deepEqual(await page.$$eval('#sound-list .sound-foot .card-meta', (all) => all.map((el) => (el.querySelector('.sound-uses').hidden ? '' : el.textContent))), ['', '✓ 0× im Song', '✓ 1× im Song', '✓ 8× im Song']);
+    assert.deepEqual(await page.$$eval('#sound-list .sound-card', (all) => all.map((c) => c.scrollWidth > c.clientWidth)), [false, false, false, false], 'die Karte läuft über');
 
     // Änderungen in der Zeitleiste zählen sofort, auch rückgängig gemachte.
     await page.evaluate(() => scrollTo(0, 0));
