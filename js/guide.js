@@ -55,6 +55,10 @@ const SECTIONS = [
       ['Einfach weiterbauen', 'Der Song wächst von selbst mit, einstellen musst du nichts. Hinter dem Ende sind immer mindestens 64 Takte frei. Dorthin kommst du mit Herauszoomen oder seitlich Verschieben'],
       ['„Ende“ im Lineal', 'Bis hier wird abgespielt. Legst du etwas dahinter, rückt es weiter'],
     ] },
+    { name: 'Song als Musik speichern', rows: [
+      ['Oben auf den Songnamen, dann „Export WAV“', 'Lädt den ganzen Song als Audiodatei herunter, so wie er beim Abspielen klingt, vom Anfang bis der letzte Ton ausgeklungen ist'],
+      ['Nur einen Teil', 'Stumme Ebenen und Sounds fehlen in der Datei. So bekommst du zum Beispiel nur die Drums'],
+    ] },
     { name: 'Abschnitte (Intro, Aufbau, Drop …)', rows: [
       ['Im Streifen über dem Lineal ziehen', 'Neuen Abschnitt anlegen, dann Namen tippen oder anklicken'],
       ['„+ Abschnitt“', 'Dasselbe ab dem grünen Startpunkt. Liegt dort schon einer, wird er geteilt'],

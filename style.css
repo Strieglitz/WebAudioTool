@@ -990,6 +990,10 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .kit-starts, .kit-listen, .kit-save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; }
 .kit-starts .muted { margin-right: 0.2rem; font-size: 13px; }
 .kit button:disabled { opacity: 0.4; cursor: default; }
+.bounce { width: min(26rem, calc(100vw - 1.5rem)); }
+.bounce h2 { margin-top: 0.9rem; font-size: 1.15rem; }
+.bounce p { font-size: 13px; }
+.bounce progress { display: block; width: calc(100% - 2.4rem); accent-color: #2e9a68; }
 .kit-view { position: relative; overflow: hidden; background: #0e1015; border-radius: 8px; line-height: 0; user-select: none; -webkit-user-select: none; }
 .kit-view canvas { cursor: pointer; }
 .kit-handle {
