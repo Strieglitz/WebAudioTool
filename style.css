@@ -38,8 +38,9 @@ body {
 .section-add:hover { color: #ffffff; background: #1f2330; }
 .track-head {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
   padding: 0 0.75rem;
   font-weight: 600;
   border-bottom: 1px solid #1f2330;
@@ -54,11 +55,13 @@ body {
 }
 .track-name:hover { background: #1f2330; }
 .track-name:focus { background: #262b38; box-shadow: 0 0 0 1px #4a5268; }
-.track-head .track-name { flex: 0 1 auto; overflow: hidden; }
-.track-tools { margin-left: auto; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.track-mute { width: 24px; height: 22px; font-size: 12px; font-weight: 600; }
+.track-head .track-name { align-self: flex-start; max-width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; }
+.track-tools { display: flex; align-items: center; gap: 6px; }
+:is(.track-play, .track-mute) { width: 24px; height: 22px; font-size: 12px; font-weight: 600; }
+.track-play.on { color: #10121a; background: #7ee0a1; border-color: #7ee0a1; }
+.track-play:disabled { opacity: 0.35; cursor: default; }
 .track-head.muted-row .track-name { opacity: 0.45; }
-.track-del { opacity: 0; }
+.track-del { margin-left: auto; opacity: 0; }
 .track-head:hover .track-del, .track-del:focus-visible, .track-del.danger { opacity: 1; }
 .track-del.danger { width: auto; padding: 0 4px; border-color: #ff4d6d; color: #ff8fa3; }
 @media (hover: none) { .track-del { opacity: 0.6; } }
