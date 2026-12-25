@@ -217,7 +217,7 @@ export const CHECKS = {
   },
 
   'Mausrad scrollt die Seite, mit Strg zoomt es, mit Shift geht es zur Seite': async (page) => {
-    await page.setViewport({ width: 1400, height: 500 }); // kleiner Bildschirm, damit es etwas zu scrollen gibt
+    await page.setViewport({ width: 1400, height: 400 }); // kleiner Bildschirm, damit es etwas zu scrollen gibt
     const middle = async (sel) => {
       const box = await (await page.$(sel)).boundingBox();
       return [box.x + box.width / 2, box.y + box.height / 2];
@@ -250,7 +250,7 @@ export const CHECKS = {
     // Das Infofenster zu einem Baustein bleibt beim Scrollen nicht stehen.
     const tip = () => page.$eval('.tooltip', (el) => !el.hidden);
     const lane = await (await page.$('#timeline')).boundingBox();
-    for (let y = lane.y + 60; y < 480 && !await tip(); y += 20) await page.mouse.move(lane.x + lane.width * 0.4, y);
+    for (let y = lane.y + 60; y < 380 && !await tip(); y += 20) await page.mouse.move(lane.x + lane.width * 0.4, y);
     assert.ok(await tip(), 'über einem Baustein erscheint kein Infofenster');
     await page.mouse.wheel({ deltaY: 2000 });
     await wait(300);
