@@ -222,6 +222,8 @@ const SECTIONS = [
       ['„↑ Sounds hochladen“', 'Klang-Dateien (WAV, MP3, OGG …) dazuholen. Du kannst sie auch auf „Sounds“ ziehen, oder gleich in die Zeitleiste'],
       ['Klick', 'Anhören'],
       ['✎', 'Umbenennen, ohne den Sound abzuspielen'],
+      ['„Sortieren:“ Hinzugefügt, Farbe, Name, Länge', 'Reihenfolge der Karten. Noch ein Klick auf denselben Knopf dreht sie um'],
+      ['„Name suchen“', 'Zeigt nur Sounds, in deren Namen der Text vorkommt. `Escape` oder ✕ zeigt wieder alle'],
       ['Farbpunkt vor dem Namen', 'Farbe geben. Sie gilt in allen Songs: auf der Karte, als Zeile im Baustein, im Mixer und direkt in der Zeitleiste'],
       ['„− aus Song“', 'Wenn kein Baustein offen ist: mit allen Schlägen aus diesem Song nehmen. Bleibt in der Bibliothek'],
     ] },

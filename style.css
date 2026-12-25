@@ -141,7 +141,7 @@ body {
 
 .library { padding: 1rem 1rem 0; }
 .library h2 { margin: 0 0 0.75rem; font-size: 1rem; }
-.library-list { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.library-list { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0.75rem; }
 .card {
   width: 184px;
   padding: 0.6rem 0.7rem;
@@ -216,7 +216,7 @@ body {
 .btn.ghost { background: transparent; }
 .btn.ghost:hover { background: #1f2330; }
 .btn.small { font-size: 12px; padding: 0.2rem 0.6rem; }
-.btn.active { background: #e6e9f0; color: #10121a; border-color: #e6e9f0; }
+.btn.active, .btn.active:hover { background: #e6e9f0; color: #10121a; border-color: #e6e9f0; }
 .btn.danger { border-color: #ff4d6d; color: #ff8fa3; }
 
 /* ---------- Abspielen ---------- */
@@ -674,6 +674,9 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .sound-tip { flex: 1; margin-top: 0.4rem; font-size: 12px; line-height: 1.35; color: #aab2c5; }
 .sound-group { flex: 0 0 100%; margin: 0.4rem 0 -0.2rem; font-size: 13px; font-weight: 600; color: #9aa3b8; }
 .sound-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.6rem; }
+.own-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem; margin-bottom: 0.6rem; font-size: 12px; }
+.own-sorts, .own-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.own-search input { width: 13rem; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #3a4152; border-radius: 5px; padding: 0.25rem 0.5rem; }
 .sound-card .card-title { color: var(--c); }
 .sound-foot { display: flex; align-items: center; gap: 0.3rem; }
 .sound-foot .card-meta { flex: 1; }

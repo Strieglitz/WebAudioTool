@@ -2019,6 +2019,113 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true }); }
   },
 
+  'Eigene Sounds sortieren und nach Namen filtern': async (page) => {
+    const names = () => page.$$eval('#sound-list .sound-card', (all) => all.filter((c) => c.offsetParent).map((c) => c.querySelector('.card-name').textContent.replace('◆ ', '')));
+    const sort = (by) => page.click(`#own-bar [data-sort="${by}"]`);
+    const upload = async (files) => {
+      const count = await page.$$eval('#sound-list .sound-card .sound-len', (all) => all.length);
+      await page.evaluate((files) => {
+        const data = new DataTransfer();
+        for (const [name, base64] of files) data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], `${name}.wav`, { type: 'audio/wav' }));
+        const input = document.querySelector('#sound-file');
+        input.files = data.files;
+        input.dispatchEvent(new Event('change'));
+      }, files.map(([name, sec]) => [name, sineWav(44100, sec).toString('base64')]));
+      await page.waitForFunction((n) => document.querySelector('#sound-msg').textContent.startsWith('✓') && document.querySelectorAll('#sound-list .sound-card .sound-len').length === n, {}, count + files.length);
+    };
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    assert.ok(await page.$eval('#own-bar', (el) => el.hidden), 'ohne eigene Sounds steht die Leiste da');
+    await upload([['Topf 10', 0.6], ['ärger', 0.2], ['Topf 2', 0.9], ['Zisch', 0.4]]);
+    const added = ['Topf 10', 'ärger', 'Topf 2', 'Zisch'];
+    assert.deepEqual(await names(), added);
+
+    // Jede Sortierung, noch ein Klick dreht sie um.
+    for (const [name, color] of [['Topf 10', '#4895ef'], ['ärger', '#e6e9f0'], ['Topf 2', '#ff4d6d'], ['Zisch', '#06d6a0']]) {
+      const id = await page.$$eval('#sound-list .sound-card', (all, n) => all.find((c) => c.querySelector('.card-name').textContent === `◆ ${n}`).dataset.id, name);
+      await page.click(`#sound-list [data-id="${id}"] .card-dot`);
+      await page.click(`#sound-colors [data-color="${color}"]`);
+    }
+    for (const [by, order] of [
+      ['name', ['ärger', 'Topf 2', 'Topf 10', 'Zisch']],
+      ['color', ['Topf 2', 'Zisch', 'Topf 10', 'ärger']],
+      ['length', ['ärger', 'Zisch', 'Topf 10', 'Topf 2']],
+    ]) {
+      await sort(by);
+      assert.deepEqual(await names(), order, by);
+      await sort(by);
+      assert.deepEqual(await names(), [...order].reverse(), `${by} umgedreht`);
+    }
+
+    // Nach dem Neuladen gilt sie noch, auch wenn die Längen erst nach und nach bekannt werden.
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-len').length === 4);
+    assert.deepEqual(await names(), ['Topf 2', 'Topf 10', 'Zisch', 'ärger']);
+    await sort('added');
+    assert.deepEqual(await names(), added);
+    await sort('added');
+    assert.deepEqual(await names(), [...added].reverse());
+    await sort('added');
+
+    // Schmales Fenster, damit die Karten in mehreren Reihen liegen.
+    await page.setViewport({ width: 700, height: 900 });
+    // Suchen: Groß und klein ist egal, die Seite bleibt beim Tippen stehen, Tasten steuern nicht den Song.
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await scrolled(page);
+    await page.click('#own-bar input');
+    const high = await page.$eval('#sound-list .sound-card', (el) => el.offsetHeight);
+    const y = await page.evaluate(() => scrollY);
+    await page.keyboard.type('TOPF');
+    assert.deepEqual(await names(), ['Topf 10', 'Topf 2']);
+    assert.equal(await text(page, '.own-count'), '2 von 4');
+    assert.equal(await page.evaluate(() => scrollY), y, 'die Seite springt beim Suchen');
+    assert.equal(await page.$eval('#sound-list .sound-card:not([hidden])', (el) => el.offsetHeight), high, 'die Karten werden beim Suchen gestreckt');
+    await sort('name');
+    assert.equal(await page.$eval('#own-bar .active', (el) => getComputedStyle(el).backgroundColor), 'rgb(230, 233, 240)', 'der Knopf unter der Maus ist nicht lesbar');
+    assert.deepEqual(await names(), ['Topf 2', 'Topf 10']);
+    await hears(page, 'gefundener Sound', () => page.click('#sound-list .sound-card:not([hidden]) .card-curve'));
+    await page.click('#own-bar input');
+    await page.keyboard.type(' 7');
+    assert.deepEqual(await names(), []);
+    assert.equal(await text(page, '.own-count'), 'Kein Sound heißt so');
+    await page.keyboard.press('Escape');
+    assert.equal((await names()).length, 4);
+    await page.keyboard.type('zi');
+    assert.deepEqual(await names(), ['Zisch']);
+    await page.click('.own-clear');
+    assert.equal((await names()).length, 4);
+
+    // Ein neuer Sound ist zu sehen, auch wenn der Suchtext nicht passt.
+    await page.keyboard.type('zi');
+    await upload([['Neu', 0.3]]);
+    assert.deepEqual(await names(), ['ärger', 'Neu', 'Topf 2', 'Topf 10', 'Zisch']);
+
+    // Bei den eingebauten Sounds gibt es die Leiste nicht.
+    await press(page, 'Kicks', '#sound-tabs');
+    assert.ok(await page.$eval('#own-bar', (el) => el.hidden));
+  },
+
+  'Angeklickter Sound ist trotz Suchtext zu sehen': async (page) => {
+    await page.evaluate((base64) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], 'Eins.wav', { type: 'audio/wav' }));
+      const r = document.querySelector('#timeline').getBoundingClientRect(), head = document.querySelectorAll('.track-head[data-id]')[3].getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + r.width * 0.5, clientY: head.top + head.height / 2 };
+      for (const type of ['dragover', 'drop']) document.querySelector('#timeline').dispatchEvent(new DragEvent(type, at));
+    }, sineWav(44100, 5.3).toString('base64'));
+    await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.startsWith('✓ „Eins'));
+    const song = await saved(page), clip = song.clips.at(-1);
+    await page.type('#own-bar input', 'xyz');
+    assert.equal(await page.$$eval('#sound-list .sound-card:not([hidden])', (all) => all.length), 0);
+    await page.evaluate(() => scrollTo(0, 0));
+    await scrolled(page);
+    const at = await page.evaluate((track, beat, bars) => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelector(`.track-head[data-id="${track}"]`).getBoundingClientRect();
+      return { x: c.left + beat / (bars * 4) * c.width, y: h.top + h.height / 2 };
+    }, clip.track, clip.start + song.bausteine[clip.baustein].steps / 8, song.songBars);
+    await page.mouse.click(at.x, at.y);
+    assert.equal(await page.$$eval('#sound-list .sound-card.selected:not([hidden])', (all) => all.length), 1);
+  },
+
   'Eigenen Sounds Farben geben, auch in der Zeitleiste und im Baustein': async (page) => {
     const dir = await mkdtemp(join(tmpdir(), 'wat-'));
     try {

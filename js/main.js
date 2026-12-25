@@ -3,6 +3,7 @@ import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SYNTH_GROUPS } from './library.js';
+import { soundSort } from './sound-sort.js';
 
 // Kurzer Hinweis, was im Baustein steckt: Drums, Töne, andere Bausteine.
 const kindText = (b) => {
@@ -1879,6 +1880,7 @@ if (soundTab !== OWN_TAB && !CATEGORIES.some((c) => c.id === soundTab)) soundTab
 function soundNote(text) { soundMsg.textContent = text; }
 
 function setSoundTab(id) {
+  if (id !== soundTab) ownBar.reset();
   soundTab = id;
   soundList.style.minHeight = '';
   localStorage.setItem(SOUND_TAB_KEY, id);
@@ -1904,6 +1906,11 @@ function showSelectedSounds() {
         soundList.style.minHeight = `${height}px`;
         window.scrollTo(0, y);
       }
+    }
+    // Ein ausgewählter Sound soll zu sehen sein, auch wenn gerade nach etwas anderem gesucht wird.
+    if (soundTab === OWN_TAB && ownCards().some((card) => card.hidden && ids.includes(card.dataset.id))) {
+      ownBar.reset();
+      filterOwn();
     }
   }
   markSelectedSounds();
@@ -1975,12 +1982,68 @@ function soundWave(id) {
   return waves.get(id);
 }
 
-const ownWave = async (meta) => {
+async function loadOwnWave(meta) {
   if (meta.base || meta.kit) return soundWave(meta.id);
   const buf = await soundBuffer(meta.id, meta.fx && cleanFx(meta.fx));
   if (!buf) return null;
   return meta.tune ? soundWave(meta.id) : { data: buf.getChannelData(0), seconds: buf.duration };
-};
+}
+
+// Die Länge steht erst fest, wenn die Wellenform da ist. Sind alle geladen, wird bei Bedarf nach Länge nachsortiert.
+const ownSeconds = new Map();
+let wavesLoading = 0, secondsChanged = false;
+async function ownWave(meta) {
+  wavesLoading++;
+  try {
+    const wave = await loadOwnWave(meta);
+    if (wave && ownSeconds.get(meta.id) !== wave.seconds) {
+      ownSeconds.set(meta.id, wave.seconds);
+      secondsChanged = true;
+    }
+    return wave;
+  } finally {
+    if (!--wavesLoading && secondsChanged) {
+      secondsChanged = false;
+      // Beim Umbenennen nicht umräumen, das Feld verlöre den Fokus. Danach wird ohnehin neu gezeichnet.
+      if (soundTab === OWN_TAB && ownBar.by === 'length' && !soundList.querySelector('.card-rename')) sortOwn();
+    }
+  }
+}
+
+// ---------- Eigene Sounds sortieren und filtern ----------
+
+const ownBarBox = document.getElementById('own-bar');
+const ownBar = soundSort({
+  root: ownBarBox,
+  onSort: () => sortOwn(),
+  onFilter: () => {
+    // Weniger Karten sollen die Seite nicht kürzer machen, sonst rutscht das Suchfeld beim Tippen weg.
+    if (!ownBar.filtering) soundList.style.minHeight = '';
+    else if (!soundList.style.minHeight) soundList.style.minHeight = `${soundList.offsetHeight}px`;
+    filterOwn();
+  },
+});
+const ownCards = () => [...soundList.querySelectorAll('.sound-card')];
+const ownColor = (meta) => meta.color || SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id, meta.kit).color) || OWN_COLOR;
+const sortedOwn = (own) => ownBar.sort(own.map((meta) => ({ id: meta.id, name: meta.name, color: ownColor(meta), seconds: ownSeconds.get(meta.id), meta }))).map((s) => s.meta);
+
+// Vorhandene Karten umräumen, ohne sie neu zu zeichnen.
+function sortOwn() {
+  const cards = new Map(ownCards().map((card) => [card.dataset.id, card]));
+  soundList.append(...sortedOwn(listLibrary()).map((meta) => cards.get(meta.id)).filter(Boolean));
+}
+
+function filterOwn() {
+  const own = new Map(listLibrary().map((meta) => [meta.id, meta]));
+  let found = 0;
+  for (const card of ownCards()) {
+    card.hidden = !ownBar.matches(own.get(card.dataset.id)?.name || '');
+    if (!card.hidden) found++;
+  }
+  ownBar.showCount(found, own.size);
+}
+
+let knownOwn = null; // Sounds beim letzten Zeichnen, um neue zu erkennen
 
 function renderSounds() {
   const own = listLibrary();
@@ -1999,9 +2062,14 @@ function renderSounds() {
     soundTabs.appendChild(tab);
   }
   soundList.innerHTML = '';
+  // Ein neuer Sound soll gleich zu sehen sein und nicht am Suchtext scheitern.
+  if (knownOwn && own.some((meta) => !knownOwn.has(meta.id))) ownBar.reset();
+  knownOwn = new Set(own.map((meta) => meta.id));
+  ownBarBox.hidden = soundTab !== OWN_TAB || !own.length;
   if (soundTab === OWN_TAB) {
     soundList.appendChild(addSoundCards());
-    for (const meta of own) soundList.appendChild(ownCard(meta));
+    for (const meta of sortedOwn(own)) soundList.appendChild(ownCard(meta));
+    filterOwn();
     markSelectedSounds();
     return;
   }
@@ -2129,7 +2197,7 @@ function ownCard(meta) {
   const { card, title, foot } = soundCard({
     id: meta.id,
     name: '◆ ' + meta.name,
-    color: meta.color || SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id, meta.kit).color) || OWN_COLOR,
+    color: ownColor(meta),
     shape: meta,
     wave: () => ownWave(meta),
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),

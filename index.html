@@ -101,6 +101,20 @@
       <span class="muted">Klicken zum Anhören, in die Zeitleiste oder in einen offenen Baustein ziehen zum Benutzen</span>
     </div>
     <div id="sound-tabs" class="sound-tabs"></div>
+    <div id="own-bar" class="own-bar" hidden>
+      <div class="own-sorts" role="group" aria-label="Eigene Sounds sortieren">
+        <span class="muted">Sortieren:</span>
+        <button class="btn small ghost" type="button" data-sort="added">Hinzugefügt</button>
+        <button class="btn small ghost" type="button" data-sort="color">Farbe</button>
+        <button class="btn small ghost" type="button" data-sort="name">Name</button>
+        <button class="btn small ghost" type="button" data-sort="length">Länge</button>
+      </div>
+      <div class="own-search">
+        <input type="text" placeholder="Name suchen" aria-label="Eigene Sounds nach Namen filtern" autocomplete="off" spellcheck="false">
+        <button class="mini-btn own-clear" type="button" title="Suche leeren (Escape)" aria-label="Suche leeren" hidden>✕</button>
+        <span class="own-count muted" role="status"></span>
+      </div>
+    </div>
     <div id="sound-msg" class="sound-msg muted" role="status"></div>
     <div id="sound-list" class="library-list"></div>
     <input id="sound-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff" multiple hidden>
