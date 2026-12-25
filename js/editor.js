@@ -9,7 +9,7 @@
 import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
 import {
   COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
-  snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
+  snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitToAudio, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune, hitFx, noteFx,
 } from './data.js';
 import { drawPreview } from './preview.js';
@@ -295,7 +295,7 @@ export class Editor {
     this.nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.nameInput.blur(); });
     this.lenSelect.addEventListener('change', () => {
       const steps = Number(this.lenSelect.value);
-      if (steps === fitSteps(this.song, this.baustein)) fitLength(this.song, this.baustein);
+      if (steps === fitSteps(this.song, this.baustein)) fitToAudio(this.song, this.baustein);
       else setLength(this.baustein, steps);
       this._changed(true);
     });
@@ -503,6 +503,7 @@ export class Editor {
     if (!this.secs.drums.hidden) this._renderDrums(); else this.drumGrid.innerHTML = '';
     if (!this.secs.notes.hidden) this._renderNotes(); else this.noteGrid.innerHTML = '';
     if (!this.secs.parts.hidden) this._renderKombi();
+    this._alignHits(); // erst jetzt hat das Raster seine neue Breite
     this.updatePlayButton();
     this.onLayout();
   }

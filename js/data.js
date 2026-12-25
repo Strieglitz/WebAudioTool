@@ -789,7 +789,7 @@ export function fitSteps(song, b) {
 
 // Den Baustein so lang machen wie die Klang-Dateien darin. Drums und Töne füllen die neue Länge wie bei setLength.
 // Gesprochenes und andere längere Dateien fangen dabei nicht noch einmal von vorn an.
-export function fitLength(song, b) {
+export function fitToAudio(song, b) {
   const steps = fitSteps(song, b);
   if (!steps) return;
   const long = Math.min(b.steps, 2 * STEPS_PER_BEAT) * stepSeconds(song);

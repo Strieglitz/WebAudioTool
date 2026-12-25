@@ -2118,6 +2118,8 @@ export const CHECKS = {
     const kick = Object.keys(b.pattern).find((k) => k !== id && b.pattern[k].some((v) => v));
     assert.deepEqual(hits(b.pattern[kick]), Array.from({ length: Math.ceil(steps / old.steps) }, (_, i) => i * old.steps));
     assert.equal(b.fxCurves.filter.at(-1)[0], steps, 'die Kurve geht nicht über das ganze Audio');
+    const [grid, curve] = await page.evaluate(() => ['.ed-drums .ed-row:last-child .cell', '.fx-curve-cell'].map((sel) => [...document.querySelectorAll(sel)].at(-1).getBoundingClientRect().right));
+    assert.ok(Math.abs(grid - curve) < 2, `die Kurve endet nicht unter dem Raster: ${curve} statt ${grid}`);
     const chosen = () => page.$eval('.ed-len select', (el) => el.selectedOptions[0].text);
     assert.equal(await chosen(), label);
 
