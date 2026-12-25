@@ -14,6 +14,7 @@
 //   - instruments: welche Instrumente im Editor zu sehen sind (Drum-Zeilen, eigene Sounds und Bass/Synth-Klangfarben),
 //   - solo: Kennung eines Sounds. Der Baustein ist entstanden, weil dieser Sound direkt in die Zeitleiste gezogen wurde (siehe soundBaustein).
 //     fixed: seine Länge ist selbst gewählt und richtet sich nicht mehr nach dem Sound,
+//   - painted: true, wenn ein solcher Baustein eine eigene Farbe hat. Sonst übernimmt er die, die man dem Sound gegeben hat (siehe tintSolos),
 //   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
 //     ein Baustein kann also auch Bausteine enthalten, die wieder Bausteine enthalten.
 // Alte Songs mit getrennten Sorten (kind 'drum', 'synth', 'kombi') werden beim Laden umgewandelt.
@@ -283,6 +284,7 @@ function hydrate(raw) {
   song.samples = cleanSamples(song.samples);
   setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) normalize(b);
+  tintSolos(song);
   song.clips = song.clips.filter((c) => song.bausteine[c.baustein]).map(cleanProps);
   // Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Gespeichert als Liste der Schritte.
   const total = song.songBars * STEPS_PER_BAR;
@@ -336,6 +338,7 @@ function cleanSamples(list) {
       name: String(s.name || 'Sample').slice(0, 24),
       peak: Number.isFinite(s.peak) ? s.peak : 0.85,
       decay: Number.isFinite(s.decay) ? s.decay : 8,
+      color: latest?.color || s.color, // gilt in allen Songs, also zählt die Bibliothek
       base: isBuiltIn(s.base) ? s.base : undefined,
       tune: cleanTune(s.tune),
       ...(kit && { kit, params: cleanParams(kit, s.params), edited }),
@@ -385,6 +388,26 @@ export function renameSampleSound(song, id, name) {
   setSongSounds(song.sounds, song.samples);
 }
 
+export function colorSampleSound(song, id, color) {
+  const s = song.samples.find((x) => x.id === id);
+  if (!s) return;
+  s.color = color;
+  setSongSounds(song.sounds, song.samples);
+  tintSolos(song);
+}
+
+// Ein Sound direkt in der Zeitleiste hat dort die Farbe, die man dem Sound gegeben hat.
+function tintSolos(song) {
+  const colors = new Map(song.samples.map((s) => [s.id, s.color]));
+  for (const b of Object.values(song.bausteine)) if (!b.painted && isSolo(b)) b.color = colors.get(b.solo) || b.color;
+}
+
+// Einem Baustein selbst eine Farbe geben.
+export function paintBaustein(b, color) {
+  b.color = color;
+  if (b.solo) b.painted = true;
+}
+
 // Sample oder Variante aus dem Song nehmen: auch alle Schläge in allen Bausteinen und in der Sound-Ebene.
 export function removeSongSound(song, id) {
   // Bausteine, die nur aus diesem Sound bestehen, wären danach leer.
@@ -421,6 +444,7 @@ function serialize(song) {
     if (b.volume !== 1) base.volume = b.volume;
     if (b.solo) base.solo = b.solo;
     if (b.fixed) base.fixed = true;
+    if (b.solo && b.painted) base.painted = true;
     bausteine[id] = { ...base, steps: b.steps, instruments: b.instruments };
     // Nur gespeicherte Drum-Zeilen, in denen etwas angeklickt ist.
     const pattern = {};
@@ -752,6 +776,7 @@ export function soundBaustein(song, id, name) {
   if (SYNTH_BY_ID[id]) b.notes = [{ s: 0, p: 0, len: steps, sound: id }];
   else b.pattern = { [id]: [1] };
   normalize(b);
+  tintSolos(song);
   resolveAll(song);
   return key;
 }
@@ -808,7 +833,7 @@ export function newBaustein(song, from) {
   if (from) {
     b = { name: copyName(song, from.name), color: freshColor(song), steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
-      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), fxCurves: structuredClone(from.fxCurves), hitFx: structuredClone(from.hitFx), volume: from.volume, solo: from.solo, fixed: from.fixed };
+      notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), fxCurves: structuredClone(from.fxCurves), hitFx: structuredClone(from.hitFx), volume: from.volume, solo: from.solo, fixed: from.fixed, painted: !!from.solo };
   } else {
     b = { name: 'Baustein ' + count, color: freshColor(song), steps: 16, instruments: [] };
   }

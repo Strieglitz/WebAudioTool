@@ -1695,6 +1695,99 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true }); }
   },
 
+  'Eigenen Sounds Farben geben, auch in der Zeitleiste und im Baustein': async (page) => {
+    const dir = await mkdtemp(join(tmpdir(), 'wat-'));
+    try {
+      const files = ['Eins.wav', 'Zwei.wav'].map((f) => join(dir, f));
+      for (const file of files) await writeFile(file, sineWav());
+      await (await page.$('#sound-file')).uploadFile(...files);
+      await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 2);
+      const [one, two] = await page.$$eval('#sound-list .sound-card', (all) => ['Eins', 'Zwei'].map((n) => all.find((c) => c.textContent.includes(n)).dataset.id));
+      const cardColor = (id) => page.$eval(`#sound-list [data-id="${id}"]`, (el) => el.style.getPropertyValue('--c'));
+      const choose = async (id, color) => {
+        await page.click(`#sound-list [data-id="${id}"] .card-dot`);
+        await page.click(`#sound-colors [data-color="${color}"]`);
+      };
+      const place = (id) => page.evaluate((id) => {
+        const data = new DataTransfer(), canvas = document.querySelector('#timeline'), r = canvas.getBoundingClientRect();
+        const head = document.querySelectorAll('.track-head[data-id]')[3].getBoundingClientRect();
+        const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + r.width / 2, clientY: head.top + head.height / 2 }));
+        fire(document.querySelector(`#sound-list [data-id="${id}"]`), 'dragstart');
+        fire(canvas, 'dragover');
+        fire(canvas, 'drop');
+      }, id);
+      const block = async (id) => Object.values((await saved(page)).bausteine).find((b) => b.solo === id);
+      const plain = await cardColor(two);
+
+      // Erst hineinziehen, dann färben: der Sound in der Zeitleiste zieht mit. Zu hören ist dabei nichts.
+      await quiet(page, 'Vor dem Färben');
+      await place(one);
+      assert.ok(await block(one));
+      await choose(one, '#4895ef');
+      assert.equal(await cardColor(one), '#4895ef');
+      assert.equal(await cardColor(two), plain, 'der andere Sound hat sich mitgefärbt');
+      assert.equal((await block(one)).color, '#4895ef');
+      assert.ok(await page.$eval('#sound-colors', (el) => el.hidden), 'die Auswahl bleibt offen');
+      await wait(300);
+      assert.ok(await page.evaluate(() => window.heard) < 0.001, 'beim Färben war etwas zu hören');
+
+      // Erst färben, dann hineinziehen.
+      await choose(two, '#06d6a0');
+      await place(two);
+      assert.equal((await block(two)).color, '#06d6a0');
+
+      // Die Farbe gehört zum Sound: Strg+Z nimmt den letzten Schritt am Song zurück, nicht sie.
+      await ctrl(page, 'z');
+      assert.equal(await block(two), undefined, 'Strg+Z nimmt den Sound nicht heraus');
+      assert.equal((await block(one)).color, '#4895ef');
+      assert.equal(await cardColor(two), '#06d6a0');
+
+      // Freie Farbwahl, und Escape schließt ohne Änderung.
+      await page.click(`#sound-list [data-id="${two}"] .card-dot`);
+      await page.keyboard.press('Escape');
+      assert.ok(await page.$eval('#sound-colors', (el) => el.hidden));
+      await page.click(`#sound-list [data-id="${two}"] .card-dot`);
+      await page.$eval('#sound-colors input', (el) => { el.value = '#123abc'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+      assert.equal(await cardColor(two), '#123abc');
+
+      // Umbenennen lässt die Farbe stehen, Neuladen auch.
+      await page.click(`#sound-list [data-id="${one}"] .card-pen`);
+      await page.keyboard.type('Blau');
+      await page.keyboard.press('Enter');
+      await saved(page);
+      await page.reload();
+      await page.waitForSelector('#sound-list .sound-card');
+      assert.equal(await cardColor(one), '#4895ef');
+      assert.equal(await cardColor(two), '#123abc');
+      assert.equal((await block(one)).color, '#4895ef');
+
+      // Im Baustein hat die Zeile die Farbe des Sounds, die anderen Zeilen die des Bausteins.
+      await page.click('#library .card .card-curve');
+      await page.waitForSelector('.ed-drums .cell');
+      await scrolled(page);
+      await page.click(`#sound-list [data-id="${one}"] .sound-use`);
+      const row = await page.$$eval('.ed-drums .ed-row', (all) => all.map((r) => [r.querySelector('.ed-label')?.textContent, r.style.getPropertyValue('--c')]));
+      assert.deepEqual(row.filter(([, c]) => c), [['◆ Blau', '#4895ef']]);
+    } finally { await rm(dir, { recursive: true }); }
+  },
+
+  'Gebaute Sounds behalten ihre Farbe beim Umbauen': async (page) => {
+    const store = async () => {
+      await page.click('.kit-store');
+      await page.waitForFunction(() => !document.querySelector('#kit').open);
+    };
+    await press(page, 'Kick selbst bauen');
+    await store();
+    await page.click('#sound-list .card-dot');
+    await page.click('#sound-colors [data-color="#c77dff"]');
+    const [{ edited }] = await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')));
+    await page.click('#sound-list .sound-card [aria-label$="umbauen"]');
+    await store();
+    const [entry] = await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')));
+    assert.ok(entry.edited > edited, 'nicht gespeichert');
+    assert.equal(entry.color, '#c77dff');
+  },
+
   'Effekte über den Baustein und auf einzelne Schläge und Töne legen': async (page) => {
     const saved = async () => {
       await wait(500); // gespeichert wird kurz danach

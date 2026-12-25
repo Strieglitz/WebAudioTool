@@ -8,7 +8,7 @@
 
 import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
 import {
-  COLORS, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
+  COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune, hitFx, noteFx,
 } from './data.js';
@@ -321,14 +321,14 @@ export class Editor {
       sw.style.background = c;
       sw.title = 'Farbe';
       sw.dataset.color = c;
-      sw.addEventListener('click', () => { this.baustein.color = c; this._changed(false); });
+      sw.addEventListener('click', () => { paintBaustein(this.baustein, c); this._changed(false); });
       colors.appendChild(sw);
     }
     const picker = document.createElement('input');
     picker.type = 'color';
     picker.className = 'swatch-picker';
     picker.title = 'Eigene Farbe';
-    picker.addEventListener('input', () => { this.baustein.color = picker.value; this._changed(false); });
+    picker.addEventListener('input', () => { paintBaustein(this.baustein, picker.value); this._changed(false); });
     colors.appendChild(picker);
     this.picker = picker;
 
@@ -344,6 +344,9 @@ export class Editor {
   }
 
   // Drum-Zeilen und Klangfarben, die in diesem Baustein sind.
+  // Farbe eines Sounds in diesem Baustein: seine eigene, sonst die des Bausteins.
+  _soundColor(id) { return (SYNTH_BY_ID[id] || INSTRUMENTS.find((i) => i.id === id))?.color || this.baustein.color; }
+
   _drums() { return INSTRUMENTS.filter((i) => this.baustein.instruments.includes(i.id)); }
   _synths() { return SYNTHS.filter((i) => this.baustein.instruments.includes(i.id)); }
 
@@ -438,7 +441,7 @@ export class Editor {
       pick.className = 'btn small ghost';
       pick.title = 'Einen deiner eigenen Sounds als Zeile in diesen Baustein nehmen';
       pick.add(new Option('Meine Sounds…', ''));
-      for (const x of free) pick.add(new Option('◆ ' + x.name, x.id));
+      for (const x of free) pick.add(coloredOption({ name: '◆ ' + x.name, color: x.color || '' }, x.id));
       pick.addEventListener('change', () => { if (!pick.value) return; this._showAdds(false); this.onUseSound(pick.value); });
       sounds.push(pick);
     }
@@ -580,6 +583,7 @@ export class Editor {
       const row = document.createElement('div');
       row.className = 'ed-row';
       row.classList.toggle('tuning', this._dockSound() === inst.id);
+      if (inst.color) row.style.setProperty('--c', inst.color); // selbst gewählte Farbe eines eigenen Sounds
       const label = document.createElement('button');
       label.type = 'button';
       label.className = 'ed-label';
@@ -757,9 +761,9 @@ export class Editor {
     const curve = this.fxCurve === undefined ? CURVE_FX.find(({ key }) => b.fxCurves?.[key])?.key : this.fxCurve;
     this.fx = fxPanel({
       scope, steps: b.steps,
-      sounds: [...this._synths(), ...this._drums().map((i) => ({ id: i.id, name: i.name, color: b.color }))],
+      sounds: [...this._synths(), ...this._drums().map((i) => ({ id: i.id, name: i.name, color: i.color || b.color }))],
       vars, curve,
-      color: SYNTH_BY_ID[scope]?.color || b.color,
+      color: this._soundColor(scope),
       hitAt: (s) => this._fxHitAt(scope, s),
       get: () => b.fx,
       set: (fx) => { if (fx) b.fx = fx; else delete b.fx; this._fxChanged(); },
@@ -914,7 +918,7 @@ export class Editor {
     const b = this.baustein;
     const { id } = this.tuning;
     const inst = SYNTH_BY_ID[id] || INSTRUMENTS.find((i) => i.id === id);
-    const color = SYNTH_BY_ID[id]?.color || b.color;
+    const color = this._soundColor(id);
     const strip = document.createElement('div');
     strip.className = 'ed-row tune-hits';
     strip.style.setProperty('--tc', color);
@@ -1051,6 +1055,7 @@ export class Editor {
   // Zeilen-Name eines eigenen Samples: Klick = anhören, Doppelklick = umbenennen.
   _sampleLabel(inst, label, wrap) {
     label.classList.add('sample');
+    if (inst.color) label.style.color = inst.color;
     label.textContent = '◆ ' + inst.name;
     label.title = 'Eigener Sound aus der Bibliothek · Klicken: anhören · Doppelklick: umbenennen';
     label.addEventListener('dblclick', () => {
