@@ -2979,6 +2979,60 @@ export const CHECKS = {
     assert.deepEqual((await saved(page)).clips, rest.clips);
   },
 
+  'Angeklickter Sound leuchtet in der Bibliothek auf': async (page) => {
+    // Zwei Klang-Dateien direkt in die Zeitleiste, hintereinander auf dieselbe Ebene.
+    await page.evaluate((base64) => {
+      const data = new DataTransfer();
+      for (const name of ['Eins', 'Zwei']) data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], `${name}.wav`, { type: 'audio/wav' }));
+      const r = document.querySelector('#timeline').getBoundingClientRect(), head = document.querySelectorAll('.track-head[data-id]')[3].getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + r.width * 0.5, clientY: head.top + head.height / 2 };
+      for (const type of ['dragover', 'drop']) document.querySelector('#timeline').dispatchEvent(new DragEvent(type, at));
+    }, sineWav(44100, 5.3).toString('base64'));
+    await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.startsWith('✓ „Zwei'));
+    const song = await saved(page);
+    const clips = song.clips.slice(-2);
+    const click = async (clip, shift) => {
+      const at = await page.evaluate((track, beat, bars) => {
+        const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelector(`.track-head[data-id="${track}"]`).getBoundingClientRect();
+        return { x: c.left + beat / (bars * 4) * c.width, y: h.top + h.height / 2 };
+      }, clip.track, clip.start + song.bausteine[clip.baustein].steps / 8, song.songBars); // Mitte
+      if (shift) await page.keyboard.down('Shift');
+      await page.mouse.click(at.x, at.y);
+      if (shift) await page.keyboard.up('Shift');
+    };
+    const lit = () => page.$$eval('#sound-list .sound-card.selected .card-name', (els) => els.map((el) => el.textContent.replace('◆ ', '')).sort());
+    const tab = () => text(page, '#sound-tabs .active');
+
+    // Ein anderer Tab ist offen: der richtige kommt nach vorn, die Seite bleibt stehen.
+    await press(page, 'Kicks', '#sound-tabs');
+    await page.evaluate(() => scrollTo(0, 0));
+    await scrolled(page);
+    assert.deepEqual(await lit(), []);
+    await click(clips[0]);
+    assert.match(await tab(), /Eigene Sounds/);
+    assert.deepEqual(await lit(), ['Eins']);
+    assert.equal(await page.evaluate(() => scrollY), 0, 'die Seite springt');
+    await click(clips[1]);
+    assert.deepEqual(await lit(), ['Zwei']);
+    await click(clips[0], true);
+    assert.deepEqual(await lit(), ['Eins', 'Zwei']);
+
+    // Andere Tabs bleiben erreichbar, beim Zurückblättern leuchtet er noch.
+    await click(clips[1]);
+    await page.$$eval('#sound-tabs button', (els) => els[0].click());
+    assert.deepEqual(await lit(), []);
+    await page.$$eval('#sound-tabs button', (els) => els.at(-1).click());
+    assert.deepEqual(await lit(), ['Zwei']);
+
+    // Auswahl weg oder ein gewöhnlicher Baustein: nichts leuchtet.
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await lit(), []);
+    await click(clips[0]);
+    await click(song.clips.find((c) => song.bausteine[c.baustein].steps >= 16 && !song.bausteine[c.baustein].solo));
+    assert.match(await text(page, '#sel-info'), / × 1 /);
+    assert.deepEqual(await lit(), []);
+  },
+
   'Rückgängig: eigenen Sound zurück in den Song holen': async (page) => {
     await page.evaluate((base64) => {
       const files = new DataTransfer();
