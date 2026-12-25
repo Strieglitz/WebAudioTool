@@ -1651,6 +1651,50 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true }); }
   },
 
+  'Eigene Sounds mit ✎ umbenennen, ohne sie abzuspielen': async (page) => {
+    const names = () => page.$$eval('#sound-list .sound-card .card-name', (all) => all.map((el) => el.textContent.replace('◆ ', '')).sort());
+    const pen = async (name) => {
+      const id = await page.$$eval('#sound-list .sound-card', (all, n) => all.find((c) => c.querySelector('.card-name')?.textContent === `◆ ${n}`).dataset.id, name);
+      await page.click(`#sound-list [data-id="${id}"] .card-pen`);
+      await page.waitForSelector(`#sound-list [data-id="${id}"] input.card-rename`);
+    };
+    const dir = await mkdtemp(join(tmpdir(), 'wat-'));
+    try {
+      const files = ['Eins.wav', 'Zwei.wav'].map((f) => join(dir, f));
+      for (const file of files) await writeFile(file, sineWav());
+      await (await page.$('#sound-file')).uploadFile(...files);
+      await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 2);
+      assert.deepEqual(await names(), ['Eins', 'Zwei']);
+      await quiet(page, 'Vor dem Umbenennen');
+
+      // Ein Klick reicht, und dabei läuft nichts an.
+      await pen('Eins');
+      await wait(400);
+      assert.ok(await page.evaluate(() => window.heard) < 0.001, 'der Klick auf ✎ spielt den Sound ab');
+      await page.keyboard.type('Mein Ton');
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await names(), ['Mein Ton', 'Zwei']);
+
+      // Escape verwirft. Gleich die nächste Karte anfassen speichert die angefangene.
+      await pen('Zwei');
+      await page.keyboard.type('Quatsch');
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await names(), ['Mein Ton', 'Zwei']);
+      await pen('Zwei');
+      await page.keyboard.type('Drei');
+      await pen('Mein Ton');
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await names(), ['Drei', 'Mein Ton']);
+      await wait(400);
+      assert.ok(await page.evaluate(() => window.heard) < 0.001, 'beim Umbenennen war etwas zu hören');
+
+      await page.reload();
+      await page.waitForSelector('#sound-list .sound-card');
+      assert.deepEqual(await names(), ['Drei', 'Mein Ton'], 'nach dem Neuladen anders');
+      await hears(page, 'Umbenannter Sound', () => page.click('#sound-list .sound-card .card-curve'));
+    } finally { await rm(dir, { recursive: true }); }
+  },
+
   'Effekte über den Baustein und auf einzelne Schläge und Töne legen': async (page) => {
     const saved = async () => {
       await wait(500); // gespeichert wird kurz danach

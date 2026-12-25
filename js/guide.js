@@ -197,7 +197,7 @@ const SECTIONS = [
       ['„Edit“ im Baustein, dann „In Bibliothek“', 'Einen veränderten Sound unter eigenem Namen speichern'],
       ['„↑ Sounds hochladen“', 'Klang-Dateien (WAV, MP3, OGG …) dazuholen. Du kannst sie auch auf „Sounds“ ziehen, oder gleich in die Zeitleiste'],
       ['Klick', 'Anhören'],
-      ['Doppelklick auf den Namen', 'Umbenennen'],
+      ['✎', 'Umbenennen, ohne den Sound abzuspielen'],
       ['„− aus Song“', 'Wenn kein Baustein offen ist: mit allen Schlägen aus diesem Song nehmen. Bleibt in der Bibliothek'],
     ] },
     { name: 'Mixer', rows: [
