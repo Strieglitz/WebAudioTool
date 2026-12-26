@@ -1723,6 +1723,7 @@ export const CHECKS = {
       await page.mouse.move(...await mid(...to), { steps: 8 });
       if (drop) await page.mouse.up();
     };
+    const box = async (from, to) => { await page.keyboard.down('Shift'); await drag(from, to); await page.keyboard.up('Shift'); };
     // Die Zeilen, in denen Töne anfangen, von links nach rechts.
     const notes = () => page.$$eval('.ed-notes .ed-row', (rows) => rows.flatMap((r, i) => [...r.querySelectorAll('.cell')]
       .flatMap((c, s) => (c.matches('.on:not(.tie)') ? [[s, i + 1]] : []))).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
@@ -1733,9 +1734,11 @@ export const CHECKS = {
     assert.deepEqual(await notes(), start);
     const saves = (await savedBaustein(page)).notes;
 
+    await page.keyboard.down('Shift');
     await drag([4, 0], [10, 6], false);
     assert.ok(await page.$('.note-box'), 'der Kasten ist nicht zu sehen');
     await page.mouse.up();
+    await page.keyboard.up('Shift');
     assert.equal(await page.$('.note-box'), null, 'der Kasten bleibt stehen');
     assert.equal(await marked(), 3, 'der Kasten markiert die falschen Töne');
     assert.deepEqual((await savedBaustein(page)).notes, saves, 'Markieren verändert die Töne');
@@ -1766,12 +1769,12 @@ export const CHECKS = {
     assert.equal((await notes()).length, 5);
 
     // Über einen anderen Ton hinweg geschoben, ist der danach noch da.
-    await drag([5, 0], [9, 2]);
+    await box([5, 0], [9, 2]);
     assert.equal(await marked(), 2);
     await page.keyboard.press('Escape');
     assert.equal(await marked(), 0, 'Esc hebt die Markierung nicht auf');
     assert.ok(await page.$eval('#editor', (el) => !el.hidden), 'Esc schließt gleich den Editor');
-    await drag([5, 0], [7, 2]);
+    await box([5, 0], [7, 2]);
     assert.equal(await marked(), 1);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
@@ -2032,6 +2035,144 @@ export const CHECKS = {
     assert.deepEqual(files, { kick: { until: 0.2, skip: 0.1, fit: 0 }, clap: { until: null, skip: 0.1, fit: 0.3 }, stab: { dur: 0.125, fit: 0.5 } });
   },
 
+  'Kasten von außerhalb des Rasters aufziehen, mit Shift von überall': async (page) => {
+    await synthBaustein(page, 'Rave-Stab');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    const note = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    const hit = (s) => `.ed-drums .ed-row:nth-child(2) .cell:nth-child(${s + 2})`;
+    const at = async (sel, fx = 0.4, fy = 0.5) => { const c = await (await page.$(sel)).boundingBox(); return [c.x + c.width * fx, c.y + c.height * fy]; };
+    const drag = async (from, to, key) => {
+      if (key) await page.keyboard.down(key);
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...to, { steps: 12 });
+      await page.mouse.up();
+      if (key) await page.keyboard.up(key);
+      await scrolled(page);
+    };
+    const notes = async () => ((await savedBaustein(page)).notes ?? []).map((n) => [n.s, n.len]);
+    const marked = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(
+      ['.ed-notes .sound-block.marked', '.ed-drums .cell.marked'].map((sel) => document.querySelectorAll(sel).length))))));
+
+    await drag(await at(note(4, 0)), await at(note(4, 13)));
+    assert.deepEqual(await notes(), [[0, 14]], 'Ton setzen geht nicht');
+    assert.deepEqual(await marked(), [0, 0]);
+
+    // Wie bei Gabor: vier kurze Töne direkt über einem langen. Rechts über der Taktleiste anfangen, nach links unten bis an den langen Ton.
+    for (const s of [12, 10, 8, 6]) { await page.click(note(3, s)); }
+    const all = await notes();
+    assert.equal(all.length, 5);
+    const title = await (await page.$('.ed-sec-notes .ed-sec-head')).boundingBox();
+    const corner = await at(note(4, 5), 0.8, 0.2);
+    await drag([(await at(note(3, 15)))[0], title.y + title.height / 2], corner);
+    assert.deepEqual(await marked(), [4, 0], 'der Kasten von oben trifft nicht genau die kurzen Töne');
+    assert.deepEqual(await notes(), all, 'der Kasten verändert Töne');
+    assert.ok(!/Synth|Grundton/.test(await page.evaluate(() => String(getSelection()))), 'der Kasten markiert Text');
+    // Klick daneben hebt auf. In der Taktleiste und unter dem Raster geht es genauso los.
+    await page.mouse.click((await at(note(3, 15)))[0], title.y + title.height / 2);
+    assert.deepEqual(await marked(), [0, 0], 'Klick daneben hebt die Auswahl nicht auf');
+    await drag(await at('.ed-notes .ed-num:nth-child(16)'), corner);
+    assert.deepEqual(await marked(), [4, 0]);
+    // Ohne Shift fängt die Auswahl neu an, mit Shift kommt etwas dazu, auch auf einem Ton angefangen.
+    await page.$eval('.ed-info', (el) => el.scrollIntoView({ block: 'end' }));
+    const info = await (await page.$('.ed-info')).boundingBox();
+    await drag([(await at(note(4, 1)))[0], info.y + info.height / 2], await at(note(4, 0)));
+    assert.deepEqual(await marked(), [1, 0]);
+    await drag(await at(note(3, 6)), await at(note(3, 8)), 'Shift');
+    assert.deepEqual(await marked(), [3, 0]);
+    assert.deepEqual(await notes(), all);
+    await page.keyboard.press('Escape');
+
+    await page.$eval('.ed-sec-drums', (el) => el.scrollIntoView({ block: 'center' }));
+    // Drums: ohne Shift wird gemalt, mit Shift oder von der Taktleiste aus ausgewählt.
+    await drag(await at(hit(0)), await at(hit(5)));
+    await drag(await at(hit(1)), await at(hit(3)), 'Shift');
+    assert.deepEqual(await marked(), [0, 3]);
+    await page.keyboard.down('Shift');
+    await page.click(hit(1));
+    await page.click(hit(9));
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await marked(), [0, 2]);
+    await drag(await at('.ed-drums .ed-num:nth-child(6)'), await at(hit(3)));
+    assert.deepEqual(await marked(), [0, 2]);
+    await page.keyboard.press('Delete');
+    const { pattern } = await savedBaustein(page);
+    assert.deepEqual(pattern.kick.flatMap((v, s) => (v ? [s] : [])), [0, 1, 2, 5]);
+    assert.deepEqual(await notes(), all);
+  },
+
+  'Beim Ziehen Strg loslassen verschiebt doch nur, Esc bricht ab': async (page) => {
+    await synthBaustein(page, 'Rave-Stab');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    const note = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    const hit = (s) => `.ed-drums .ed-row:nth-child(2) .cell:nth-child(${s + 2})`;
+    const at = async (sel, fx = 0.4) => { const c = await (await page.$(sel)).boundingBox(); return [c.x + c.width * fx, c.y + c.height / 2]; };
+    const move = async (sel, fx) => page.mouse.move(...await at(sel, fx), { steps: 6 });
+    const grab = async (sel, fx, button) => { await page.mouse.move(...await at(sel, fx)); await page.mouse.down({ button }); };
+    const state = async () => { const { notes, pattern } = await savedBaustein(page); return { notes, pattern }; };
+    const spots = async () => (await state()).notes.map((n) => n.s);
+    for (const s of [0, 3]) { await grab(note(6, s)); await move(note(6, s + 1)); await page.mouse.up(); }
+    await grab(hit(0));
+    await move(hit(3));
+    await page.mouse.up();
+    const start = await state();
+
+    // Strg gedrückt: Kopie. Losgelassen, ohne die Maus zu bewegen: das Original kommt mit. Wieder gedrückt: Kopie.
+    await page.keyboard.down('Control');
+    await grab(note(6, 3));
+    await move(note(6, 9));
+    assert.deepEqual(await spots(), [0, 3, 9]);
+    await page.keyboard.up('Control');
+    assert.deepEqual(await spots(), [0, 9], 'Strg losgelassen bleibt beim Kopieren');
+    await page.keyboard.down('Control');
+    assert.deepEqual(await spots(), [0, 3, 9], 'Strg wieder gedrückt kopiert nicht');
+    await page.keyboard.up('Control');
+    await move(note(6, 12));
+    await page.mouse.up();
+    assert.deepEqual(await spots(), [0, 12]);
+    // Das ist ein einziger Schritt.
+    await ctrl(page, 'z');
+    assert.deepEqual(await state(), start, 'Strg beim Ziehen macht mehrere Schritte daraus');
+
+    // Esc bricht jede Art zu ziehen ab. Der Editor bleibt offen, und Loslassen macht nichts mehr.
+    const drags = {
+      Verschieben: [note(6, 3), note(3, 9)],
+      Kopieren: [note(6, 3), note(3, 9), { key: 'Control' }],
+      'Ton setzen': [note(8, 2), note(8, 7)],
+      Länge: [note(6, 4), note(6, 10), { fx: 0.96 }],
+      Kasten: [note(3, 0), note(9, 9)],
+      'Töne löschen': [note(6, 0), note(6, 5), { button: 'right' }],
+      'Schläge malen': [hit(6), hit(12)],
+      'Schläge löschen': [hit(0), hit(3), { button: 'right' }],
+      Volume: ['.ed-levels .level:nth-child(2)', '.ed-levels .level:nth-child(6)'],
+    };
+    for (const [what, [from, to, { key, fx, button } = {}]] of Object.entries(drags)) {
+      if (what === 'Volume') await page.$eval('.ed-levels', (el) => el.scrollIntoView({ block: 'center' }));
+      if (key) await page.keyboard.down(key);
+      await grab(from, fx, button);
+      await move(to);
+      if (what !== 'Kasten') assert.notDeepEqual(await state(), start, `${what}: Ziehen verändert nichts`);
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await state(), start, `${what}: Esc bricht nicht ab`);
+      await move(from);
+      await move(to);
+      await page.mouse.up({ button });
+      if (key) await page.keyboard.up(key);
+      assert.deepEqual(await state(), start, `${what}: nach Esc geht es weiter`);
+      assert.equal(await page.$('.note-box'), null);
+      assert.ok(await page.$eval('#editor', (el) => !el.hidden), `${what}: Esc schließt den Editor`);
+    }
+    // Und danach geht alles wieder normal.
+    await grab(note(6, 3));
+    await move(note(6, 9));
+    await page.mouse.up();
+    assert.deepEqual(await spots(), [0, 9]);
+  },
+
   'Klick wählt Töne und Schläge aus, Rechtsklick löscht sie': async (page) => {
     await synthBaustein(page, 'Rave-Stab');
     await page.click('.ed-add-btn');
@@ -2157,7 +2298,8 @@ export const CHECKS = {
     assert.deepEqual(await notes(), all);
 
     // Mehrere markierte zusammen: Am rechten Rand bleiben die Abstände gleich, danach sind die Kopien markiert.
-    await drag([[4, 7], [9, 14]]);
+    await page.keyboard.press('Escape');
+    await drag([[4, 7], [9, 14]], 'Shift');
     await drag([[7, 8], [9, 15]], 'Control');
     const copied = await notes();
     assert.equal(copied.length, 5);
