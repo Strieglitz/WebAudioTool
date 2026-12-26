@@ -8,6 +8,7 @@
 
 import { CURVE_FX, blockFx, cleanCurves, cleanLiveFx, fxStripes, fxValue } from './live-fx.js';
 import { mergePainted } from './fx-curve.js';
+import { resetButton } from './reset-button.js';
 
 export const LANE_H = 96;
 
@@ -95,7 +96,14 @@ export function laneHead(t, { onEffect, onValue, onRemove }) {
   }
   const value = document.createElement('output');
   value.className = 'lane-value';
-  const show = () => { value.textContent = fxValue(effect, fixedValue(t, effect)); };
+  const foot = document.createElement('div');
+  foot.className = 'lane-foot';
+  foot.append(value);
+  let back = null;
+  const show = () => {
+    value.textContent = fxValue(effect, fixedValue(t, effect));
+    back?.show(fixedValue(t, effect));
+  };
   if (!rest) {
     const input = document.createElement('input');
     input.type = 'range';
@@ -111,12 +119,15 @@ export function laneHead(t, { onEffect, onValue, onRemove }) {
       onValue();
     };
     input.addEventListener('input', () => change(Number(input.value)));
-    input.addEventListener('dblclick', () => { input.value = '0'; change(0); });
+    const off = () => { input.value = '0'; change(0); };
+    input.addEventListener('dblclick', off);
+    back = resetButton(effect.name, fxValue(effect, 0), off);
+    foot.append(back.el);
     input.addEventListener('pointerup', () => input.blur()); // damit die Leertaste wieder abspielt
     head.append(input);
   }
   show();
-  head.append(value);
+  head.append(foot);
   return head;
 }
 

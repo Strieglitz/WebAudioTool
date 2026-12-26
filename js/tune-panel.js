@@ -3,6 +3,7 @@
 
 import { Sound } from './sounds.js';
 import { drawWave } from './preview.js';
+import { resetButton } from './reset-button.js';
 import { TUNE_KNOBS, cleanTune, combineTunes, knobText } from './tune.js';
 
 const WAVE_W = 260, WAVE_H = 56;
@@ -60,12 +61,14 @@ export function tunePanel({ hits, id, name, color, scope, before, isFile, buffer
     const change = (v) => { set(cleanTune({ ...get(), [k.key]: v })); update(); };
     input.addEventListener('input', () => change(Number(input.value)));
     input.addEventListener('change', () => listen(false));
-    input.addEventListener('dblclick', () => { change(0); listen(false); });
+    const reset = () => { change(0); listen(false); };
+    input.addEventListener('dblclick', reset);
+    const back = resetButton(`${k.less} oder ${k.more}`, knobText(k.key, 0), reset);
     // Nach dem Ziehen den Fokus abgeben, damit die Leertaste wieder abspielt.
     input.addEventListener('pointerup', () => input.blur());
-    box.append(less, input, more, val);
+    box.append(less, input, more, back.el, val);
     $('.tune-knobs').appendChild(box);
-    return { k, input, val };
+    return { k, input, val, back };
   });
 
   // Vorschlag für den Namen, z. B. „Kick höher härter“, bis man selbst etwas tippt.
@@ -92,9 +95,10 @@ export function tunePanel({ hits, id, name, color, scope, before, isFile, buffer
 
   function update() {
     const t = get();
-    for (const { k, input, val } of knobs) {
+    for (const { k, input, val, back } of knobs) {
       input.value = String(t?.[k.key] || 0);
       val.textContent = knobText(k.key, t?.[k.key] || 0);
+      back.show(t?.[k.key]);
     }
     $('.tune-reset').disabled = !t;
     saveBtn.disabled = !all();
