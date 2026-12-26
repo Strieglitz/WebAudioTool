@@ -61,14 +61,16 @@ export const HALL_SEC = 1.2; // so lange klingt der Hall nach dem Ton noch aus
 const ECHOES = [0.0297, 0.0371, 0.0411, 0.0437, 0.0533, 0.0617];
 
 // Weicher Hall hinter dem Ton. data muss am Ende schon Platz dafür haben. amount: 0 bis 1.
-export function addHall(data, rate, amount) {
+// seconds: so lange klingt er nach.
+export function addHall(data, rate, amount, seconds = HALL_SEC) {
   const wet = new Float32Array(data.length);
+  const soft = Math.pow(0.6, HALL_SEC / seconds); // so viel Helles bleibt bei jeder Runde übrig
   for (const sec of ECHOES) {
-    const line = new Float32Array(Math.round(sec * rate)), keep = Math.pow(0.001, sec / HALL_SEC);
+    const line = new Float32Array(Math.round(sec * rate)), keep = Math.pow(0.001, sec / seconds);
     let dull = 0;
     for (let i = 0, at = 0; i < data.length; i++) {
       const v = line[at];
-      dull += 0.6 * (v - dull);
+      dull += soft * (v - dull);
       line[at] = data[i] + keep * dull;
       wet[i] += v / ECHOES.length;
       if (++at === line.length) at = 0;

@@ -43,3 +43,14 @@ export function tuneText(t) {
   return TUNE_KNOBS.filter(({ key }) => t?.[key])
     .map((k) => `${t[k.key] > 0 ? k.more : k.less} ${knobText(k.key, t[k.key])}`).join(' · ');
 }
+
+// ---------- Gestauchte Töne ----------
+// pace: so viel mal so lange dauert jede Bewegung im Ton, z. B. 4 = viermal so langsam.
+
+// Leicht schiefe Töne schweben gegeneinander. Je kleiner der Abstand, desto langsamer. So viel mal so groß muss er sein, damit das Schweben mitgeht.
+// Schneller nur ein Stück weit, sonst klingt es verstimmt.
+export const beating = (pace) => Math.min(1.5, 1 / pace);
+
+// Ausklang nach dem Loslassen. Wird er langsamer, dann nur so weit, wie im Raster hinter dem Ton Platz ist (room, in Sekunden).
+// Sonst würde ein lang gezogener Ton noch lange nach seinem Ende weiterklingen.
+export const ringOut = (release, pace, room) => (pace <= 1 ? release * pace : Math.min(release * pace, Math.max(release, room / 3)));

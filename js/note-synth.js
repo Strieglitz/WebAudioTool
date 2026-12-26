@@ -1,6 +1,7 @@
 // Klang des Synth-Baukastens: ein Ton von bestimmter Länge. Wellen, auf Wunsch gesungen (voice.js), dann Filter, dann Verzerrung.
 // pitch ist hier Tonhöhe im Raster und Klang-Regler zusammen, als Faktor zum Grundton.
 
+import { beating, ringOut } from './tune.js';
 import { biquad, corner, loudest, peakOf } from './dsp.js';
 import { HALL_SEC, addHall, mouthFilter, sing } from './voice.js';
 
@@ -35,14 +36,14 @@ function levelOf(p, rate, pitch) {
 }
 
 // Alle Töne, die zusammen klingen: [Tonhöhe mal, Lautstärke]. Gesungen fehlt der tiefe Ton von „Fett“, sonst brummt ein Mann mit.
-function voicesOf(p, sung) {
-  const cents = (c) => Math.pow(2, c / 1200);
+function voicesOf(p, sung, pace) {
+  const cents = (c, chord = 0) => Math.pow(2, (chord + c * beating(pace)) / 1200);
   const fat = p.fat / 100, chord = p.chord / 100;
   const out = [[1, 1]];
   if (fat) for (const [c, level] of [[-23, 0.7], [-11, 0.8], [12, 0.8], [25, 0.7]]) out.push([cents(c * (0.4 + 0.6 * fat)), level * fat]);
   if (fat && !sung) out.push([0.5 * cents(5), 0.6 * fat]);
   // Dunkler Akkord, wie beim eingebauten Rave-Stab.
-  if (chord) for (const semi of [3, 7, 12]) for (const c of fat ? [-9, 9] : [0]) out.push([cents(semi * 100 + c), (fat ? 0.5 : 0.8) * chord]);
+  if (chord) for (const semi of [3, 7, 12]) for (const c of fat ? [-9, 9] : [0]) out.push([cents(c, semi * 100), (fat ? 0.5 : 0.8) * chord]);
   const power = Math.sqrt(out.reduce((sum, [, level]) => sum + level * level, 0));
   return out.map(([mul, level]) => [mul, level / power]);
 }
@@ -54,9 +55,11 @@ function tone(p, rate, pitch, stretch, dur, pace = 1) {
   const tau = ((p.len / 1000) * stretch) / 3;
   const end = stay < 0.002 ? Math.min(hold, tau * 7) : hold;
   const voice = p.voice / 100, hall = p.hall / 100;
-  const attack = (0.003 + 0.022 * voice) * pace, release = RELEASE * (1 + voice) * pace; // Stimmen kommen und gehen weicher
+  const attack = (0.003 + 0.022 * voice) * pace, release = ringOut(RELEASE * (1 + voice), pace, dur * (pace - stretch)); // Stimmen kommen und gehen weicher
   const dry = end + release * 6;
-  const seconds = dry + (hall ? HALL_SEC : 0);
+  // Auch der Hall wird mitgestaucht. Hinter dem Ende im Raster (gridEnd) klingt er höchstens so lange nach wie sonst.
+  const gridEnd = pace > 1 ? Math.max(dry, dur * pace) : Infinity;
+  const seconds = hall ? Math.min(dry + HALL_SEC * pace, gridEnd + HALL_SEC) : dry;
   const n = Math.ceil(seconds * rate), fine = rate * OVER, m = Math.ceil(dry * rate) * OVER;
 
   // Bewegung: Tonhöhe und Filter pro kleinem Block.
@@ -75,7 +78,7 @@ function tone(p, rate, pitch, stretch, dur, pace = 1) {
   const waves = (sung) => {
     const over = sung ? 1 : OVER, count = (m / OVER) * over, speed = rate * over, block = (BLOCK / OVER) * over;
     const mix = new Float32Array(count);
-    voicesOf(p, sung).forEach(([mul, level], v) => {
+    voicesOf(p, sung, pace).forEach(([mul, level], v) => {
       let ph = v ? (v * 0.618) % 1 : 0;
       const f = Math.min(rate * 0.4, ROOT * pitch * mul * (sung ? 2 : 1)) / speed;
       let dt = 0;
@@ -138,7 +141,10 @@ function tone(p, rate, pitch, stretch, dur, pace = 1) {
     if (t > end) amp *= Math.exp(-(t - end) / release);
     data[i] *= amp * Math.min(1, (last - 1 - i) / (0.004 * rate)); // sauberes Ende ohne Knacksen
   }
-  if (hall) addHall(data, rate, hall);
+  if (hall) {
+    addHall(data, rate, hall, HALL_SEC * pace);
+    for (let i = Math.ceil(gridEnd * rate); i < n; i++) data[i] *= Math.pow(0.001, (i / rate - gridEnd) / HALL_SEC);
+  }
   return { data, seconds };
 }
 

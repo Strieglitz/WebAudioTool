@@ -2,6 +2,7 @@
 // darunter liegt ein sauberer tiefer Sinus (Druck). Beide bekommen getrennte Höhen, sonst löschen sie sich je nach Ton gegenseitig aus.
 // pitch ist Tonhöhe im Raster und Klang-Regler zusammen, als Faktor zum Grundton.
 
+import { beating, ringOut } from './tune.js';
 import { biquad, corner, foldWave, loudest, peakOf } from './dsp.js';
 
 const ROOT = 55;            // Grundton in Hz, wie bei den eingebauten Bässen (siehe instruments.js)
@@ -32,7 +33,7 @@ function levelOf(p, rate) {
 }
 
 function tone(p, rate, pitch, stretch, dur, pace = 1) {
-  const hold = dur * stretch, release = RELEASE * pace;
+  const hold = dur * stretch, release = ringOut(RELEASE, pace, dur * (pace - stretch));
   // Lautstärke: fällt in „Länge“ ab. Je weiter rechts der Regler, desto mehr bleibt stehen.
   const stay = Math.pow(Math.log(p.len / 60) / Math.log(HOLD_MAX / 60), 5);
   const tau = ((p.len / 1000) * stretch) / 3;
@@ -51,7 +52,7 @@ function tone(p, rate, pitch, stretch, dur, pace = 1) {
   const s = p.shape / 100;
   const sine = Math.max(0, 1 - 2 * s), saw = Math.max(0, 2 * s - 1), square = 1 - sine - saw;
   const f0 = Math.min(rate * 0.2, ROOT * pitch) / fine;
-  const voices = fat ? [[1, 1], [Math.pow(2, (-22 * (0.3 + 0.7 * fat)) / 1200), fat], [Math.pow(2, (24 * (0.3 + 0.7 * fat)) / 1200), fat]] : [[1, 1]];
+  const voices = fat ? [[1, 1], [Math.pow(2, (-22 * beating(pace) * (0.3 + 0.7 * fat)) / 1200), fat], [Math.pow(2, (24 * beating(pace) * (0.3 + 0.7 * fat)) / 1200), fat]] : [[1, 1]];
   const power = Math.sqrt(voices.reduce((sum, [, level]) => sum + level * level, 0));
   const phases = voices.map((_, v) => (v * 0.618) % 1);
   let subPhase = 0;
