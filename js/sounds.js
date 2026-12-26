@@ -4,6 +4,7 @@
 
 import { DRUM_BY_ID, SYNTH_BY_ID, isSynth, sourceOf } from './instruments.js';
 import { lengthFactor, pitchFactor } from './tune.js';
+import { waveOf } from './samples.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
 import { renderFx, usesTempo } from './fx.js';
 import { LIVE_FX, SENDS, beatShape, crushCurve, crushLevel, crushMix, driveAmount, dullHz, echoSeconds, filter, fxPath, sendSeconds, thinHz, thinTopHz } from './live-fx.js';
@@ -130,6 +131,25 @@ export class Sound {
     let end = d.length;
     while (end > 1 && Math.abs(d[end - 1]) <= peak * 0.02) end--;
     return { data: d.slice(0, end), seconds: end / rate };
+  }
+
+  // Wie laut ein Ton wann ist, für das Bild im Raster: `count` Werte von 0 bis 1 vom Anschlag bis zum Ende seiner Länge. Parameter wie bei playNote().
+  async noteShape(id, p, dur, tune, fit, count) {
+    const rate = this.ctx?.sampleRate || 44100;
+    const s = new Sound();
+    s.setupDry(new OfflineAudioContext(1, Math.ceil(dur * rate), rate));
+    s.out.connect(s.ctx.destination);
+    s.tempo = this.tempo;
+    s.kitBuffers = this.kitBuffers; // einmal ausgerechnet, gleich fürs Bild und zum Hören
+    s.playNote(id, p, dur, 0, 1, tune, undefined, Infinity, fit);
+    const d = (await s.ctx.startRendering()).getChannelData(0);
+    const levels = new Array(count).fill(0);
+    for (let i = 0; i < d.length; i++) {
+      const k = Math.floor((i / d.length) * count);
+      levels[k] = Math.max(levels[k], Math.abs(d[i]));
+    }
+    const peak = Math.max(...levels) || 1;
+    return levels.map((v) => v / peak);
   }
 
   // Eigenes Sample aus den Bytes einer Klang-Datei vorbereiten. Gibt den AudioBuffer zurück (wirft bei kaputter Datei).
@@ -326,12 +346,13 @@ export class Sound {
   // gain: Lautstärke dieses Schlags (aus der Lautstärke des Bausteins), 1 = normal.
   // tune: Klang-Regler für diesen Schlag (siehe tune.js), fehlt = Original. fx: Effekte (siehe live-fx.js).
   // until: zu dieser Zeit abschneiden. skip: die ersten Sekunden weglassen, das geht nur bei Klang-Dateien, alles andere bleibt dann still.
-  play(id, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, skip = 0) {
+  // fit: die ganze Klang-Datei in so viele Sekunden stauchen (oder ziehen). Sie läuft dann schneller und wird höher, wie bei einer Schallplatte.
+  play(id, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, skip = 0, fit = undefined) {
     const ctx = this.ensure();
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const from = sourceOf(id, tune);
-    const pitch = pitchFactor(from.tune), len = lengthFactor(from.tune), hard = from.tune?.hard;
     const smp = this.sampleBuffers[from.id];
+    const pitch = pitchFactor(from.tune) * (smp ? this._pace(id, tune, smp, fit) : 1), len = lengthFactor(from.tune), hard = from.tune?.hard;
     if (skip && !(smp && skip * pitch < smp.duration * Math.min(1, len))) return;
     if (smp) { this._sample(ctx, t, smp, pitch, len, this._cut(this._target(id, gain, hard, 'sample', fx, t, smp.duration / pitch), t, until, skip > 0), skip * pitch); return; }
     if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._cut(this._target(id, gain, hard, KITS[from.kit].cat, fx, t, RING_SEC * len), t, until)); return; }
@@ -342,13 +363,20 @@ export class Sound {
     else this[from.id](ctx, t, pitch, len);
   }
 
+  // Wie viel schneller muss eine Klang-Datei laufen, damit sie in fit Sekunden passt? Die Stille an ihrem Ende zählt nicht mit.
+  _pace(id, tune, smp, fit) {
+    if (!fit) return 1;
+    const { tune: all } = sourceOf(id, tune);
+    return (waveOf(id, tune)?.seconds ?? (smp.duration * Math.min(1, lengthFactor(all))) / pitchFactor(all)) / fit;
+  }
+
   // Sound aus dem Baukasten. Ein neuer Schlag schneidet den vorigen vom selben Sound ab, sonst werden lange Kicks matschig.
-  // dur: Länge des Tons, nur bei Synths. Die klingen natürlich aus.
-  _kit(ctx, t, id, { kit, params }, pitch, len, to, dur) {
+  // dur: Länge des Tons, nur bei Synths. Die klingen natürlich aus. pace: siehe renderKit().
+  _kit(ctx, t, id, { kit, params }, pitch, len, to, dur, pace) {
     const before = this.kitTails[id];
     if (!playsNotes(kit) && before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
     const src = ctx.createBufferSource();
-    src.buffer = this._kitBuffer(ctx, kit, params, pitch, len, dur);
+    src.buffer = this._kitBuffer(ctx, kit, params, pitch, len, dur, pace);
     const gain = ctx.createGain();
     src.connect(gain).connect(to);
     src.start(t);
@@ -356,12 +384,12 @@ export class Sound {
   }
 
   // Einmal ausrechnen und merken. Beim Drehen an den Reglern kommen ständig neue dazu, deshalb fliegen die ältesten wieder raus.
-  _kitBuffer(ctx, kit, params, pitch, len, dur) {
-    const key = JSON.stringify([kit, params, pitch, len, dur]);
+  _kitBuffer(ctx, kit, params, pitch, len, dur, pace) {
+    const key = JSON.stringify([kit, params, pitch, len, dur, pace]);
     let buffer = this.kitBuffers.get(key);
     if (buffer) this.kitBuffers.delete(key);
     else {
-      const { data } = renderKit(kit, params, ctx.sampleRate, pitch, len, dur);
+      const { data } = renderKit(kit, params, ctx.sampleRate, pitch, len, dur, pace);
       buffer = ctx.createBuffer(1, data.length, ctx.sampleRate);
       buffer.copyToChannel(data, 0);
     }
@@ -398,9 +426,11 @@ export class Sound {
   }
 
   // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden. until: siehe play().
-  playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined, until = Infinity) {
+  // fit: ein Ton, der sonst so viele Sekunden lang wäre, wird in dur gestaucht (oder gezogen). Alles darin läuft schneller, die Tonhöhe bleibt.
+  playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, fit = undefined) {
     const ctx = this.ensure();
     const from = sourceOf(soundId, tune);
+    const { stretch, pace, full } = fitted(dur, lengthFactor(from.tune), fit);
     const syn = SYNTH_BY_ID[from.id];
     // Selbst gebaut oder ein eingebauter, der im Baukasten gemacht ist.
     const { kit, params } = from.kit ? from : syn || {};
@@ -408,39 +438,40 @@ export class Sound {
       const pitch = Math.pow(2, p / 12) * pitchFactor(from.tune);
       const start = Math.max(time ?? ctx.currentTime, ctx.currentTime);
       // Auf Millisekunden gerundet, damit gleich lange Töne nur einmal ausgerechnet werden.
-      const sec = Math.max(0.05, Math.round(dur * 1000) / 1000);
-      this._kit(ctx, start, soundId, { kit, params }, pitch, lengthFactor(from.tune), this._cut(this._target(soundId, gain, from.tune?.hard, KITS[kit].cat, fx, start, (sec + RING_SEC) * lengthFactor(from.tune)), start, until), sec);
+      const sec = fit ? full : Math.max(0.05, Math.round(dur * 1000) / 1000);
+      this._kit(ctx, start, soundId, { kit, params }, pitch, stretch, this._cut(this._target(soundId, gain, from.tune?.hard, KITS[kit].cat, fx, start, (sec + RING_SEC) * stretch), start, until), sec, fit && pace);
       return;
     }
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const f = syn.root * Math.pow(2, p / 12) * pitchFactor(from.tune);
-    const stretch = lengthFactor(from.tune);
-    this.dest = this._cut(this._target(soundId, gain, from.tune?.hard, syn.type, fx, t, (dur + RING_SEC) * stretch), t, until);
-    const len = Math.max(0.05, dur * stretch);
-    if (syn.engine) this._engine_synth(ctx, t, f, len, tuneParams('synth', syn.params, 1, stretch));
-    else this['_syn_' + from.id](ctx, t, f, len, stretch);
+    this.dest = this._cut(this._target(soundId, gain, from.tune?.hard, syn.type, fx, t, (full + RING_SEC) * stretch), t, until);
+    const len = Math.max(0.05, full * stretch);
+    if (syn.engine) this._engine_synth(ctx, t, f, len, pacedSynth(tuneParams('synth', syn.params, 1, stretch), pace));
+    else this['_syn_' + from.id](ctx, t, f, len, pace, stretch);
   }
 
   // Bis wann ein Schlag oder Ton mit seinen Effekten höchstens zu hören ist. Parameter wie bei play() und playNote().
-  hitEnd(id, time, tune, fx, until = Infinity, skip = 0) {
+  hitEnd(id, time, tune, fx, until = Infinity, skip = 0, fit = undefined) {
     const from = sourceOf(id, tune), len = lengthFactor(from.tune), smp = this.sampleBuffers[from.id];
-    const sec = smp ? (smp.duration * Math.min(1, len)) / pitchFactor(from.tune) - skip : skip ? 0 : RING_SEC * len;
+    const sec = smp ? (smp.duration * Math.min(1, len)) / pitchFactor(from.tune) / this._pace(id, tune, smp, fit) - skip : skip ? 0 : RING_SEC * len;
     return sec > 0 ? Math.min(time + sec, until) + CUT_SEC + sendSeconds(fx, this.tempo) : time;
   }
 
-  noteEnd(id, dur, time, tune, fx, until = Infinity) {
-    return Math.min(time + (dur + RING_SEC) * lengthFactor(sourceOf(id, tune).tune), until) + CUT_SEC + sendSeconds(fx, this.tempo);
+  noteEnd(id, dur, time, tune, fx, until = Infinity, fit = undefined) {
+    const { stretch, full } = fitted(dur, lengthFactor(sourceOf(id, tune).tune), fit);
+    return Math.min(time + (full + RING_SEC) * stretch, until) + CUT_SEC + sendSeconds(fx, this.tempo);
   }
 
   // ---------- Bass und Synth ----------
+  // dur: so lang ist der Ton. pace: so viel mal so lange dauert jede Bewegung darin, z. B. 0,5 = doppelt so schnell (nur bei gestauchten Tönen).
 
   // Grollen: Sinus mit kurzem Pitch-Fall, stark verzerrt, dann dumpf gefiltert. Schwillt leicht an und ab.
-  _syn_rumble(ctx, t, f, dur) {
+  _syn_rumble(ctx, t, f, dur, pace) {
     const o = ctx.createOscillator();
     o.type = 'sine';
     o.frequency.setValueAtTime(f * 1.6, t);
-    o.frequency.exponentialRampToValueAtTime(f, t + 0.04);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.04 * pace);
     const o2 = ctx.createOscillator();
     o2.type = 'triangle';
     o2.frequency.value = f * 1.003;
@@ -456,20 +487,20 @@ export class Sound {
     lp.Q.value = 2;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.45, t + 0.012);
-    g.gain.setTargetAtTime(0.24, t + 0.02, dur * 0.4);
-    g.gain.setTargetAtTime(0, t + dur, 0.03);
+    g.gain.linearRampToValueAtTime(0.45, t + 0.012 * pace);
+    g.gain.setTargetAtTime(0.24, t + 0.02 * pace, dur * 0.4);
+    g.gain.setTargetAtTime(0, t + dur, 0.03 * pace);
     mix.connect(sh).connect(lp).connect(g).connect(this.dest);
-    for (const x of [o, o2]) { x.start(t); x.stop(t + dur + 0.2); }
+    for (const x of [o, o2]) { x.start(t); x.stop(t + dur + 0.2 * Math.max(1, pace)); }
   }
 
   // Der harte: Schlag mit schnellem Pitch-Fall, zweimal verzerrt, dazu ein sauberer tiefer Sinus für den Druck.
-  _syn_hardbass(ctx, t, f, dur) {
+  _syn_hardbass(ctx, t, f, dur, pace) {
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.6, t + 0.003);
-    g.gain.setTargetAtTime(0.42, t + 0.05, 0.05);
-    g.gain.setTargetAtTime(0, t + dur, 0.02);
+    g.gain.linearRampToValueAtTime(0.6, t + 0.003 * pace);
+    g.gain.setTargetAtTime(0.42, t + 0.05 * pace, 0.05 * pace);
+    g.gain.setTargetAtTime(0, t + dur, 0.02 * pace);
     g.connect(this.dest);
 
     const pre = ctx.createGain();
@@ -481,7 +512,7 @@ export class Sound {
     lp.type = 'lowpass';
     lp.Q.value = 5;
     lp.frequency.setValueAtTime(5200, t);
-    lp.frequency.exponentialRampToValueAtTime(1100, t + 0.13);
+    lp.frequency.exponentialRampToValueAtTime(1100, t + 0.13 * pace);
     const drive2 = ctx.createWaveShaper();
     drive2.curve = this.softClip;
     drive2.oversample = '4x';
@@ -502,10 +533,10 @@ export class Sound {
       o.type = type;
       o.detune.value = detune;
       o.frequency.setValueAtTime(f * mul * 5, t);
-      o.frequency.exponentialRampToValueAtTime(f * mul, t + 0.055);
+      o.frequency.exponentialRampToValueAtTime(f * mul, t + 0.055 * pace);
       o.connect(out);
       o.start(t);
-      o.stop(t + dur + 0.2);
+      o.stop(t + dur + 0.2 * Math.max(1, pace));
     };
     osc('sawtooth', 1, -8, pre);
     osc('sawtooth', 1, 8, pre);
@@ -514,22 +545,22 @@ export class Sound {
   }
 
   // Reiner, weicher Sinus.
-  _syn_sub(ctx, t, f, dur) {
+  _syn_sub(ctx, t, f, dur, pace) {
     const o = ctx.createOscillator();
     o.type = 'sine';
     o.frequency.value = f;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.55, t + 0.008);
+    g.gain.linearRampToValueAtTime(0.55, t + 0.008 * pace);
     g.gain.setValueAtTime(0.55, t + dur);
-    g.gain.setTargetAtTime(0, t + dur, 0.02);
+    g.gain.setTargetAtTime(0, t + dur, 0.02 * pace);
     o.connect(g).connect(this.dest);
     o.start(t);
-    o.stop(t + dur + 0.15);
+    o.stop(t + dur + 0.15 * Math.max(1, pace));
   }
 
   // Sägezahn durch einen Filter, der bei jedem Ton auf- und wieder zugeht und dabei pfeift.
-  _syn_acid(ctx, t, f, dur) {
+  _syn_acid(ctx, t, f, dur, pace) {
     const o = ctx.createOscillator();
     o.type = 'sawtooth';
     o.frequency.value = f;
@@ -537,46 +568,46 @@ export class Sound {
     lp.type = 'lowpass';
     lp.Q.value = 14;
     lp.frequency.setValueAtTime(2600, t);
-    lp.frequency.exponentialRampToValueAtTime(320, t + 0.16 + dur * 0.3);
+    lp.frequency.exponentialRampToValueAtTime(320, t + 0.16 * pace + dur * 0.3);
     const sh = ctx.createWaveShaper();
     sh.curve = this.softClip;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.28, t + 0.004);
+    g.gain.linearRampToValueAtTime(0.28, t + 0.004 * pace);
     g.gain.setValueAtTime(0.26, t + dur);
-    g.gain.setTargetAtTime(0, t + dur, 0.015);
+    g.gain.setTargetAtTime(0, t + dur, 0.015 * pace);
     o.connect(lp).connect(sh).connect(g).connect(this.dest);
     o.start(t);
-    o.stop(t + dur + 0.12);
+    o.stop(t + dur + 0.12 * Math.max(1, pace));
   }
 
   // Mehrere leicht verstimmte Sägezähne, die von unten in den Ton hineinrutschen.
-  _syn_hoover(ctx, t, f, dur) {
+  _syn_hoover(ctx, t, f, dur, pace) {
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(1200, t);
-    lp.frequency.linearRampToValueAtTime(3800, t + 0.12);
+    lp.frequency.linearRampToValueAtTime(3800, t + 0.12 * pace);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.14, t + 0.03);
+    g.gain.linearRampToValueAtTime(0.14, t + 0.03 * pace);
     g.gain.setValueAtTime(0.13, t + dur);
-    g.gain.setTargetAtTime(0, t + dur, 0.06);
+    g.gain.setTargetAtTime(0, t + dur, 0.06 * pace);
     lp.connect(g).connect(this.dest);
     for (const [mul, detune] of [[1, -22], [1, 0], [1, 19], [0.5, 7], [2, -9]]) {
       const o = ctx.createOscillator();
       o.type = mul === 0.5 ? 'square' : 'sawtooth';
       o.detune.value = detune;
       o.frequency.setValueAtTime(f * mul * 0.7, t);
-      o.frequency.exponentialRampToValueAtTime(f * mul * 1.03, t + 0.09);
-      o.frequency.exponentialRampToValueAtTime(f * mul, t + 0.16);
+      o.frequency.exponentialRampToValueAtTime(f * mul * 1.03, t + 0.09 * pace);
+      o.frequency.exponentialRampToValueAtTime(f * mul, t + 0.16 * pace);
       o.connect(lp);
       o.start(t);
-      o.stop(t + dur + 0.4);
+      o.stop(t + dur + 0.4 * Math.max(1, pace));
     }
   }
 
   // Kurzer Akkord (Grundton, dunkle Terz, Quinte) mit schnell schließendem Filter.
-  _syn_stab(ctx, t, f, dur, stretch) {
+  _syn_stab(ctx, t, f, dur, pace, stretch) {
     const len = Math.min(0.45 * stretch, Math.max(0.18 * stretch, dur));
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
@@ -996,6 +1027,21 @@ const HARDNESS = {
 
 // Rauschen wird beim Höherstellen nur halb so weit verschoben, sonst wäre es schnell unhörbar hoch.
 const brighter = (freq, pitch) => Math.min(16000, freq * Math.sqrt(pitch));
+
+// Länge und Geschwindigkeit eines Tons: full Sekunden, die um stretch verlängert werden. Gestaucht (fit) ergeben beide zusammen genau dur.
+function fitted(dur, stretch, fit) {
+  if (!fit) return { stretch, pace: 1, full: dur };
+  const long = Math.max(0.05, dur);
+  const pace = Math.max(1 / 16, Math.min(8, Math.round((long / (fit * stretch)) * 1000) / 1000));
+  return { stretch: stretch * pace, pace, full: Math.round((long / (stretch * pace)) * 1e4) / 1e4 };
+}
+
+// Was tuneParams() in Ruhe lässt, muss bei gestauchten Tönen auch schneller werden: Anschlag, Ausklang, Rutschen, Springen und Wackeln.
+function pacedSynth(p, pace) {
+  if (pace === 1) return p;
+  return { ...p, attack: p.attack * pace, release: p.release * pace, ...(p.glide && { glide: [p.glide[0], p.glide[1] * pace] }), ...(p.arp && { arp: [p.arp[0], p.arp[1] * pace] }),
+    ...(p.wobble && { wobble: [p.wobble[0] / pace, p.wobble[1]] }), ...(p.siren && { siren: [p.siren[0] / pace, p.siren[1]] }) };
+}
 
 // Rezept eines Bauplans (siehe library.js) höher/tiefer und kürzer/länger machen.
 function tuneParams(engine, p, pitch, len) {

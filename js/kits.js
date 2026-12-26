@@ -295,9 +295,10 @@ export function cleanParams(kitId, params) {
 }
 
 // Klang ausrechnen, fertig zugeschnitten: { data, seconds }.
-// dur: Länge des Tons in Sekunden, nur bei Synths.
-export function renderKit(kitId, params, rate, pitch = 1, len = 1, dur = undefined) {
-  const { data, seconds } = renderWhole(kitId, params, rate, pitch, len, dur);
+// dur: Länge des Tons in Sekunden, nur bei Synths. pace: so viel mal so lange dauert jede Bewegung darin (Anschlag, Wackeln …), nur bei gestauchten Tönen.
+// Die Länge selbst steckt dann schon in len.
+export function renderKit(kitId, params, rate, pitch = 1, len = 1, dur = undefined, pace = 1) {
+  const { data, seconds } = renderWhole(kitId, params, rate, pitch, len, dur, pace);
   const cut = cutOf(params, seconds, len);
   if (!cut.from && cut.to === seconds) return { data, seconds };
   const out = data.slice(Math.round(cut.from * rate), Math.round(cut.to * rate));
@@ -319,11 +320,11 @@ export function cutOf({ from = 0, to = Infinity }, seconds, len = 1) {
 
 // Ohne Zuschnitt: { data: der ganze Sound, parts: einzelne Zutaten daraus fürs Bild, seconds }.
 // pitch und len: Klang-Regler tiefer/höher und kürzer/länger (siehe tune.js), beide als Faktor.
-export function renderWhole(kitId, params, rate, pitch = 1, len = 1, dur = undefined) {
+export function renderWhole(kitId, params, rate, pitch = 1, len = 1, dur = undefined, pace = 1) {
   const kit = KITS[kitId];
   const p = { ...params };
   for (const g of kit.groups) if (params.off?.includes(g.id)) Object.assign(p, g.off);
-  return kit.render(p, rate, pitch, len, dur);
+  return kit.render(p, rate, pitch, len, dur, pace);
 }
 
 // Zufall, der trotzdem nach der Sorte klingt: irgendwo zwischen zwei Startpunkten, dazu jeder Regler ein bisschen verdreht.
