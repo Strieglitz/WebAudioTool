@@ -5,6 +5,7 @@
 
 import { curveLane, miniCurve } from './fx-curve.js';
 import { CURVE_FX, LIVE_FX, cleanLiveFx, fxValue } from './live-fx.js';
+import { resetButton } from './reset-button.js';
 import { placeStep } from './step-columns.js';
 
 export const WHOLE = '*'; // Auswahl „Ganzer Baustein“
@@ -95,6 +96,7 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
       input.addEventListener('input', () => change(Number(input.value)));
       input.addEventListener('change', () => { paint(); listen(); });
       input.addEventListener('dblclick', () => { change(0); paint(); });
+      const back = resetButton(effect.name, fxValue(effect, 0), () => { change(0); paint(); listen(); });
       // Nach dem Ziehen den Fokus abgeben, damit die Leertaste wieder abspielt.
       input.addEventListener('pointerup', () => input.blur());
       // Mit Kurve steht an der Stelle des Reglers ein kleines Bild davon.
@@ -111,8 +113,8 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
       open.title = rest ? 'Im Verlauf des Bausteins lauter und leiser werden' : `${effect.name} im Verlauf des Bausteins stärker und schwächer werden lassen`;
       open.setAttribute('aria-expanded', String(curve === key));
       open.addEventListener('click', () => onCurve(curve === key ? null : key));
-      row.append(labelOf(effect), input, mini, val, open);
-      sliders.push({ effect, input, val, mini, open });
+      row.append(labelOf(effect), input, mini, back.el, val, open);
+      sliders.push({ effect, input, val, mini, open, back });
       continue;
     }
     row.className = 'ed-row fx-lane';
@@ -176,11 +178,12 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     }
     reset.disabled = !marked(scope);
     hint.textContent = drawn ? 'Mit der Maus malen oder klicken für einen Punkt. Punkte lassen sich ziehen, Doppelklick löscht einen.' : whole ? '' : empty(scope) ? 'Hier gibt es noch keine Schläge oder Töne. Setz zuerst welche im Raster.' : '';
-    for (const { effect, input, val, mini, open } of sliders) {
+    for (const { effect, input, val, mini, open, back } of sliders) {
       const { rest } = effect;
       const v = rest ?? (get()?.[effect.key] || 0), points = curves()?.[effect.key];
       input.hidden = !!(points || rest);
       mini.hidden = !input.hidden;
+      back.show(!input.hidden && v);
       open.classList.toggle('changed', !!points);
       if (input.hidden) {
         mini.replaceChildren(miniCurve(effect, points || [[0, rest], [steps, rest]]));

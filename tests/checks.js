@@ -1837,6 +1837,64 @@ export const CHECKS = {
     await page.click('.kit-loop');
   },
 
+  'Jeder Effekt-Regler hat einen Knopf zurück auf den Normalwert': async (page) => {
+    // Klickt rechts auf den Regler, prüft den Knopf daneben, drückt ihn. Vorher und nachher ist er nicht zu sehen.
+    const check = async (row, normal) => {
+      const state = () => page.$eval(row, (el) => ({
+        value: el.querySelector('input[type=range]').value, shown: getComputedStyle(el.querySelector('.knob-reset')).visibility === 'visible',
+      }));
+      const slider = await page.$(`${row} input[type=range]`);
+      await slider.scrollIntoView();
+      const box = await slider.boundingBox();
+      await page.mouse.click(box.x + box.width * 0.7, box.y + box.height / 2);
+      const moved = await state();
+      assert.ok(moved.value !== normal && moved.shown, `${row}: verstellt fehlt der Knopf (${JSON.stringify(moved)})`);
+      await page.click(`${row} .knob-reset`);
+      assert.deepEqual(await state(), { value: normal, shown: false }, `${row}: nicht zurückgestellt`);
+      const after = await slider.boundingBox();
+      assert.ok(Math.abs(after.x - box.x) < 1 && Math.abs(after.width - box.width) < 1, `${row}: der Regler springt`);
+    };
+
+    // Ganzer Baustein. Andere Effekte bleiben, und die Leertaste spielt danach weiter ab.
+    await synthBaustein(page, 'Acid');
+    await page.click('.ed-notes .ed-row:nth-child(5) .cell:nth-child(4)');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await page.click('[data-fx="room"] input');
+    await check('.fx-row[data-fx="filter"]', '0');
+    await check('.fx-row[data-fx="echo"]', '0');
+    assert.deepEqual((await savedBaustein(page)).fx, { room: 0.5 });
+    await quiet(page, 'nach dem Zurückstellen');
+    await hears(page, 'Leertaste', () => page.keyboard.press('Space'));
+    await page.keyboard.press('Space');
+    // Mit Kurve gibt es keinen festen Wert zum Zurückstellen.
+    await page.click('[data-fx="room"] .fx-curve-btn');
+    await press(page, 'Rauf', '.fx-curve');
+    assert.equal(await page.$eval('[data-fx="room"] .knob-reset', (el) => getComputedStyle(el).visibility), 'hidden');
+
+    // Sound verändern: nur dieser eine Regler.
+    await page.keyboard.press('Escape');
+    await press(page, 'Edit', '.ed-sec-notes');
+    await scrolled(page);
+    for (const n of [1, 2, 3]) await check(`.tune-knob:nth-child(${n})`, '0');
+    await page.keyboard.press('Escape');
+    await page.click('.ed-close');
+
+    // Ganze Ebene.
+    await page.click('.track-head[data-id] .track-fx');
+    await page.select('.lane-pick', 'filter');
+    await scrolled(page);
+    await check('.track-lane', '0');
+    assert.ok((await saved(page)).tracks.every((t) => !t.fx), 'der Effekt steht noch an der Ebene');
+
+    // Aufnahme: die Stimme geht auf „normal“, nicht auf den Startwert vom Einschalten.
+    await record(page);
+    for (const n of [1, 5]) await page.click(`.rec-fx .kit-group:nth-child(${n}) .kit-group-head input`);
+    await check('.rec-fx .kit-group:nth-child(1) .kit-knob:nth-child(1)', '0');
+    await check('.rec-fx .kit-group:nth-child(1) .kit-knob:nth-child(2)', '100');
+    await check('.rec-fx .kit-group:nth-child(5) .kit-knob:nth-child(1)', '0');
+  },
+
   'Jeder Effekt auf der Aufnahme': async (page) => {
     await record(page);
     const names = await page.$$eval('.rec-fx .kit-group-head strong', (all) => all.map((n) => n.textContent));

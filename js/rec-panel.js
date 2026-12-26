@@ -6,6 +6,7 @@ import { EFFECTS, FX_PRESETS, cleanFx, fadeCurve, fxCut, fxFades, randomFx, rend
 import { peakOf } from './dsp.js';
 import { drawWave } from './preview.js';
 import { encodeWav, findVoice, isSilent, listMics, normalizeTake, startRecording } from './recorder.js';
+import { resetButton } from './reset-button.js';
 import { MAX_SECONDS, NAME_MAX, freeName } from './samples.js';
 import { lengthFactor, tuneText } from './tune.js';
 
@@ -20,6 +21,10 @@ const GAP = 30;            // ms, so weit bleiben die Griffe auseinander
 const RAW_COLOR = '#8a93a8', OUT_COLOR = '#ffd166', REC_COLOR = '#ff4d6d';
 const STEPS_PER_BAR = 16;
 const TEXT_KEYS = 'input:not([type=range]):not([type=checkbox]), select, textarea'; // hier gehört die Leertaste dem Feld
+
+// Wohin der kleine Knopf am Regler zurückstellt: bei Reglern mit zwei Richtungen in die Mitte („normal“), sonst auf den Startwert.
+const normalOf = (k) => (k.min < 0 ? 0 : k.start);
+const knobText = (k, v) => (k.text ? k.text(v) : `${v} ${k.unit}`);
 
 export class RecPanel {
   constructor({ dialog, sound, player, getTempo, getBaustein, onSave, onLeave }) {
@@ -329,9 +334,10 @@ export class RecPanel {
       input.addEventListener('input', () => this._set({ ...this.fx, [k.key]: Number(input.value) }));
       input.addEventListener('change', () => this._commit(false));
       input.addEventListener('pointerup', () => input.blur()); // damit die Leertaste wieder abspielt
-      row.append(label, val, input);
+      const back = resetButton(k.name, knobText(k, normalOf(k)), () => { this._set({ ...this.fx, [k.key]: normalOf(k) }); this._commit(false); });
+      row.append(label, val, input, back.el);
       box.appendChild(row);
-      return { k, input, val };
+      return { k, input, val, back };
     });
     card.append(head, tip, box);
     return { effect, card, sw, box, knobs };
@@ -364,10 +370,11 @@ export class RecPanel {
       sw.checked = on;
       box.hidden = !on;
       card.classList.toggle('on', on);
-      for (const { k, input, val } of knobs) {
+      for (const { k, input, val, back } of knobs) {
         const v = this.fx[k.key];
         input.value = String(v);
-        val.textContent = k.text ? k.text(v) : `${v} ${k.unit}`;
+        val.textContent = knobText(k, v);
+        back.show(v !== normalOf(k));
         input.setAttribute('aria-valuetext', val.textContent);
       }
     }
