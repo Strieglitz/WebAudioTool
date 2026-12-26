@@ -81,8 +81,8 @@ function songEvents(song, sound) {
   const events = [];
   const add = (event) => { if (event.end > event.time) events.push({ ...event, beat: score.beat }); };
   const score = {
-    play(id, time, gain, tune, fx, until, skip) { add({ time, until, end: sound.hitEnd(id, time, tune, fx, until, skip), hit: { id, gain, tune, fx, skip } }); },
-    playNote(id, p, dur, time, gain, tune, fx, until) { add({ time, until, end: sound.noteEnd(id, dur, time, tune, fx, until), note: { id, p, dur, gain, tune, fx } }); },
+    play(id, time, gain, tune, fx, until, skip, fit) { add({ time, until, end: sound.hitEnd(id, time, tune, fx, until, skip, fit), hit: { id, gain, tune, fx, skip, fit } }); },
+    playNote(id, p, dur, time, gain, tune, fx, until, fit) { add({ time, until, end: sound.noteEnd(id, dur, time, tune, fx, until, fit), note: { id, p, dur, gain, tune, fx, fit } }); },
   };
   const player = new Player(score, song);
   player.mode = 'song';
@@ -94,8 +94,8 @@ function songEvents(song, sound) {
 
 function playEvent(s, { time, until, beat, hit, note }, start) {
   s.beat = { ...beat, at: beat.at - start };
-  if (hit) s.play(hit.id, time - start, hit.gain, hit.tune, hit.fx, until - start, hit.skip);
-  else s.playNote(note.id, note.p, note.dur, time - start, note.gain, note.tune, note.fx, until - start);
+  if (hit) s.play(hit.id, time - start, hit.gain, hit.tune, hit.fx, until - start, hit.skip, hit.fit);
+  else s.playNote(note.id, note.p, note.dur, time - start, note.gain, note.tune, note.fx, until - start, note.fit);
 }
 
 function pieces(events) {

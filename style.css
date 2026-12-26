@@ -417,18 +417,41 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-sound.on:hover { background: color-mix(in srgb, var(--sc) 85%, #ffffff); }
 .ed-good { font-size: 12px; color: #9aa3b8; display: flex; align-items: center; gap: 0.3rem; cursor: pointer; }
 .ed-grid.synth { gap: 2px; }
-.ed-grid.synth .cell { height: 19px; }
+.ed-grid.synth .cell { height: 22px; }
 .ed-grid.synth .ed-label { font-size: 12px; padding: 0.1rem 0.4rem; color: #8a93a8; }
 .ed-grid.synth .ed-row.root .ed-label { color: #e6e9f0; font-weight: 600; }
 .ed-grid.synth .ed-row.root .cell:not(.on) { background: #2a3040; }
 .ed-grid.synth .ed-row.root .cell.alt:not(.on) { background: #303748; }
 .cell.on.tie:not(.bar-start) { margin-left: -4px; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-color: transparent; }
-/* Griff am rechten Rand eines Tons: ein dunkler Strich */
-.ed-grid.ed-notes .cell.on:not(.end) { --grip: rgba(16, 18, 26, 0.45); background-image: linear-gradient(to left, transparent 2px, var(--grip) 2px 4px, transparent 4px); }
-.ed-grid.ed-notes .cell.on.at-end:not(.end) { --grip: #10121a; }
+/* Endet der Ton mitten im Kästchen, ist es nur bis dorthin gefüllt. */
+.ed-grid.ed-notes .cell.on.part { background: linear-gradient(to right, var(--fill) var(--part), #1f2330 var(--part)) border-box; border-color: transparent; }
+/* Bild eines Sounds über seinen Kästchen: Audio-Kurve, Länge und rechts der Griff (siehe sound-block.js) */
+.ed-row { position: relative; }
+.sound-block { position: absolute; grid-row: 1; left: 0; top: 0; bottom: 0; container-type: inline-size; pointer-events: none; overflow: hidden; border-radius: 4px; }
+.sound-block svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sound-block path { fill: rgba(16, 18, 26, 0.5); }
+.sound-block::after { content: ''; position: absolute; top: 1px; bottom: 1px; right: 2px; width: 2px; background: rgba(16, 18, 26, 0.55); }
+.sound-block.at-end::after { background: #10121a; }
+.ed-notes .sound-block.over::after { display: none; }
+.sound-block-len { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); padding: 0 4px; font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; color: #ffffff; background: rgba(16, 18, 26, 0.78); border-radius: 4px; }
+@container (max-width: 58px) { .sound-block-len { display: none; } }
+/* Klang-Dateien im Drum-Raster klingen über ihr Kästchen hinaus weiter. */
+.ed-drums .sound-block { background: color-mix(in srgb, var(--c) 28%, transparent); }
+.ed-drums .sound-block path { fill: color-mix(in srgb, var(--c) 45%, #ffffff); stroke: rgba(16, 18, 26, 0.6); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.ed-drums .sound-block::after { background: #ffffff; }
+.sound-block-grip { position: absolute; top: 0; bottom: 0; right: 0; width: min(10px, 50%); pointer-events: auto; cursor: ew-resize; touch-action: none; }
+.ed-size { display: flex; align-items: center; gap: 0.4rem; font-size: 12px; color: #9aa3b8; }
+.ed-size[hidden], .tune-size[hidden] { display: none; }
+.size-modes { display: inline-flex; border: 1px solid #3a4152; border-radius: 6px; overflow: hidden; }
+.size-modes button { font: inherit; font-size: 12px; padding: 0.2rem 0.55rem; color: #c7cddb; background: #1c2029; border: none; cursor: pointer; }
+.size-modes button:hover { background: #2c3242; }
+.size-modes button.on { color: #10121a; background: #e6e9f0; font-weight: 600; }
+.tune-size { display: grid; gap: 0.4rem; justify-items: start; font-size: 13px; }
+.tune-size input { width: 5.2rem; font: inherit; color: inherit; background: #12151c; border: 1px solid #3a4152; border-radius: 6px; padding: 0.2rem 0.4rem; }
+.tune-size-text { font-size: 12px; }
 /* Klingt über das Ende des Bausteins hinaus: läuft rechts aus */
 .ed-grid.ed-notes .cell.on.over { background: linear-gradient(to right, var(--fill) 35%, transparent) border-box; border-color: transparent; }
-.ed-notes .cell.at-end, .ed-notes.resizing .cell { cursor: ew-resize; }
+.ed-notes .cell.at-end, .editor.resizing .cell { cursor: ew-resize; }
 .cell.on.end { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 
 .ed-info { margin: 0.5rem 0 0; color: #9aa3b8; font-size: 12px; }

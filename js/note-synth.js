@@ -12,8 +12,8 @@ const HOLD_MAX = 2000;      // ganz rechts am Regler „Länge“ wird der Ton g
 const BLOCK = 16;           // Filter und Tonhöhe bewegen sich in so kleinen Schritten
 const TWO_PI = 2 * Math.PI;
 
-export function renderNote(p, rate, pitch = 1, stretch = 1, dur = 0.5) {
-  const { data, seconds } = tone(p, rate, pitch, stretch, dur);
+export function renderNote(p, rate, pitch = 1, stretch = 1, dur = 0.5, pace = 1) {
+  const { data, seconds } = tone(p, rate, pitch, stretch, dur, pace);
   // Der Mund macht manche Töne viel lauter als andere. Je mehr Stimme, desto mehr wird jeder Ton für sich ausgeglichen.
   const voice = p.voice / 100;
   const gain = Math.pow(levelOf(p, rate, 1), 1 - voice) * (voice ? Math.pow(levelOf(p, rate, pitch), voice) : 1);
@@ -47,24 +47,24 @@ function voicesOf(p, sung) {
   return out.map(([mul, level]) => [mul, level / power]);
 }
 
-function tone(p, rate, pitch, stretch, dur) {
+function tone(p, rate, pitch, stretch, dur, pace = 1) {
   const hold = dur * stretch;
   // Lautstärke: fällt in „Länge“ ab. Je weiter rechts der Regler, desto mehr bleibt stehen.
   const stay = Math.pow(Math.log(p.len / 60) / Math.log(HOLD_MAX / 60), 5);
   const tau = ((p.len / 1000) * stretch) / 3;
   const end = stay < 0.002 ? Math.min(hold, tau * 7) : hold;
   const voice = p.voice / 100, hall = p.hall / 100;
-  const attack = 0.003 + 0.022 * voice, release = RELEASE * (1 + voice); // Stimmen kommen und gehen weicher
+  const attack = (0.003 + 0.022 * voice) * pace, release = RELEASE * (1 + voice) * pace; // Stimmen kommen und gehen weicher
   const dry = end + release * 6;
   const seconds = dry + (hall ? HALL_SEC : 0);
   const n = Math.ceil(seconds * rate), fine = rate * OVER, m = Math.ceil(dry * rate) * OVER;
 
   // Bewegung: Tonhöhe und Filter pro kleinem Block.
   const slide = p.slide / 100, wobble = p.wobble / 100, acid = p.acid / 100;
-  const bendAt = (t) => Math.pow(2, -slide * Math.exp(-t / 0.045) + wobble * 0.045 * Math.sin(TWO_PI * p.speed * t));
+  const bendAt = (t) => Math.pow(2, -slide * Math.exp(-t / (0.045 * pace)) + wobble * 0.045 * Math.sin((TWO_PI * p.speed * t) / pace));
   const base = 160 * Math.pow(80, p.bright / 100) * Math.sqrt(pitch);
   const cutAt = (t) => Math.min(fine * 0.2, base * Math.pow(2,
-    3.5 * acid * Math.exp(-t / (0.08 * stretch)) - 1.3 * wobble * (1 - Math.cos(TWO_PI * p.speed * t))));
+    3.5 * acid * Math.exp(-t / (0.08 * stretch)) - 1.3 * wobble * (1 - Math.cos((TWO_PI * p.speed * t) / pace))));
 
   // Wellen: von rund (Sinus) über hohl (Rechteck) bis scharf (Sägezahn).
   const s = p.shape / 100;
@@ -80,7 +80,7 @@ function tone(p, rate, pitch, stretch, dur) {
       const f = Math.min(rate * 0.4, ROOT * pitch * mul * (sung ? 2 : 1)) / speed;
       let dt = 0;
       for (let i = 0; i < count; i++) {
-        if (i % block === 0) dt = f * bends[i / block] * (sung ? sing(i / speed, v) : 1);
+        if (i % block === 0) dt = f * bends[i / block] * (sung ? sing(i / speed / pace, v) : 1);
         ph += dt;
         if (ph >= 1) ph -= 1;
         let x = 0;

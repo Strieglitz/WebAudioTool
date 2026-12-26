@@ -10,17 +10,18 @@ import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isG
 import {
   COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, dragStart, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitToAudio, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
-  replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune, hitFx, noteFx,
+  replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune, hitFx, noteFx, hitWave, stepSeconds,
 } from './data.js';
 import { drawPreview } from './preview.js';
 import { tunePanel } from './tune-panel.js';
 import { KITS } from './kits.js';
 import { miniCurve } from './fx-curve.js';
 import { COL_GAP, placeStep, stepColumns } from './step-columns.js';
+import { paceText, pointsFor, secondsText, soundBlock } from './sound-block.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
 import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
 import { combineTunes, lengthFactor, tuneText } from './tune.js';
-import { listLibrary } from './samples.js';
+import { listLibrary, waveOf } from './samples.js';
 import { NOTE_SEC, Sound } from './sounds.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, pullFill, speedOf, startFill, twinOf, volumeOf } from './placement.js';
 
@@ -30,6 +31,10 @@ const LANE_H = 58;
 const pitchText = (p) => (p === 0 ? 'Grundton' : p > 0 ? '+' + p : '−' + -p);
 const percent = (v) => Math.round(v * 100) + ' %';
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
+const FIT_KEY = 'webaudiotool.stretchAtEdge';
+const MIN_SEC = 0.05; // kürzer kann kein Ton klingen
+const MAGNET = 7;     // Pixel. So nah an einer Step-Grenze rastet das Ende eines Sounds dort ein
+const SIZE_MODES = `<button type="button" data-fit="">Abschneiden</button><button type="button" data-fit="1">Stauchen</button>`;
 
 // Auswahl, die ein Knopf auf- und zuklappt. Klick daneben oder Esc klappt sie zu. Gibt die Funktion zum Zeigen und Verstecken zurück.
 function popup(btn, panel) {
@@ -64,6 +69,8 @@ export class Editor {
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
+    this.shapes = new Map(); // Audio-Kurven der Töne, siehe _shape
+    this.blocks = new Map(); // Ton -> sein Bild im Raster
     this.fullSec = {};    // Klangfarbe -> so viele Sekunden klingt ein neuer Ton (siehe _measure)
     this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
     this.tuning = null;   // offene Regler „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur, p: nur der Ton in dieser Höhe }
@@ -144,16 +151,18 @@ export class Editor {
       <p class="ed-empty" hidden>Noch leer. Über „＋ Hinzufügen“ holst du Drums, Bass, Synths oder eigene Sounds herein.</p>
       <div class="ed-fxview" hidden><div class="ed-fxview-rows"></div><div class="ed-fxview-time"><div class="ed-fxview-head" hidden></div></div></div>
       <div class="ed-sec ed-sec-drums">
-        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Schlag an oder aus&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Rechtsklick auf einen Schlag: nur diesen verändern">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button></div>
+        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick: Schlag an oder aus&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Rechtsklick auf einen Schlag: nur diesen verändern&#10;Eigene Klang-Dateien: am rechten Rand ziehen ändert die Länge">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button>
+          <div class="ed-size" hidden></div></div>
         <div class="ed-grid-wrap"><div class="ed-grid ed-drums"></div></div>
       </div>
       <div class="ed-sec ed-sec-notes">
         <div class="ed-sec-head">
-          <span class="ed-sec-title" title="Klick: Ton in voller Länge setzen oder wegnehmen&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
+          <span class="ed-sec-title" title="Klick: Ton in voller Länge setzen oder wegnehmen&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
           <div class="ed-sounds"></div>
           <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
           </label>
+          <div class="ed-size"></div>
           <button class="btn small ghost ed-clear-all" type="button" title="Alle Töne von Bass und Synth in diesem Baustein löschen. Klangfarben und Lautstärken bleiben, Drums auch.">Clear all</button>
         </div>
         <div class="ed-grid-wrap"><div class="ed-grid synth ed-notes"></div></div>
@@ -263,6 +272,20 @@ export class Editor {
       localStorage.setItem(GOOD_KEY, this.onlyGood ? '1' : '0');
       this._renderNotes();
     });
+    // Was macht Ziehen am rechten Rand? Beide Bereiche zeigen denselben Schalter.
+    this.fitAtEdge = localStorage.getItem(FIT_KEY) === '1';
+    this.sizeModes = [...r.querySelectorAll('.ed-size')];
+    for (const box of this.sizeModes) {
+      box.title = 'Was passiert, wenn du am rechten Rand eines Sounds ziehst:\nAbschneiden: Er hört dort einfach auf.\nStauchen: Der ganze Sound passt hinein und läuft dafür schneller (oder langsamer). Töne behalten ihre Tonhöhe, Klang-Dateien werden höher.';
+      box.innerHTML = `<span>Am Rand ziehen</span><span class="size-modes">${SIZE_MODES}</span>`;
+      for (const btn of box.querySelectorAll('button')) btn.addEventListener('click', () => {
+        this.fitAtEdge = !!btn.dataset.fit;
+        localStorage.setItem(FIT_KEY, this.fitAtEdge ? '1' : '0');
+        btn.blur();
+        this._paintSizeModes();
+      });
+    }
+    this._paintSizeModes();
     this.soundTabs = r.querySelector('.ed-sounds');
     this.backBtn.addEventListener('click', () => {
       const stack = this.back.slice(0, -1);
@@ -336,7 +359,7 @@ export class Editor {
 
     // Malen im Raster: Klicken schaltet um, Ziehen malt weiter mit demselben Wert.
     this.paint = null;
-    window.addEventListener('pointermove', (e) => { if (this.noteResize) this._resizeTo(e.clientX); });
+    window.addEventListener('pointermove', (e) => { if (this.noteResize) this._resizeTo(e); });
     window.addEventListener('pointerup', () => {
       this.paint = null;
       this.noteDrag = null;
@@ -512,6 +535,7 @@ export class Editor {
   paintLengths() {
     const b = this.baustein;
     if (!b) return;
+    this._blocksSoon(); // auch die Bilder der Sounds hängen am Tempo und an den Klang-Dateien
     const fit = b.hits ? fitSteps(this.song, b) : null;
     // Die jetzige Länge kann auch dazwischen liegen, z. B. 13 Beats.
     const rest = [...new Set([...LENGTHS, b.steps])].filter((steps) => steps !== fit).sort((x, y) => x - y);
@@ -640,6 +664,7 @@ export class Editor {
       this.drumCells.push(rowCells);
       g.appendChild(row);
     }
+    this._blocksSoon();
   }
 
   // Kästchen eines Schlags. Ein Punkt in der Ecke: dieser Schlag hat eigene Klang-Regler. Bunter Streifen unten: eigene Effekte.
@@ -902,7 +927,7 @@ export class Editor {
     const sec = 60 / this.song.tempo;
     this.sound.beat = { at: this.sound.now - ((hit.s % STEPS_PER_BEAT) / STEPS_PER_BEAT) * sec, sec };
     if (SYNTH_BY_ID[id]) this._previewNotes(this._group(id, hit.s));
-    else this.sound.play(id, undefined, 1, hitTune(b, id, hit.s), this._live(hitFx(b, id, hit.s)));
+    else this._previewHit(id, hit.s);
     this.sound.beat = null;
   }
 
@@ -1023,6 +1048,7 @@ export class Editor {
       hits: this.tuneScroll,
       id, name: inst.name,
       color: this.tuneStrip.style.getPropertyValue('--tc'),
+      size: single && this._sizeOf(id, step),
       scope: single
         ? `nur ${chord ? 'die Töne' : synth ? 'der Ton' : 'der Schlag'} auf ${posText(step / STEPS_PER_BEAT)}, zusätzlich zur ganzen Spur`
         : `ganze Spur in diesem Baustein. Nur ein ${synth ? 'Ton' : 'Schlag'}: in der Leiste anklicken`,
@@ -1054,7 +1080,8 @@ export class Editor {
     if (SYNTH_BY_ID[id]) {
       if (step === null) this._previewNote(0, 4, 1, b.tunes[id], this._startFx());
       else this._previewNotes(this._tunedNotes());
-    } else this.sound.play(id, undefined, 1, step === null ? b.tunes[id] : hitTune(b, id, step), step === null ? this._startFx() : this._live(hitFx(b, id, step)));
+    } else if (step === null) this.sound.play(id, undefined, 1, b.tunes[id], this._startFx());
+    else this._previewHit(id, step);
   }
 
   _tuneChanged() {
@@ -1152,11 +1179,14 @@ export class Editor {
           cell.releasePointerCapture?.(e.pointerId);
           const end = this._noteEndAt(p, s, cell, e.clientX);
           if (!end) { this._notePress(p, s); return; }
-          this.noteResize = { note: end, len: end.len, moved: false };
-          g.classList.add('resizing');
+          this._startResize({ note: end, s: end.s, len: end.len, sec: this._fullSec(end) }, e.clientX);
         });
-        cell.addEventListener('pointermove', (e) => cell.classList.toggle('at-end', !!this._noteEndAt(p, s, cell, e.clientX)));
-        cell.addEventListener('pointerleave', () => cell.classList.remove('at-end'));
+        const atEnd = (note) => {
+          cell.classList.toggle('at-end', !!note);
+          for (const [n, { el }] of this.blocks) el.classList.toggle('at-end', n === note);
+        };
+        cell.addEventListener('pointermove', (e) => atEnd(this._noteEndAt(p, s, cell, e.clientX)));
+        cell.addEventListener('pointerleave', () => atEnd(null));
         cell.addEventListener('pointerenter', () => this._noteDragTo(p, s));
         row.appendChild(cell);
         rowCells.push(cell);
@@ -1338,11 +1368,12 @@ export class Editor {
     this._updateClearButtons();
     this._paintTuneHits();
     this._paintFx();
+    this._blocksSoon();
     const cur = SYNTH_BY_ID[this.curSound];
     this.noteGrid.style.setProperty('--sc', cur.color);
     for (const c of this.noteCells.flat()) {
       if (!c.title) continue;
-      c.classList.remove('on', 'tie', 'end', 'over', 'ghost', 'tuned', 'picked', 'fx');
+      c.classList.remove('on', 'tie', 'end', 'over', 'ghost', 'tuned', 'picked', 'fx', 'part');
       c.style.removeProperty('--level');
       c.style.removeProperty('--ghost');
       c.title = '';
@@ -1370,7 +1401,11 @@ export class Editor {
       if (mine) {
         c.classList.add('on');
         shape(c, mine, s);
-        c.classList.toggle('over', s === b.steps - 1 && s < mine.s + mine.len - 1);
+        // Endet der Ton mitten im Kästchen, ist es nur bis dorthin gefüllt.
+        const part = mine.s + mine.len - s;
+        c.classList.toggle('part', part < 1 - 1e-6);
+        c.style.setProperty('--part', part * 100 + '%');
+        c.classList.toggle('over', s === b.steps - 1 && part > 1 + 1e-6);
         c.classList.toggle('tuned', !!mine.tune && s === mine.s);
         c.classList.toggle('picked', this.tuning?.id === mine.sound && this.tuning.step === mine.s && (this.tuning.p ?? mine.p) === mine.p);
         this._paintFxMark(c, mine.fx);
@@ -1382,7 +1417,7 @@ export class Editor {
         const stripes = notes.map((n, i) => `${SYNTH_BY_ID[n.sound].color} ${i * w}% ${(i + 1) * w}%`);
         c.style.setProperty('--ghost', `linear-gradient(to right, ${stripes.join(', ')})`);
       }
-      c.title = notes.map((n) => `${SYNTH_BY_ID[n.sound].name} · ${pitchText(n.p)} · ${percent(noteLevel(n))}${n.tune ? ' · ' + tuneText(n.tune) : ''}${n.fx ? ' · ' + fxText(n.fx) : ''}`).join('\n');
+      c.title = notes.map((n) => `${SYNTH_BY_ID[n.sound].name} · ${pitchText(n.p)} · ${percent(noteLevel(n))} · ${this._noteText(n)}${n.tune ? ' · ' + tuneText(n.tune) : ''}${n.fx ? ' · ' + fxText(n.fx) : ''}`).join('\n');
     }
     this.levelCells.forEach((c, s) => {
       const [n, more] = this._group(this.curSound, s);
@@ -1396,10 +1431,12 @@ export class Editor {
 
   // Der Ton der gewählten Klangfarbe, wenn die Maus an seinem rechten Rand ist.
   _noteEndAt(p, s, cell, x) {
-    const note = this.baustein.notes.find((n) => n.sound === this.curSound && n.p === p && s === Math.min(this.baustein.steps, n.s + n.len) - 1);
+    const end = (n) => Math.min(this.baustein.steps, n.s + n.len);
+    const note = this.baustein.notes.find((n) => n.sound === this.curSound && n.p === p && s === Math.ceil(end(n) - 1e-6) - 1);
     if (!note) return null;
-    const { right, width } = cell.getBoundingClientRect();
-    return right - x <= Math.min(12, width * 0.35) ? note : null;
+    const { right } = cell.getBoundingClientRect(), width = this._cellWidth();
+    const off = right - (s + 1 - end(note)) * width - x; // so weit ist die Maus links vom Ende
+    return off <= Math.min(12, width * 0.35, (end(note) - note.s) * width * 0.5) && off >= -5 ? note : null;
   }
 
   // Bis zu welchem Step kann dieser Ton klingen? Schluss ist, wo dieselbe Tonhöhe neu angeschlagen wird.
@@ -1407,38 +1444,211 @@ export class Editor {
     return this.baustein.notes.reduce((m, n) => (n !== note && n.sound === note.sound && n.p === p && n.s > note.s ? Math.min(m, n.s) : m), Infinity);
   }
 
-  // Das Ende des Tons springt auf die Step-Grenze, die der Maus am nächsten ist. Rechts neben dem Raster geht es in gleich breiten Steps weiter.
-  _resizeTo(x) {
+  // Am Ende eines Tons oder einer Klang-Datei gezogen. d: { note oder id, s, len: Länge vorher, sec: so viele Sekunden dauert der ganze Sound }.
+  _startResize(d, x) {
+    this.noteResize = { ...d, x, moved: false };
+    this.root.classList.add('resizing');
+  }
+
+  // Breite eines Kästchens. Die von langen Tönen reichen links bis an das davor, deshalb nicht direkt gemessen.
+  _cellWidth() { return this.gridAt().pitch - COL_GAP; }
+
+  // Das Ende folgt der Maus, auch mitten in einen Step. Nah an einer Step-Grenze rastet es ein, mit Strg oder Alt nicht.
+  // Rechts neben dem Raster geht es in gleich breiten Steps weiter.
+  _resizeTo(e) {
     const d = this.noteResize, b = this.baustein;
-    if (!b?.notes.includes(d.note)) { this.noteResize = null; return; }
-    const { note } = d;
-    const cells = this.noteCells[0];
-    const off = (s) => Math.abs(cells[s].getBoundingClientRect().right - x);
-    let last = note.s;
-    for (let s = note.s + 1; s < b.steps; s++) if (off(s) < off(last)) last = s;
-    if (last === b.steps - 1) {
-      const { right, width } = cells[last].getBoundingClientRect();
-      last += Math.max(0, Math.round((x - right) / width));
-      // Ragte der Ton schon übers Ende, bleibt das so, bis man ihn wirklich kürzer zieht.
-      if (last === b.steps - 1 && d.len > b.steps - note.s) last = note.s + d.len - 1;
-    }
-    const len = Math.min(last + 1, this._roomFor(note)) - note.s;
-    if (len === note.len) return;
-    note.len = len;
+    if (!b || !(d.id ? b.pattern[d.id]?.[d.s] : b.notes.includes(d.note))) { this._stopResize(); return; }
+    if (!d.moved && Math.abs(e.clientX - d.x) < 3) return; // nur geklickt
+    const cells = this.noteCells[0] || this.drumCells[0], width = this._cellWidth();
+    const right = (s) => cells[s].getBoundingClientRect().right;
+    let s = d.s;
+    while (s < b.steps - 1 && right(s) < e.clientX) s++;
+    const off = (e.clientX - right(s)) / width;
+    let end = s + 1 + (s < b.steps - 1 ? Math.max(-1, off) : off);
+    const near = Math.round(end), free = e.ctrlKey || e.altKey || e.metaKey;
+    if (!free && Math.abs(end - near) * width <= Math.min(MAGNET, width * 0.3)) end = near;
+    // Ragte der Sound schon übers Ende, bleibt das so, bis man ihn wirklich kürzer zieht.
+    if (end === b.steps && d.len > b.steps - d.s) end = d.s + d.len;
     d.moved = true;
-    this._notesChanged();
+    const len = Math.max(MIN_SEC / stepSeconds(this.song), end - d.s);
+    if (d.id) this._sizeHit(d.id, d.s, len, this.fitAtEdge);
+    else this._sizeNotes([d.note], len, this.fitAtEdge, d.sec);
+  }
+
+  _stopResize() {
+    this.noteResize = null;
+    this.root.classList.remove('resizing');
+  }
+
+  // Neue Länge für Töne. sec: so viele Sekunden lang wären sie ungestaucht.
+  _sizeNotes(notes, len, fit, sec) {
+    for (const n of notes) {
+      const full = sec ?? this._fullSec(n);
+      n.len = Math.min(len, this._roomFor(n) - n.s);
+      if (fit) n.fit = full; else delete n.fit;
+    }
+    this._notesChanged(notes);
+  }
+
+  // Dasselbe für einen Schlag mit einer Klang-Datei. Abgeschnitten kann er nicht länger werden als die Datei.
+  _sizeHit(id, s, len, fit) {
+    const b = this.baustein, own = (b.hitSizes[id] ||= {});
+    const whole = waveOf(id, hitTune(b, id, s))?.seconds / stepSeconds(this.song);
+    if (!fit && !(len < whole - 1e-3)) delete own[s];
+    else own[s] = { len, ...(fit && { fit: 1 }) };
+    normalize(b);
+    resolveAll(this.song);
+    this._blocksSoon();
+    this.onChange();
+  }
+
+  // So viele Sekunden dauert der ganze Sound eines Tons. Wurde er schon länger gezogen, zählt das.
+  _fullSec(n) { return n.fit || Math.max(n.len * stepSeconds(this.song), this.fullSec[n.sound] ?? NOTE_SEC); }
+
+  // Klang-Regler machen auch die Töne im Raster kürzer oder länger, gestauchte passen immer genau hinein.
+  _stretch(n) { return n.fit ? 1 : lengthFactor(sourceOf(n.sound, noteTune(this.baustein, n)).tune); }
+
+  _noteText(n) {
+    const sec = n.len * stepSeconds(this.song);
+    return secondsText(sec * this._stretch(n)) + (n.fit ? ` · ${paceText((n.fit * lengthFactor(sourceOf(n.sound, noteTune(this.baustein, n)).tune)) / sec)}` : '');
+  }
+
+  // Länge des gewählten Tons (oder Schlags mit einer Klang-Datei) für das Feld „Edit“: { get, set }. undefined, wenn er keine hat.
+  _sizeOf(id, step) {
+    const b = this.baustein, one = stepSeconds(this.song);
+    const text = (steps) => `${String(Math.round(steps * 100) / 100).replace('.', ',')} Steps`;
+    if (SYNTH_BY_ID[id]) {
+      return {
+        get: () => {
+          const [n] = this._tunedNotes();
+          return n && { sec: n.len * one * this._stretch(n), fit: !!n.fit, text: `${text(n.len)}${n.fit ? ` · ${this._noteText(n).split(' · ')[1]} so schnell` : ''}` };
+        },
+        set: (sec, fit) => {
+          const notes = this._tunedNotes();
+          if (!notes.length) return;
+          const factor = lengthFactor(sourceOf(id, noteTune(b, notes[0])).tune);
+          // Beim Umschalten bleibt der Ton im Raster, wie er ist. Eine eingetippte Länge ist die, die man hört.
+          const len = sec === undefined ? notes[0].len : sec / one / (fit ? 1 : factor);
+          this._sizeNotes(notes, Math.max(MIN_SEC / one, len), fit);
+        },
+      };
+    }
+    const wave = () => waveOf(id, hitTune(b, id, step));
+    if (!wave()) return undefined;
+    const now = () => hitWave(this.song, { id, tune: hitTune(b, id, step), size: b.hitSizes[id]?.[step] }).seconds;
+    return {
+      get: () => {
+        const fit = !!b.hitSizes[id]?.[step]?.fit;
+        return b.pattern[id][step] && { sec: now(), fit, text: `${text(now() / one)}${fit ? ` · ${paceText(wave().seconds / now())} so schnell` : ''}` };
+      },
+      set: (sec = now(), fit) => this._sizeHit(id, step, Math.max(MIN_SEC, sec) / one, fit),
+    };
+  }
+
+  _paintSizeModes() {
+    for (const btn of this.sizeModes.flatMap((box) => [...box.querySelectorAll('button')])) {
+      const on = !!btn.dataset.fit === this.fitAtEdge;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+  }
+
+  // ---------- Bilder der Sounds im Raster (siehe sound-block.js) ----------
+  // Alle Töne der gewählten Klangfarbe und jeder Schlag mit einer Klang-Datei.
+
+  // Gesammelt am Ende der laufenden Änderung, denn sie meldet sich oft an mehreren Stellen.
+  _blocksSoon() {
+    if (this.blocksDue) return;
+    this.blocksDue = true;
+    queueMicrotask(() => {
+      this.blocksDue = false;
+      if (this.baustein) this._paintBlocks();
+    });
+  }
+
+  _paintBlocks() {
+    const b = this.baustein, one = stepSeconds(this.song);
+    const atEnd = [...this.blocks].find(([, { el }]) => el.classList.contains('at-end'))?.[0];
+    for (const old of this.root.querySelectorAll('.sound-block')) old.remove();
+    this.blocks.clear();
+    this.wanted = new Set(); // Kurven, die jetzt zu sehen sind
+    if (this.noteCells.length) for (const n of b.notes) {
+      const row = n.sound === this.curSound && this.noteCells[this.pitches.indexOf(n.p)];
+      if (!row?.[n.s]) continue;
+      const block = soundBlock({ s: n.s, len: n.len, steps: b.steps, text: this._noteText(n), level: noteLevel(n) });
+      block.el.classList.toggle('at-end', n === atEnd);
+      row[n.s].parentElement.appendChild(block.el);
+      this.blocks.set(n, block);
+      this._shape(n).then(block.draw);
+    }
+    let files = false;
+    this._drums().forEach((inst, i) => {
+      const row = this.drumCells[i];
+      if (!row || !waveOf(inst.id)) return;
+      files = true;
+      row.forEach((cell, s) => {
+        if (!b.pattern[inst.id][s]) return;
+        const tune = hitTune(b, inst.id, s), size = b.hitSizes[inst.id]?.[s];
+        const wave = hitWave(this.song, { id: inst.id, tune, size });
+        const len = wave.seconds / one, count = pointsFor(len);
+        const text = secondsText(wave.seconds) + (size?.fit ? ` · ${paceText(waveOf(inst.id, tune).seconds / wave.seconds)}` : '');
+        const { el, draw } = soundBlock({ s, len, steps: b.steps, text });
+        draw(Array.from({ length: count }, (_, k) => wave.level((k / count) * wave.seconds, ((k + 1) / count) * wave.seconds)));
+        const grip = document.createElement('i');
+        grip.className = 'sound-block-grip';
+        grip.title = `${inst.name}: ${text}. Ziehen: kürzer oder länger`;
+        grip.addEventListener('pointerdown', (e) => {
+          if (e.button) return;
+          e.preventDefault();
+          grip.releasePointerCapture?.(e.pointerId);
+          this._startResize({ id: inst.id, s, len }, e.clientX);
+        });
+        el.appendChild(grip);
+        cell.parentElement.appendChild(el);
+      });
+    });
+    this.sizeModes[0].hidden = !files;
+    this.dock.querySelector('.tune-panel')?.showSize?.();
+  }
+
+  // Audio-Kurve eines Tons, einmal ausgerechnet. Immer nur eine zur Zeit, und nicht mehr, wenn sie inzwischen niemand braucht.
+  _shape(n) {
+    const tune = noteTune(this.baustein, n), dur = Math.round(n.len * stepSeconds(this.song) * 1e4) / 1e4;
+    const key = JSON.stringify([sourceOf(n.sound, tune), n.p, dur, n.fit]);
+    if (!this.shapes.has(key)) {
+      if (this.shapes.size > 300) this.shapes.clear();
+      const { sound, p, fit, len } = n;
+      const shape = (this.shaping || Promise.resolve()).then(() => {
+        if (this.wanted.has(key)) return this.sound.noteShape(sound, p, dur, tune, fit, pointsFor(len));
+        this.shapes.delete(key);
+        return [0];
+      });
+      this.shaping = shape.catch(() => {});
+      this.shapes.set(key, shape);
+    }
+    this.wanted.add(key);
+    return this.shapes.get(key);
   }
 
   // Losgelassen: den Ton in seiner neuen Länge anspielen. Ohne Ziehen war es ein Klick, der den Ton wie überall sonst entfernt.
   _endResize(done) {
     const d = this.noteResize;
-    this.noteResize = null;
-    this.noteGrid.classList.remove('resizing');
+    this._stopResize();
     const b = this.baustein;
+    if (d?.id) {
+      if (!done || !b) return;
+      const row = this._drums().findIndex((i) => i.id === d.id);
+      // Ohne Ziehen war es ein Klick auf das Kästchen unter dem Griff.
+      if (!d.moved) {
+        const cells = this.drumCells[row];
+        const s = cells.findIndex((c) => d.x < c.getBoundingClientRect().right + COL_GAP);
+        if (s >= 0) this._set(this._drums()[row], s, b.pattern[d.id][s] ? 0 : 1, cells[s], true);
+      } else if (!this.player.playing) this._previewHit(d.id, d.s);
+      return;
+    }
     if (!d || !done || !b?.notes.includes(d.note)) return;
-    const { note } = d;
-    if (!d.moved) this._notePress(note.p, note.s);
-    else if (!this.player.playing) this._previewNotes([note]);
+    if (!d.moved) this._notePress(d.note.p, d.note.s);
+    else if (!this.player.playing) this._previewNotes([d.note]);
   }
 
   // Wie lange klingt ein Ton dieser Klangfarbe von allein? Kurze Sounds enden früher, gehaltene bekommen die Länge vom Vorhören.
@@ -1489,13 +1699,12 @@ export class Editor {
     if (newPitch && !this.player.playing) this._previewNote(p, note.len);
   }
 
-  _notesChanged() {
+  // kept: Töne, an denen gerade weitergearbeitet wird. Ihre Objekte bleiben dieselben, damit z. B. das Weiterziehen klappt.
+  _notesChanged(kept = [(this.noteDrag || this.noteResize)?.note]) {
     const b = this.baustein;
-    const keep = (this.noteDrag || this.noteResize)?.note;
     b.notes = cleanNotes(b.notes, b.steps);
-    // Das Objekt des gerade gezogenen Tons beibehalten, damit das Weiterziehen klappt.
-    if (keep) {
-      const same = b.notes.find((n) => n.s === keep.s && n.p === keep.p && n.sound === keep.sound);
+    for (const keep of kept) {
+      const same = keep && b.notes.find((n) => n.s === keep.s && n.p === keep.p && n.sound === keep.sound);
       if (same) { Object.assign(keep, same); b.notes[b.notes.indexOf(same)] = keep; }
     }
     resolveAll(this.song);
@@ -1508,12 +1717,19 @@ export class Editor {
   // Gesetzte Töne zusammen anspielen, so wie sie im Baustein klingen.
   _previewNotes(notes) {
     const b = this.baustein;
-    for (const n of notes) this._previewNote(n.p, n.len, noteLevel(n), noteTune(b, n), this._live(noteFx(b, n)), n.sound);
+    for (const n of notes) this._previewNote(n.p, n.len, noteLevel(n), noteTune(b, n), this._live(noteFx(b, n)), n.sound, n.fit);
   }
 
-  _previewNote(p, steps, level = 1, tune = this.baustein.tunes[this.curSound], fx = this._startFx(), id = this.curSound) {
+  _previewNote(p, steps, level = 1, tune = this.baustein.tunes[this.curSound], fx = this._startFx(), id = this.curSound, fit = undefined) {
     const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
-    this.sound.playNote(id, p, steps * sec, undefined, level * soundLevel(this.baustein, id), tune, fx);
+    this.sound.playNote(id, p, steps * sec, undefined, level * soundLevel(this.baustein, id), tune, fx, undefined, fit);
+  }
+
+  // Einen gesetzten Schlag anspielen, so wie er im Baustein klingt.
+  _previewHit(id, s) {
+    const b = this.baustein, size = b.hitSizes[id]?.[s];
+    const sec = size && size.len * stepSeconds(this.song);
+    this.sound.play(id, undefined, 1, hitTune(b, id, s), this._live(hitFx(b, id, s)), size && !size.fit ? this.sound.now + sec : undefined, 0, size?.fit && sec);
   }
 
   _set(inst, s, v, cell, audible) {
@@ -1523,6 +1739,7 @@ export class Editor {
     if (v && audible && !this.player.playing) this.sound.play(inst.id, undefined, 1, b.tunes[inst.id], this._startFx());
     normalize(b);
     this._paintHit(cell, inst.id, s);
+    this._blocksSoon();
     if (this.tuning?.id === inst.id) this._paintTuneHits();
     this._paintFx();
     this.onChange();

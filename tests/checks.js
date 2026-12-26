@@ -1708,6 +1708,173 @@ export const CHECKS = {
     assert.deepEqual(await lengths(), [], 'Klick auf den Rand entfernt den Ton nicht');
   },
 
+  'Länge eines Tons frei ziehen und eintippen, abschneiden und stauchen': async (page) => {
+    await synthBaustein(page, 'Hoover');
+    const cell = async (s) => (await page.$(`.ed-notes .ed-row:nth-child(4) .cell:nth-child(${s + 2})`)).boundingBox();
+    const note = async () => (await savedBaustein(page)).notes[0];
+    const label = () => page.$eval('.ed-notes .sound-block-len', (el) => el.textContent);
+    // Zieht das Ende des Tons von einer Stelle (in Steps) zu einer anderen.
+    const drag = async (from, to, key) => {
+      const at = async (x) => { const c = await cell(Math.min(15, Math.ceil(x) - 1)); return c.x + c.width - (Math.ceil(x) - x) * (await cell(0)).width; };
+      const { y, height } = await cell(0);
+      await page.mouse.move(await at(from) - 2, y + height / 2);
+      await page.mouse.down();
+      if (key) await page.keyboard.down(key);
+      await page.mouse.move(await at(to), y + height / 2, { steps: 5 });
+      await page.mouse.up();
+      if (key) await page.keyboard.up(key);
+    };
+    const step = 60 / (await saved(page)).tempo / 4;
+    const comma = (v, n) => v.toFixed(n).replace('.', ',');
+    await wait(500); // die Länge wird beim Öffnen gemessen
+    await page.click('.ed-notes .ed-row:nth-child(4) .cell:nth-child(2)');
+    const full = (await note()).len;
+    assert.equal(await label(), `${comma(full * step, 2)} s`, 'auf dem Ton steht nicht, wie lang er ist');
+    await page.waitForFunction(() => document.querySelector('.ed-notes .sound-block path').getAttribute('d')?.length > 200);
+
+    // Abschneiden, mitten im Step.
+    await hears(page, 'Ton nach dem Ziehen', () => drag(full, 1.5));
+    let n = await note();
+    assert.ok(Math.abs(n.len - 1.5) < 0.08 && !n.fit, `krumme Länge: ${JSON.stringify(n)}`);
+    const [block, first] = [await (await page.$('.ed-notes .sound-block')).boundingBox(), await cell(0)];
+    assert.ok(Math.abs(block.x + block.width - (await cell(2)).x + 4 + (2 - n.len) * first.width) < 4, 'das Bild endet nicht, wo der Ton endet');
+    // Nah an der Grenze rastet er ein, mit Strg nicht.
+    await drag(n.len, 2.06);
+    assert.equal((await note()).len, 2, 'rastet nicht ein');
+    await drag(2, 3.06, 'Control');
+    n = await note();
+    assert.ok(n.len > 3 && n.len < 3.15, `rastet trotz Strg ein: ${n.len}`);
+
+    // Stauchen: der ganze Sound steckt in der neuen Länge.
+    await press(page, 'Stauchen', '.ed-sec-notes');
+    await drag(n.len, 1);
+    n = await note();
+    assert.equal(n.len, 1);
+    assert.ok(n.fit >= n.len * step * 2, `nicht gestaucht: ${JSON.stringify(n)}`);
+    assert.equal(await label(), `${comma(step, 2)} s · ×${comma(n.fit / step, 1)}`);
+
+    // Rechtsklick: genaue Sekunden, und zurück zum Abschneiden.
+    await page.click('.ed-notes .ed-row:nth-child(4) .cell:nth-child(2)', { button: 'right' });
+    await scrolled(page);
+    const size = (v) => page.$eval('.tune-size input', (el, x) => { if (x) { el.value = x; el.dispatchEvent(new Event('change')); } return el.value; }, v);
+    assert.equal(Number(await size()), Math.round(step * 1000) / 1000);
+    await size('0.237');
+    n = await note();
+    assert.ok(Math.abs(n.len * step - 0.237) < 0.001 && n.fit, `eingetippt: ${JSON.stringify(n)}`);
+    await press(page, 'Abschneiden', '.tune-size');
+    n = await note();
+    assert.ok(Math.abs(n.len * step - 0.237) < 0.001 && !n.fit);
+    await press(page, 'Stauchen', '.tune-size');
+    const before = await note();
+    assert.ok(before.fit);
+    await page.keyboard.press('Escape');
+
+    // Nach dem Neuladen ist alles noch da.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual(await savedOnce(page).then((song) => Object.values(song.bausteine).at(-1).notes[0]), before);
+  },
+
+  'Länge einer Klang-Datei im Raster ziehen, abschneiden und stauchen': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.$eval('#editor input[type=file]', (el, wav) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Ansage.wav', { type: 'audio/wav' }));
+      el.files = data.files;
+      el.dispatchEvent(new Event('change'));
+    }, sineWav(44100, 0.8).toString('base64'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Ansage')));
+    await scrolled(page);
+    await page.click('.ed-drums .cell');
+    const size = async () => Object.values((await savedBaustein(page)).hitSizes || {})[0]?.[0];
+    const drag = async (to) => {
+      const grip = await (await page.$('.ed-drums .sound-block-grip')).boundingBox(), c = await (await page.$(`.ed-drums .cell:nth-child(${to + 1})`)).boundingBox();
+      await page.mouse.move(grip.x + grip.width - 2, grip.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(c.x + c.width, grip.y + 10, { steps: 5 });
+      await page.mouse.up();
+    };
+    const label = () => page.$eval('.ed-drums .sound-block-len', (el) => el.textContent);
+    assert.equal(await label(), '0,80 s');
+    await hears(page, 'gekürzte Datei', () => drag(3));
+    assert.deepEqual(await size(), { len: 3 });
+    await drag(12);
+    assert.equal(await size(), undefined, 'länger als die Datei geht nicht');
+    await press(page, 'Stauchen', '.ed-sec-drums');
+    await drag(4);
+    assert.deepEqual(await size(), { len: 4, fit: 1 });
+    assert.match(await label(), / · ×\d,\d$/);
+    // Ein Klick auf den Griff trifft das Kästchen darunter.
+    const grip = await (await page.$('.ed-drums .sound-block-grip')).boundingBox();
+    await page.mouse.click(grip.x + 5, grip.y + 10);
+    assert.equal(Object.values((await savedBaustein(page)).pattern)[0].filter((v) => v).length, 2);
+    await hears(page, 'Baustein mit gestauchter Datei', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+  },
+
+  'Gestauchte Sounds enden pünktlich, behalten ihre Tonhöhe und sind ganz drin': async (page) => {
+    const { bad, file, files } = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const { Player } = await import('./js/player.js');
+      const { SYNTHS } = await import('./js/instruments.js');
+      const { cleanNotes, setLength, normalize } = await import('./js/data.js');
+      const RATE = 44100, bad = [];
+      let seed; // jedes Mal dasselbe Rauschen
+      Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const render = async (play, sec = 1.5) => {
+        seed = 1;
+        const s = new Sound();
+        s.setupDry(new OfflineAudioContext(1, RATE * sec, RATE));
+        s.out.connect(s.ctx.destination);
+        play(s);
+        return (await s.ctx.startRendering()).getChannelData(0);
+      };
+      const loud = (d, a, b) => { let sum = 0; for (let i = Math.floor(a * RATE); i < b * RATE; i++) sum += d[i] ** 2; return Math.sqrt(sum / ((b - a) * RATE)); };
+      for (const { id } of SYNTHS) {
+        const whole = await render((s) => s.playNote(id, 0, 0.6, 0));
+        const same = await render((s) => s.playNote(id, 0, 0.6, 0, 1, undefined, undefined, Infinity, 0.6));
+        if (whole.some((v, i) => Math.abs(v - same[i]) > 1e-3)) bad.push(`${id}: ungestaucht klingt es anders`);
+        const half = await render((s) => s.playNote(id, 0, 0.3, 0, 1, undefined, undefined, Infinity, 0.6));
+        if (half.some((v) => !Number.isFinite(v))) bad.push(`${id}: kaputte Werte`);
+        const top = (d) => d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+        if (top(half) > top(whole) * 1.6 || top(half) < top(whole) * 0.5) bad.push(`${id}: ${(top(half) / top(whole)).toFixed(2)}× so laut`);
+        // Der Verlauf ist derselbe, nur doppelt so schnell. Schwebungen und Hall behalten ihr Tempo, deshalb nur ungefähr.
+        const wave = (d, k) => [0, 1, 2, 3, 4, 5].map((i) => loud(d, i * 0.1 * k, (i + 1) * 0.1 * k));
+        const a = wave(whole, 1), b = wave(half, 0.5), most = Math.max(...a);
+        const off = Math.max(...a.map((v, i) => Math.abs(v - b[i]))) / most;
+        if (off > 0.45) bad.push(`${id}: anderer Verlauf (${off.toFixed(2)}) ${a.map((v) => v.toFixed(3))} / ${b.map((v) => v.toFixed(3))}`);
+      }
+      // Ein Klavierton klingt gestaucht am Ende leiser als abgeschnitten, denn er ist dort schon verklungen.
+      const [cutOff, whole] = await Promise.all([undefined, 0.9].map((fit) => render((s) => s.playNote('syn_piano', 0, 0.3, 0, 1, undefined, undefined, Infinity, fit))));
+      if (!(loud(whole, 0.22, 0.29) < loud(cutOff, 0.22, 0.29) * 0.5)) bad.push('gestaucht klingt wie abgeschnitten');
+      // Eine Klang-Datei: 0,8 Sekunden in 0,4.
+      const crossings = (d, a, b) => { let n = 0; for (let i = a * RATE; i < b * RATE; i++) if (d[i] >= 0 !== d[i + 1] >= 0) n++; return n; };
+      const smp = (s) => { const buf = s.sampleBuffers.xyz = s.ctx.createBuffer(1, 0.8 * RATE, RATE); buf.getChannelData(0).forEach((_, i, d) => { d[i] = Math.sin((i / RATE) * 2 * Math.PI * 200) * 0.5; }); return s; };
+      const plain = await render((s) => smp(s).play('xyz', 0)), squeezed = await render((s) => smp(s).play('xyz', 0, 1, undefined, undefined, Infinity, 0, 0.4));
+      const file = { rest: loud(squeezed, 0.45, 0.8), inside: loud(squeezed, 0.3, 0.38), pitch: crossings(squeezed, 0.1, 0.3) / crossings(plain, 0.1, 0.3) };
+      // Was der Player daraus macht, auch schneller und mit fehlendem Anfang.
+      const calls = [];
+      const player = new Player({ play: (...a) => calls.push(a), playNote: (...a) => calls.push(a) }, null);
+      const b = normalize({ name: 'x', steps: 16, instruments: ['stab'], notes: [{ s: 0, p: 0, len: 4.5, sound: 'stab', fit: 0.9 }] });
+      Object.assign(b, { hits: [{ id: 'kick', s: 0, v: 1, size: { len: 6 } }, { id: 'clap', s: 0, v: 1, size: { len: 6, fit: 1 } }], hitsAt: [], resolvedNotes: [{ ...b.notes[0], vol: 1 }], notesAt: [] });
+      player.song = { tempo: 150, tracks: [], free: new Proxy({}, { get: () => [] }), bausteine: { b }, clips: [{ baustein: 'b', start: 0, from: 2, to: 16, speed: 2 }] };
+      player.mode = 'song';
+      player._schedule(0, 0);
+      const round = (v) => Math.round(v * 1e4) / 1e4;
+      const files = Object.fromEntries(calls.map((c) => [c[0], c[0] === 'stab' ? { dur: round(c[2]), fit: round(c[8]) } : { until: c[5] === Infinity ? null : round(c[5]), skip: round(c[6]), fit: round(c[7]) }]));
+      // Alte Songs: ganze Längen bleiben genau, wie sie sind.
+      const old = [{ s: 0, p: 0, len: 3, sound: 'stab' }, { s: 4, p: 0, len: 1, sound: 'stab' }];
+      if (JSON.stringify(cleanNotes(old, 16)) !== JSON.stringify(old)) bad.push('alte Töne ändern sich');
+      const cut = normalize({ name: 'x', steps: 8, instruments: [], notes: [{ s: 0, p: 0, len: 8, sound: 'stab', fit: 1.6 }] });
+      setLength(cut, 4);
+      if (cut.notes[0].len !== 4 || cut.notes[0].fit !== 0.8) bad.push(`gekürzter Baustein: ${JSON.stringify(cut.notes)}`);
+      return { bad, file, files };
+    });
+    assert.deepEqual(bad, []);
+    assert.ok(file.rest < 0.001 && file.inside > 0.1 && Math.abs(file.pitch - 2) < 0.1, JSON.stringify(file));
+    assert.deepEqual(files, { kick: { until: 0.2, skip: 0.1, fit: 0 }, clap: { until: null, skip: 0.1, fit: 0.3 }, stab: { dur: 0.125, fit: 0.5 } });
+  },
+
   'Neue Töne haben gleich die volle Länge des Sounds': async (page) => {
     await synthBaustein(page, 'Sub-Bass');
     const click = (row, s) => page.click(`.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`);

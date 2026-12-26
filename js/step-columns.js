@@ -4,7 +4,7 @@
 import { STEPS_PER_BAR } from './data.js';
 
 export const COL_GAP = 3; // Abstand der Kästchen (.ed-row in style.css)
-const BAR_GAP = 3;        // Breite der Spalte zwischen zwei Takten
+export const BAR_GAP = 3; // Breite der Spalte zwischen zwei Takten
 
 // Wert für --cols. Die kleinste Breite eines Kästchens steht in --cell.
 export function stepColumns(steps) {
@@ -13,9 +13,12 @@ export function stepColumns(steps) {
   return `var(--ed-label-w) ${bars.join(` ${BAR_GAP}px `)}`;
 }
 
+// Nummer der Spalte, in der ein Step steht.
+export const stepColumn = (s) => 2 + s + Math.floor(s / STEPS_PER_BAR);
+
 // Am Taktanfang die schmale Spalte überspringen. Alle anderen Kästchen rücken von selbst nach.
 export function placeStep(el, s) {
   if (!s || s % STEPS_PER_BAR) return;
   el.classList.add('bar-start');
-  el.style.gridColumnStart = 2 + s + s / STEPS_PER_BAR;
+  el.style.gridColumnStart = stepColumn(s);
 }

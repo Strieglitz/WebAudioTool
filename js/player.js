@@ -150,10 +150,13 @@ export class Player {
     let owner = null; // mitgehörter Baustein oder Ebene, von dem der Klang kommt. So lässt er sich mitten im Ton stummschalten.
     // Derselbe Klang mit anderen Klang-Reglern oder Effekten zählt als eigener.
     // until: hier wird er abgeschnitten, skip: so viel von seinem Anfang fehlt (beides in Steps, nur bei gekürzten Clips).
-    const hitAt = (id, at, v, tune, fx, until = Infinity, skip = 0) => {
-      const key = `${id}|${at}|${tuneKey(tune)}|${fxKey(fx)}|${skip}`;
+    // size: eigene Länge { len, fit } in Steps. Ohne fit wird dort abgeschnitten, mit fit der ganze Klang hineingestaucht.
+    const hitAt = (id, at, v, tune, fx, until = Infinity, skip = 0, size = null) => {
+      if (size && !size.fit) until = Math.min(until, at + size.len - skip);
+      const fit = size?.fit ? size.len : 0;
+      const key = `${id}|${at}|${tuneKey(tune)}|${fxKey(fx)}|${skip}|${size?.len ?? ''}|${fit}`;
       const old = hits.get(key);
-      if (v > (old?.v || 0) || (v === old?.v && until > old.until)) hits.set(key, { id, at, v, tune, fx, until, skip, owner });
+      if (v > (old?.v || 0) || (v === old?.v && until > old.until)) hits.set(key, { id, at, v, tune, fx, until, skip, fit, owner });
     };
     const notes = new Map(); // Bass/Synth-Töne, die hier anfangen (doppelte nur einmal)
     // Alles spielen, was von diesem Baustein in den aktuellen Step fällt. local = Steps seit seinem Start.
@@ -169,13 +172,14 @@ export class Player {
       const track = clip && this.song.tracks.find((t) => t.id === clip.track);
       const onTrack = (fx, at) => (track ? combineFx(fx, trackFxAt(track, clip.start * STEPS_PER_BEAT + local + at)) : fx);
       const noteAt = (n, gone) => {
-        const note = { sound: n.sound, p: n.p, len: (n.len - gone) / speed, vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: onTrack(paceFx(skipFx(n.fx, gone), speed), atOf(n.s + gone)), until, owner };
-        const key = `${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`;
+        const note = { sound: n.sound, p: n.p, len: (n.len - gone) / speed, fit: n.fit && n.fit * (1 - gone / n.len), vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: onTrack(paceFx(skipFx(n.fx, gone), speed), atOf(n.s + gone)), until, owner };
+        const key = `${note.sound}|${note.p}|${note.len}|${note.fit}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`;
         if (note.vol > 0 && !(notes.get(key)?.until >= until)) notes.set(key, note);
       };
+      const sizeOf = (h) => h.size && { len: h.size.len / speed, fit: h.size.fit };
       for (let i = Math.max(0, Math.floor(from)); i < to && i < b.steps; i++) {
         for (const h of b.hitsAt[i] || []) {
-          if (h.s >= from && h.s < to) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, onTrack(paceFx(h.fx, speed), atOf(h.s)), until);
+          if (h.s >= from && h.s < to) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, onTrack(paceFx(h.fx, speed), atOf(h.s)), until, 0, sizeOf(h));
         }
         for (const n of b.notesAt[i] || []) {
           if (n.s >= from && n.s < to) noteAt(n, 0);
@@ -186,7 +190,8 @@ export class Player {
       for (const h of b.hits) {
         if (h.s >= from) break;
         const gone = cut.from - h.s;
-        hitAt(h.id, atOf(cut.from), h.v * vol, h.tune, onTrack(paceFx(skipFx(h.fx, gone), speed), atOf(cut.from)), until, gone / speed);
+        if (h.size?.len <= gone + 1e-5) continue;
+        hitAt(h.id, atOf(cut.from), h.v * vol, h.tune, onTrack(paceFx(skipFx(h.fx, gone), speed), atOf(cut.from)), until, gone / speed, sizeOf(h));
       }
       for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > cut.from + 1e-5) noteAt(n, cut.from - n.s);
     };
@@ -218,11 +223,11 @@ export class Player {
     this.sound.beat = { at: time - inBeat * sec, sec: sec * STEPS_PER_BEAT };
     for (const h of hits.values()) {
       this.sound.owner = h.owner;
-      this.sound.play(h.id, time + h.at * sec, h.v, h.tune, paceFx(h.fx, 1 / sec), time + h.until * sec, h.skip * sec);
+      this.sound.play(h.id, time + h.at * sec, h.v, h.tune, paceFx(h.fx, 1 / sec), time + h.until * sec, h.skip * sec, h.fit * sec);
     }
     for (const n of notes.values()) {
       this.sound.owner = n.owner;
-      this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, paceFx(n.fx, 1 / sec), time + n.until * sec);
+      this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, paceFx(n.fx, 1 / sec), time + n.until * sec, n.fit);
     }
     this.sound.owner = null;
     this.sound.beat = null;
