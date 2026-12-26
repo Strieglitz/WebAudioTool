@@ -8,7 +8,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const PER_STEP = 24, MAX_POINTS = 480;
 
 export const secondsText = (sec) => (sec < 9.995 ? sec.toFixed(2) : sec.toFixed(1)).replace('.', ',') + ' s';
-export const paceText = (pace) => '×' + (pace < 9.95 ? pace.toFixed(1) : String(Math.round(pace))).replace('.', ',');
+export const paceText = (pace) => '×' + (pace < 0.095 ? pace.toFixed(3) : pace < 0.95 ? pace.toFixed(2) : pace < 9.95 ? pace.toFixed(1) : String(Math.round(pace))).replace('.', ',');
 
 // Wie viele Werte braucht die Kurve eines so langen Sounds?
 export const pointsFor = (len) => Math.max(16, Math.min(MAX_POINTS, Math.ceil(len * PER_STEP)));

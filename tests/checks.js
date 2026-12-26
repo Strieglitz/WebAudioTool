@@ -1886,6 +1886,30 @@ export const CHECKS = {
     assert.deepEqual(await savedOnce(page).then((song) => Object.values(song.bausteine).at(-1).notes[0]), before);
   },
 
+  'Lang gezogene Töne sehen aus wie das Original, nur breiter': async (page) => {
+    const { bad, tail } = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const { SYNTHS } = await import('./js/instruments.js');
+      const s = new Sound(), bad = [], N = 12;
+      for (const { id } of SYNTHS) for (const len of [0, -1]) for (const slow of [3, 7]) {
+        const tune = len ? { len } : undefined;
+        const [a, b] = await Promise.all([s.noteShape(id, 0, 0.55, tune, undefined, N), s.noteShape(id, 0, 0.55 * slow, tune, 0.55, N)]);
+        const off = a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / N;
+        // Verzerrte und schwebende Klänge treffen es nur ungefähr, die mit Hall noch etwas weniger (sonst hörte man einzelne Echos).
+        if (off > (['syn_aaah', 'syn_dub'].includes(id) ? 0.26 : 0.17)) bad.push(`${id} Länge ${len} ×${slow}: ${off.toFixed(2)}\n  ${a.map((v) => v.toFixed(2))}\n  ${b.map((v) => v.toFixed(2))}`);
+      }
+      // Hinter dem Ende eines gehaltenen Tons bleibt es bald still, auch wenn er sehr langsam läuft.
+      const x = new Sound();
+      x.setupDry(new OfflineAudioContext(1, 44100 * 6, 44100));
+      x.out.connect(x.ctx.destination);
+      x.playNote('syn_supersaw', 0, 3.8, 0, 1, undefined, undefined, Infinity, 0.5);
+      const d = (await x.ctx.startRendering()).getChannelData(0);
+      return { bad, tail: d.slice(44100 * 4.5).reduce((m, v) => Math.max(m, Math.abs(v)), 0) };
+    });
+    assert.deepEqual(bad, [], bad.join('\n'));
+    assert.ok(tail < 0.01, `klingt lange nach: ${tail}`);
+  },
+
   'Shift wechselt beim Ziehen am Rand zwischen Abschneiden und Stauchen': async (page) => {
     await synthBaustein(page, 'Hoover');
     const cell = async (s) => (await page.$(`.ed-notes .ed-row:nth-child(4) .cell:nth-child(${s + 2})`)).boundingBox();

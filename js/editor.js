@@ -1814,12 +1814,10 @@ export class Editor {
   // So viele Sekunden dauert der ganze Sound eines Tons. Wurde er schon länger gezogen, zählt das.
   _fullSec(n) { return n.fit || Math.max(n.len * stepSeconds(this.song), this.fullSec[n.sound] ?? NOTE_SEC); }
 
-  // Klang-Regler machen auch die Töne im Raster kürzer oder länger, gestauchte passen immer genau hinein.
-  _stretch(n) { return n.fit ? 1 : lengthFactor(sourceOf(n.sound, noteTune(this.baustein, n)).tune); }
-
+  // Die Länge im Raster, samt Ausklingen darin.
   _noteText(n) {
     const sec = n.len * stepSeconds(this.song);
-    return secondsText(sec * this._stretch(n)) + (n.fit ? ` · ${paceText((n.fit * lengthFactor(sourceOf(n.sound, noteTune(this.baustein, n)).tune)) / sec)}` : '');
+    return secondsText(sec) + (n.fit ? ` · ${paceText(n.fit / sec)}` : '');
   }
 
   // Länge des gewählten Tons (oder Schlags mit einer Klang-Datei) für das Feld „Edit“: { get, set }. undefined, wenn er keine hat.
@@ -1830,14 +1828,12 @@ export class Editor {
       return {
         get: () => {
           const [n] = this._tunedNotes();
-          return n && { sec: n.len * one * this._stretch(n), fit: !!n.fit, text: `${text(n.len)}${n.fit ? ` · ${this._noteText(n).split(' · ')[1]} so schnell` : ''}` };
+          return n && { sec: n.len * one, fit: !!n.fit, text: `${text(n.len)}${n.fit ? ` · ${this._noteText(n).split(' · ')[1]} so schnell` : ''}` };
         },
         set: (sec, fit) => {
           const notes = this._tunedNotes();
           if (!notes.length) return;
-          const factor = lengthFactor(sourceOf(id, noteTune(b, notes[0])).tune);
-          // Beim Umschalten bleibt der Ton im Raster, wie er ist. Eine eingetippte Länge ist die, die man hört.
-          const len = sec === undefined ? notes[0].len : sec / one / (fit ? 1 : factor);
+          const len = sec === undefined ? notes[0].len : sec / one; // beim Umschalten bleibt der Ton im Raster, wie er ist
           this._sizeNotes(notes, Math.max(MIN_SEC / one, len), fit);
         },
       };
