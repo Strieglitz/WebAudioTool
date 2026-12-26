@@ -90,7 +90,7 @@ export function bindHistory(history, { onUndo, onRedo }) {
     const key = e.key.toLowerCase();
     const undo = key === 'z' && !e.shiftKey, redo = key === 'y' || (key === 'z' && e.shiftKey);
     if (!(e.ctrlKey || e.metaKey) || e.altKey || !(undo || redo)) {
-      if (!e.repeat && !isTextField(e.target)) history.commit();
+      if (!e.repeat && !held && !isTextField(e.target)) history.commit(); // beim Ziehen eine Taste drücken fängt keinen neuen Schritt an
       return;
     }
     if (typed || document.querySelector('dialog[open]')) return;
