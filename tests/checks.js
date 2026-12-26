@@ -3159,6 +3159,117 @@ export const CHECKS = {
     assert.ok(await page.$eval('#own-bar', (el) => el.hidden));
   },
 
+  'Eigene Sounds in Ordner packen': async (page) => {
+    const names = () => page.$$eval('#sound-list .sound-card', (all) => all.filter((c) => c.offsetParent).map((c) => c.querySelector('.card-name').textContent.replace('◆ ', '')));
+    const chips = () => page.$$eval('#own-folders .folder', (all) => all.map((b) => b.textContent));
+    const open = (name) => press(page, name, '#own-folders');
+    const card = (name) => page.$$eval('#sound-list .sound-card', (all, n) => `#sound-list [data-id="${all.find((c) => c.querySelector('.card-name').textContent === `◆ ${n}`).dataset.id}"]`, name);
+    const upload = async (...list) => {
+      await page.evaluate((list, base64) => {
+        const data = new DataTransfer(), bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        for (const name of list) data.items.add(new File([bytes], `${name}.wav`, { type: 'audio/wav' }));
+        const input = document.querySelector('#sound-file');
+        input.files = data.files;
+        input.dispatchEvent(new Event('change'));
+      }, list, sineWav(44100, 0.3).toString('base64'));
+      await page.waitForFunction((n) => document.querySelector('#sound-msg').textContent.startsWith('✓') && [...document.querySelectorAll('#sound-list .card-name')].some((el) => el.textContent === `◆ ${n}`), {}, list.at(-1));
+    };
+    const newFolder = async (name) => {
+      await press(page, 'Neuer Ordner', '#own-folders');
+      await page.waitForSelector('.folder-name');
+      await page.keyboard.type(name);
+      await page.keyboard.press('Enter');
+    };
+    const mark = async (name) => {
+      const sel = `${await card(name)} .card-curve`;
+      await page.keyboard.down('Control');
+      await page.click(sel);
+      await page.keyboard.up('Control');
+    };
+    const drop = async (name, folder) => page.evaluate((from, folder) => {
+      const data = new DataTransfer(), fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+      const to = [...document.querySelectorAll('#own-folders .folder')].find((b) => b.textContent.startsWith(folder));
+      fire(document.querySelector(from), 'dragstart');
+      if (fire(to, 'dragover')) throw new Error('der Ordner nimmt die Karte nicht an');
+      fire(to, 'drop');
+    }, await card(name), folder);
+
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    assert.ok(await page.$eval('#own-folders', (el) => el.hidden), 'ohne eigene Sounds steht die Leiste da');
+    await upload('Eins', 'Zwei', 'Drei', 'Vier');
+    assert.deepEqual(await chips(), []);
+    assert.equal(await page.$('.card-folder'), null, 'ohne Ordner braucht die Karte keine Auswahl');
+    await savedOnce(page);
+    const song = JSON.stringify(await saved(page));
+
+    // Escape legt keinen an. Vorgeschlagen ist der Name des Songs.
+    await press(page, 'Neuer Ordner', '#own-folders');
+    assert.equal(await page.$eval('.folder-name', (el) => el.value), 'Beispiel-Song');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await chips(), []);
+    await newFolder('Gabber');
+    assert.deepEqual(await chips(), ['Alle 4', 'Gabber 0', 'Ohne Ordner 4']);
+
+    // Ziehen, auf der Karte auswählen, und mehrere mit Strg auf einmal, ohne sie abzuspielen.
+    await drop('Eins', 'Gabber');
+    assert.deepEqual(await chips(), ['Alle 4', 'Gabber 1', 'Ohne Ordner 3']);
+    await page.select(`${await card('Zwei')} .card-folder`, await page.$eval('#own-folders .colored', (el) => el.dataset.folder));
+    assert.deepEqual(await chips(), ['Alle 4', 'Gabber 2', 'Ohne Ordner 2']);
+    await quiet(page, 'vor dem Markieren');
+    await mark('Drei');
+    await mark('Vier');
+    assert.equal(await text(page, '#own-picked b'), '2 markiert');
+    await wait(300);
+    assert.ok(await page.evaluate(() => window.heard) < 0.001, 'Markieren spielt den Sound ab');
+    await newFolder('Techno');
+    assert.deepEqual(await chips(), ['Alle 4', 'Gabber 2', 'Techno 2', 'Ohne Ordner 0']);
+    assert.ok(await page.$eval('#own-picked', (el) => el.hidden));
+    await mark('Drei');
+    await mark('Vier');
+    await drop('Vier', 'Ohne Ordner');
+    assert.deepEqual(await chips(), ['Alle 4', 'Gabber 2', 'Techno 0', 'Ohne Ordner 2']);
+
+    // Ein Ordner zeigt nur seine Sounds, auch nach dem Neuladen. Neue landen darin.
+    await open('Gabber');
+    assert.deepEqual(await names(), ['Eins', 'Zwei']);
+    await page.reload();
+    await page.waitForSelector('#sound-list .sound-card');
+    assert.deepEqual(await names(), ['Eins', 'Zwei']);
+    await upload('Neu');
+    assert.deepEqual(await names(), ['Eins', 'Zwei', 'Neu']);
+    await hears(page, 'Sound im Ordner', async () => page.click(`${await card('Neu')} .card-curve`));
+
+    // Die Suche geht über alle Ordner.
+    await page.type('#own-bar input', 'ei');
+    assert.deepEqual(await names(), ['Eins', 'Zwei', 'Drei']);
+    assert.match(await text(page, '#own-folders .active'), /^Alle/);
+    await page.click('.own-clear');
+    assert.deepEqual(await names(), ['Eins', 'Zwei', 'Neu']);
+
+    // Im Baustein stehen sie nach Ordnern.
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    assert.deepEqual(await page.$$eval('.ed-adds optgroup', (all) => all.map((g) => [g.label, g.children.length])), [['Gabber', 3], ['Ohne Ordner', 2]]);
+    await page.keyboard.press('Escape');
+    await ctrl(page, 'z');
+
+    // Umbenennen, und auflösen ohne Sounds zu verlieren. Leere Ordner sagen, was hineinkommt.
+    await page.click('.folder-pen');
+    await page.keyboard.type('Hardtech');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await chips(), ['Alle 5', 'Hardtech 3', 'Techno 0', 'Ohne Ordner 2']);
+    await open('Techno');
+    assert.deepEqual(await names(), []);
+    assert.match(await text(page, '.folder-empty'), /Hier liegt noch nichts/);
+    await open('Hardtech');
+    await page.click('.folder-del');
+    assert.equal((await chips()).length, 4, 'ein Klick löst den Ordner schon auf');
+    await page.click('.folder-del');
+    assert.deepEqual(await chips(), ['Alle 5', 'Techno 0', 'Ohne Ordner 5']);
+    assert.equal((await names()).length, 5);
+    assert.equal(JSON.stringify(await saved(page)), song, 'Aufräumen hat den Song geändert');
+  },
+
   'Eigene Sounds zeigen, wie oft sie im Song sind, und lassen sich danach sortieren': async (page) => {
     await page.evaluate((base64) => {
       const data = new DataTransfer(), bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -4250,6 +4361,22 @@ export const CHECKS = {
     assert.deepEqual(await lit(), []);
     await page.$$eval('#sound-tabs button', (els) => els.at(-1).click());
     assert.deepEqual(await lit(), ['Zwei']);
+
+    // Liegt der Sound in einem anderen Ordner als dem offenen, geht seiner auf.
+    await page.$eval('.folder-add', (el) => el.click());
+    await page.keyboard.type('Gabber');
+    await page.keyboard.press('Enter');
+    await page.select('#sound-list .sound-card .card-folder', await page.$eval('#own-folders .colored', (el) => el.dataset.folder));
+    const folder = () => text(page, '#own-folders .active');
+    await page.$eval('#own-folders .colored', (el) => el.click());
+    await page.evaluate(() => scrollTo(0, 0)); // das Namensfeld hat die Seite nach unten geholt
+    await scrolled(page);
+    await click(clips[0]);
+    assert.equal(await folder(), 'Gabber 1');
+    await click(clips[1]);
+    assert.equal(await folder(), 'Ohne Ordner 1');
+    await click(clips[0]);
+    assert.equal(await folder(), 'Gabber 1');
 
     // Auswahl weg oder ein gewöhnlicher Baustein: nichts leuchtet.
     await page.keyboard.press('Escape');

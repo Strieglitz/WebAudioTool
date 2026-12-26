@@ -101,6 +101,7 @@
       <span class="muted">Klicken zum Anhören, in die Zeitleiste oder in einen offenen Baustein ziehen zum Benutzen</span>
     </div>
     <div id="sound-tabs" class="sound-tabs"></div>
+    <div id="own-folders" class="own-folders" role="group" aria-label="Ordner für eigene Sounds" hidden></div>
     <div id="own-bar" class="own-bar" hidden>
       <div class="own-sorts" role="group" aria-label="Eigene Sounds sortieren">
         <span class="muted">Sortieren:</span>
@@ -114,6 +115,11 @@
         <input type="text" placeholder="Name suchen" aria-label="Eigene Sounds nach Namen filtern" autocomplete="off" spellcheck="false">
         <button class="mini-btn own-clear" type="button" title="Suche leeren (Escape)" aria-label="Suche leeren" hidden>✕</button>
         <span class="own-count muted" role="status"></span>
+      </div>
+      <div id="own-picked" class="own-picked" hidden>
+        <b role="status"></b>
+        <span class="muted">Zieh eine davon auf einen Ordner, die anderen kommen mit.</span>
+        <button class="mini-btn" type="button" title="Markierung aufheben" aria-label="Markierung aufheben">✕</button>
       </div>
     </div>
     <div id="sound-msg" class="sound-msg muted" role="status"></div>

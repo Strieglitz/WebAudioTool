@@ -129,7 +129,8 @@ export function soundMeta({ id, name, peak, decay, color, base, tune, kit, param
 }
 
 // Sound in die Bibliothek aufnehmen, wenn er noch fehlt oder dort ein älterer Stand liegt.
-export function addToLibrary(meta) {
+// folder: Ordner, in den ein neuer kommt (siehe sound-folders.js). Ein vorhandener bleibt, wo er ist.
+export function addToLibrary(meta, folder) {
   const list = listLibrary();
   const old = list.find((s) => s.id === meta.id);
   if (old && !isNewer(meta, old)) {
@@ -138,7 +139,7 @@ export function addToLibrary(meta) {
     return;
   }
   if (old) Object.assign(old, soundMeta(meta));
-  else list.push({ ...soundMeta(meta), added: Date.now() });
+  else list.push({ ...soundMeta(meta), added: Date.now(), ...(folder && { folder }) });
   writeLibrary(list);
 }
 
@@ -155,6 +156,16 @@ export function colorInLibrary(id, color) {
   const list = listLibrary();
   const s = list.find((x) => x.id === id);
   if (s) { s.color = color; writeLibrary(list); }
+}
+
+// Sounds in einen Ordner legen, null = in keinen.
+export function moveToFolder(ids, folder) {
+  const list = listLibrary();
+  for (const s of list) {
+    if (!ids.includes(s.id)) continue;
+    if (folder) s.folder = folder; else delete s.folder;
+  }
+  writeLibrary(list);
 }
 
 // Nur aus der Liste nehmen. Die Datei bleibt, damit Songs, die den Sound benutzen, weiter klingen.

@@ -22,6 +22,7 @@ import { WHOLE, fxPanel } from './fx-panel.js';
 import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
 import { combineTunes, lengthFactor, tuneText } from './tune.js';
 import { listLibrary, waveOf } from './samples.js';
+import { byFolder, listFolders } from './sound-folders.js';
 import { NOTE_SEC, Sound } from './sounds.js';
 import { badgesOf, placeBeats, placementControls, placeSteps, propsOf, pullFill, speedOf, startFill, twinOf, volumeOf } from './placement.js';
 
@@ -508,7 +509,15 @@ export class Editor {
       pick.className = 'btn small ghost';
       pick.title = 'Einen deiner eigenen Sounds als Zeile in diesen Baustein nehmen';
       pick.add(new Option('Meine Sounds…', ''));
-      for (const x of free) pick.add(coloredOption({ name: '◆ ' + x.name, color: x.color || '' }, x.id));
+      // Nach Ordnern, wie in der Bibliothek. Ohne Ordner ist es eine einfache Liste.
+      for (const { folder, sounds: inside } of byFolder(free)) {
+        const options = inside.map((x) => coloredOption({ name: '◆ ' + x.name, color: x.color || '' }, x.id));
+        if (!listFolders().length) { pick.append(...options); continue; }
+        const box = document.createElement('optgroup');
+        box.label = folder ? folder.name : 'Ohne Ordner';
+        box.append(...options);
+        pick.append(box);
+      }
       pick.addEventListener('change', () => { if (!pick.value) return; this._showAdds(false); this.onUseSound(pick.value); });
       sounds.push(pick);
     }

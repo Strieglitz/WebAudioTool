@@ -725,7 +725,17 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .sound-group { flex: 0 0 100%; margin: 0.4rem 0 -0.2rem; font-size: 13px; font-weight: 600; color: #9aa3b8; }
 .sound-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.6rem; }
 .own-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem; margin-bottom: 0.6rem; font-size: 12px; }
-.own-sorts, .own-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.own-folders { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-bottom: 0.6rem; }
+.folder.colored { border-color: var(--fc); color: var(--fc); }
+.folder.colored.active, .folder.colored.active:hover { background: var(--fc); color: #10121a; }
+.folder.drop { outline: 2px dashed #ffffff; outline-offset: 2px; }
+.folder * { pointer-events: none; }
+.folder-name { width: 11rem; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #6f788d; border-radius: 5px; padding: 0.2rem 0.4rem; }
+.folder-del.danger { width: auto; padding: 0 0.4rem; border-color: #ff4d6d; color: #ff8fa3; }
+.folder-empty { flex: 0 0 100%; margin: 0; font-size: 13px; }
+.card-folder { width: 100%; margin-top: 0.4rem; font: inherit; font-size: 12px; color: #c7cddb; background: #1c2029; border: 1px solid #3a4152; border-radius: 5px; padding: 0.1rem 0.2rem; cursor: pointer; }
+.sound-card.picked { outline: 2px dashed #ffffff; outline-offset: 2px; }
+.own-sorts, .own-search, .own-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
 .own-search input { width: 13rem; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #3a4152; border-radius: 5px; padding: 0.25rem 0.5rem; }
 .sound-card .card-title { color: var(--c); }
 .sound-foot { display: flex; align-items: center; gap: 0.3rem; }
