@@ -121,7 +121,7 @@ function showStep(text) {
   editor.back = editor.back.filter((id) => song.bausteine[id]);
   if (parts) {
     editor.childSel = new Set(parts);
-    editor.noteSel = marks;
+    editor.restoreMarks(marks);
     editor.hoverChild = null;
     editor.flash = '';
     editor.render();
@@ -1138,8 +1138,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape' && songPanel.hidden && mixerPanel.hidden) {
     if (closeDeleteAsk()) { /* nur die Nachfrage zu */ }
     else if (guide.open) guide.toggle(false);
+    else if (editor.dropMarks()) { /* Markierung und die Regler dazu weg */ }
     else if (editor.closeTune()) { /* erst die Klang-Regler zu, dann der Rest */ }
-    else if (editor.clearMarks()) { /* nur die Markierung weg */ }
     else if (timeline.selection.size) timeline.clearSelection();
     else if (editor.childSel.size) editor.clearParts();
     else if (editor.id) editor.close();
