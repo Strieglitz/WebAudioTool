@@ -152,7 +152,7 @@ const SECTIONS = [
       ['`Strg` oder `Alt` halten und einen Ton ziehen', 'Kopie an eine andere Stelle legen, das Original bleibt. Länge, Volume und Klang kommen mit. Sind mehrere markiert, werden alle kopiert'],
       ['`Entf`', 'Markierte Töne löschen. Klick auf ein leeres Feld oder `Esc` hebt die Markierung auf'],
       ['Rechten Rand eines Tons ziehen', 'Fertigen Ton kürzer / länger machen, auch mitten in einen Step. Nah an einer Step-Grenze rastet er ein, mit Strg oder Alt nie. Geht im Drum-Raster auch bei eigenen Klang-Dateien'],
-      ['„Abschneiden / Stauchen“', 'Was beim Ziehen am Rand passiert: Der Sound hört einfach auf, oder er passt ganz hinein und läuft dafür schneller'],
+      ['„Abschneiden / Stauchen“', 'Was beim Ziehen am Rand passiert: Der Sound hört einfach auf, oder er passt ganz hinein und läuft dafür schneller. `Shift` halten: solange gilt der andere Modus'],
       ['Rechtsklick auf einen Ton, „Länge“', 'Die Länge genau in Sekunden eintippen'],
       ['Klick auf einen Ton', 'Ton entfernen'],
       ['„Clear“', 'Alle Töne der gewählten Klangfarbe löschen'],

@@ -279,7 +279,7 @@ export class Editor {
     this.fitAtEdge = localStorage.getItem(FIT_KEY) === '1';
     this.sizeModes = [...r.querySelectorAll('.ed-size')];
     for (const box of this.sizeModes) {
-      box.title = 'Was passiert, wenn du am rechten Rand eines Sounds ziehst:\nAbschneiden: Er hört dort einfach auf.\nStauchen: Der ganze Sound passt hinein und läuft dafür schneller (oder langsamer). Töne behalten ihre Tonhöhe, Klang-Dateien werden höher.';
+      box.title = 'Was passiert, wenn du am rechten Rand eines Sounds ziehst:\nAbschneiden: Er hört dort einfach auf.\nStauchen: Der ganze Sound passt hinein und läuft dafür schneller (oder langsamer). Töne behalten ihre Tonhöhe, Klang-Dateien werden höher.\nShift gedrückt halten: solange gilt der andere Modus.';
       box.innerHTML = `<span>Am Rand ziehen</span><span class="size-modes">${SIZE_MODES}</span>`;
       for (const btn of box.querySelectorAll('button')) btn.addEventListener('click', () => {
         this.fitAtEdge = !!btn.dataset.fit;
@@ -289,6 +289,12 @@ export class Editor {
       });
     }
     this._paintSizeModes();
+    const shiftKey = (e) => {
+      if (e.key === 'Shift' && !(e.type === 'keydown' && e.target.closest?.('input, textarea, select'))) this._holdShift(e.type === 'keydown');
+    };
+    window.addEventListener('keydown', shiftKey);
+    window.addEventListener('keyup', shiftKey);
+    window.addEventListener('blur', () => this._holdShift(false)); // das Loslassen bekommt sonst niemand mit
     this.soundTabs = r.querySelector('.ed-sounds');
     this.backBtn.addEventListener('click', () => {
       const stack = this.back.slice(0, -1);
@@ -363,7 +369,7 @@ export class Editor {
     // Malen im Raster: Klicken schaltet um, Ziehen malt weiter mit demselben Wert.
     this.paint = null;
     window.addEventListener('pointermove', (e) => {
-      if (this.noteResize) this._resizeTo(e);
+      if (this.noteResize) { this.shiftHeld = e.shiftKey; this._paintSizeModes(); this._resizeTo(e); }
       else if (this.press) this._pressMove(e);
     });
     window.addEventListener('pointerup', () => {
@@ -1192,9 +1198,9 @@ export class Editor {
           if (e.button) return;
           cell.releasePointerCapture?.(e.pointerId);
           const end = this._noteEndAt(p, s, cell, e.clientX);
-          if (!end || e.shiftKey) { this._notePress(p, s, e); return; }
+          if (!end) { this._notePress(p, s, e); return; }
           this._stopPhrase();
-          this._startResize({ note: end, s: end.s, len: end.len, sec: this._fullSec(end) }, e.clientX);
+          this._startResize({ note: end, s: end.s, len: end.len, sec: this._fullSec(end), shift: e.shiftKey }, e.clientX);
         });
         const atEnd = (note) => {
           cell.classList.toggle('at-end', !!note);
@@ -1529,9 +1535,10 @@ export class Editor {
     // Ragte der Sound schon übers Ende, bleibt das so, bis man ihn wirklich kürzer zieht.
     if (end === b.steps && d.len > b.steps - d.s) end = d.s + d.len;
     d.moved = true;
+    d.last = { clientX: e.clientX, ctrlKey: free };
     const len = Math.max(MIN_SEC / stepSeconds(this.song), end - d.s);
-    if (d.id) this._sizeHit(d.id, d.s, len, this.fitAtEdge);
-    else this._sizeNotes([d.note], len, this.fitAtEdge, d.sec);
+    if (d.id) this._sizeHit(d.id, d.s, len, this.fitNow);
+    else this._sizeNotes([d.note], len, this.fitNow, d.sec);
   }
 
   _stopResize() {
@@ -1604,9 +1611,20 @@ export class Editor {
     };
   }
 
+  // Stauchen oder abschneiden? Solange Shift gedrückt ist, gilt der andere Modus als eingestellt.
+  get fitNow() { return this.fitAtEdge !== !!this.shiftHeld; }
+
+  // Mitten im Ziehen gedrückt oder losgelassen, ändert sich der Sound sofort mit.
+  _holdShift(on) {
+    if (on === !!this.shiftHeld) return;
+    this.shiftHeld = on;
+    this._paintSizeModes();
+    if (this.noteResize?.last) this._resizeTo(this.noteResize.last);
+  }
+
   _paintSizeModes() {
     for (const btn of this.sizeModes.flatMap((box) => [...box.querySelectorAll('button')])) {
-      const on = !!btn.dataset.fit === this.fitAtEdge;
+      const on = !!btn.dataset.fit === this.fitNow;
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-pressed', String(on));
     }
@@ -1707,7 +1725,7 @@ export class Editor {
       return;
     }
     if (!d || !done || !b?.notes.includes(d.note)) return;
-    if (!d.moved) this._removeNote(d.note);
+    if (!d.moved) { if (!d.shift) this._removeNote(d.note); } // mit Shift passiert beim Klicken auf Töne nichts
     else if (!this.player.playing) this._previewNotes([d.note]);
   }
 

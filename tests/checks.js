@@ -1877,6 +1877,56 @@ export const CHECKS = {
     assert.deepEqual(await savedOnce(page).then((song) => Object.values(song.bausteine).at(-1).notes[0]), before);
   },
 
+  'Shift wechselt beim Ziehen am Rand zwischen Abschneiden und Stauchen': async (page) => {
+    await synthBaustein(page, 'Hoover');
+    const cell = async (s) => (await page.$(`.ed-notes .ed-row:nth-child(4) .cell:nth-child(${s + 2})`)).boundingBox();
+    const note = async () => (await savedBaustein(page)).notes[0];
+    const mode = () => page.$eval('.ed-sec-notes .size-modes .on', (el) => el.textContent);
+    const grab = async (len) => { const c = await cell(len - 1); await page.mouse.move(c.x + c.width - 3, c.y + 10); await page.mouse.down(); };
+    const pull = async (len) => { const c = await cell(len - 1); await page.mouse.move(c.x + c.width, c.y + 10, { steps: 4 }); };
+    await wait(500); // die Länge wird beim Öffnen gemessen
+    await page.click('.ed-notes .ed-row:nth-child(4) .cell:nth-child(2)');
+    const full = (await note()).len;
+
+    // Der Schalter zeigt es, solange Shift gedrückt ist.
+    assert.equal(await mode(), 'Abschneiden');
+    await page.keyboard.down('Shift');
+    assert.equal(await mode(), 'Stauchen', 'der Schalter zeigt Shift nicht an');
+    await grab(full);
+    await pull(3);
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    assert.equal(await mode(), 'Abschneiden', 'der Schalter springt nicht zurück');
+    let n = await note();
+    assert.ok(n.len === 3 && n.fit, `mit Shift nicht gestaucht: ${JSON.stringify(n)}`);
+
+    // Mitten im Ziehen, ohne die Maus zu bewegen: gedrückt wechselt es, losgelassen wieder zurück.
+    await grab(3);
+    await pull(2);
+    assert.ok(!(await note()).fit);
+    await page.keyboard.down('Shift');
+    n = await note();
+    assert.ok(n.len === 2 && n.fit, `Shift beim Ziehen: ${JSON.stringify(n)}`);
+    await page.keyboard.up('Shift');
+    assert.ok(!(await note()).fit, 'nach dem Loslassen bleibt es gestaucht');
+    await page.mouse.up();
+
+    // Ist Stauchen eingestellt, schneidet Shift ab. Ein Klick mit Shift löscht nichts.
+    await press(page, 'Stauchen', '.ed-sec-notes');
+    await page.keyboard.down('Shift');
+    assert.equal(await mode(), 'Abschneiden');
+    await grab(2);
+    await page.mouse.up();
+    assert.equal((await note()).len, 2);
+    await grab(2);
+    await pull(1);
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    n = await note();
+    assert.ok(n.len === 1 && !n.fit, `mit Shift nicht abgeschnitten: ${JSON.stringify(n)}`);
+    assert.equal(await mode(), 'Stauchen');
+  },
+
   'Länge einer Klang-Datei im Raster ziehen, abschneiden und stauchen': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
     await page.$eval('#editor input[type=file]', (el, wav) => {
