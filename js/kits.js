@@ -1,4 +1,4 @@
-// Baukästen: Sounds, die man aus Zutaten selbst baut. Es gibt einen für Kicks, Claps, Snares, Bässe und Synths.
+// Baukästen: Sounds, die man aus Zutaten selbst baut. Es gibt einen für Kicks, Claps, Snares, Hi-Hats, Bässe und Synths.
 // Ein gebauter Sound besteht nur aus Regler-Werten (params) und dem Baukasten, aus dem er kommt (kit).
 // Er wird in einem Rutsch ausgerechnet (render) und dann wie eine Klang-Datei abgespielt.
 //
@@ -11,6 +11,7 @@
 
 import { renderBass } from './bass-synth.js';
 import { renderClap } from './clap-synth.js';
+import { renderHat } from './hat-synth.js';
 import { renderKick } from './kick-synth.js';
 import { renderNote } from './note-synth.js';
 import { renderSnare } from './snare-synth.js';
@@ -170,6 +171,52 @@ export const KITS = {
       { name: 'Halle', hard: true, params: { len: 120, bright: 50, tone: 75, pitch: 180, zap: 35, snap: 45, drive: 45, room: 90 } },
       { name: 'Krach', hard: true, params: { len: 280, bright: 45, tone: 35, pitch: 240, zap: 70, snap: 40, drive: 100, room: 40 } },
       { name: 'Industrial', hard: true, params: { len: 110, bright: 40, tone: 55, pitch: 150, zap: 20, snap: 60, drive: 85, metal: 80, room: 60 } },
+    ],
+  },
+  hat: {
+    name: 'Hi-Hat',
+    myName: 'Meine Hi-Hat',
+    cat: 'hat',
+    render: renderHat,
+    view: 500,
+    fit: true,
+    peak: 0.45,
+    loop: { alone: OFFBEATS, beat: OFFBEATS, with: [['kick', BEATS, 1], ['clap', BACKBEATS, 0.7]], withText: 'Kick und Clap' },
+    groups: [
+      { id: 'body', name: 'Zischen', color: '#06d6a0', tip: 'Das „Tss“. Hier stellst du auch die Länge ein.', knobs: [
+        { key: 'len', name: 'Länge', tip: 'Links tickt sie, Mitte offen, rechts ein Becken. Kurze schneiden offene ab.', min: 15, max: 1500, step: 1, unit: 'ms', log: true },
+        { key: 'bright', name: 'Dumpf / hell', tip: 'Links rau und dunkel, rechts fein und spitz.', min: 0, max: 100, step: 1, unit: '%' },
+      ] },
+      { id: 'metal', name: 'Blech', color: '#ffb84d', tip: 'Schiefe Töne, die zusammen nach Metall klingen.', off: { metal: 0 }, knobs: [
+        { key: 'metal', name: 'Stärke', tip: 'Links nur Zischen, rechts nur Metall.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'pitch', name: 'Tonhöhe', tip: 'Braucht Stärke. Links Ölfass, rechts Glöckchen.', min: 20, max: 200, step: 1, unit: 'Hz', log: true, needs: 'metal' },
+        { key: 'broken', name: 'Kaputt', tip: 'Braucht Stärke. Verbiegt das Blech, bis es scheppert.', min: 0, max: 100, step: 1, unit: '%', def: 0, rare: true, needs: 'metal' },
+      ] },
+      { id: 'hit', name: 'Anschlag', color: '#ffe14d', tip: 'Wie der Stock auftrifft.', off: { tick: 0, soft: 0 }, knobs: [
+        { key: 'tick', name: 'Tick', tip: 'Mehr Tick setzt sich gegen harte Kicks durch.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'soft', name: 'Weich', tip: 'Links sofort da, rechts reingeschüttelt wie ein Shaker.', min: 0, max: 60, step: 1, unit: 'ms', def: 0, rare: true },
+      ] },
+      { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht sie breit und böse.', off: { drive: 0, crush: 0 }, knobs: [
+        { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, rechts eine Wand aus Krach.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'crush', name: 'Zerbröseln', tip: 'Klingt wie ein kaputter Computer.', min: 0, max: 100, step: 1, unit: '%', def: 0, rare: true },
+      ] },
+      { id: 'room', name: 'Raum', color: '#4aa8ff', tip: 'Kurzer Hall dahinter.', off: { room: 0 }, knobs: [
+        { key: 'room', name: 'Stärke', tip: 'Links direkt am Ohr, rechts in einer Fabrikhalle.', min: 0, max: 100, step: 1, unit: '%' },
+      ] },
+    ],
+    presets: [
+      { name: '909', params: { len: 70, bright: 70, metal: 45, pitch: 46, tick: 20, drive: 0, room: 0 } },
+      { name: 'Tight', params: { len: 28, bright: 90, metal: 70, pitch: 52, tick: 25, drive: 0, room: 0 } },
+      { name: 'Offen', params: { len: 380, bright: 65, metal: 40, pitch: 46, tick: 15, drive: 0, room: 0 } },
+      { name: 'Shaker', params: { len: 110, bright: 45, metal: 0, pitch: 46, tick: 0, soft: 30, drive: 0, room: 10 } },
+      { name: 'Ride', params: { len: 700, bright: 50, metal: 90, pitch: 74, tick: 45, drive: 0, room: 0 } },
+      { name: 'Crash', params: { len: 1500, bright: 40, metal: 30, pitch: 61, tick: 20, drive: 10, room: 20 } },
+      { name: 'Hardtech', hard: true, params: { len: 60, bright: 75, metal: 50, pitch: 60, tick: 60, drive: 50, room: 0 } },
+      { name: 'Gabber', hard: true, params: { len: 260, bright: 55, metal: 35, pitch: 50, tick: 40, drive: 75, room: 0 } },
+      { name: 'Schranz', hard: true, params: { len: 130, bright: 30, metal: 60, pitch: 36, tick: 30, drive: 60, room: 25 } },
+      { name: 'Blech', hard: true, params: { len: 180, bright: 25, metal: 100, pitch: 95, broken: 60, tick: 50, drive: 35, room: 20 } },
+      { name: 'Fabrik', hard: true, params: { len: 240, bright: 15, metal: 95, pitch: 30, broken: 100, tick: 60, drive: 80, room: 80 } },
+      { name: 'Industrial', hard: true, params: { len: 90, bright: 35, metal: 70, pitch: 42, broken: 70, tick: 50, drive: 90, crush: 65, room: 45 } },
     ],
   },
   bass: {

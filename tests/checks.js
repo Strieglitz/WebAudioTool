@@ -1667,7 +1667,7 @@ export const CHECKS = {
   },
 
   'Baukästen klingen und speichern': async (page) => {
-    for (const tab of ['Kicks', 'Snares', 'Claps', 'Bässe', 'Synths']) {
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths']) {
       await press(page, tab, '#sound-tabs');
       await press(page, 'selbst bauen', '#sound-list');
       await hears(page, `Baukasten ${tab}`, () => page.click('.kit-once'));
@@ -1679,7 +1679,7 @@ export const CHECKS = {
 
   'Jeder Startpunkt im Baukasten ist zu hören': async (page) => {
     const silent = [];
-    for (const tab of ['Kicks', 'Snares', 'Claps', 'Bässe', 'Synths']) {
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths']) {
       await press(page, tab, '#sound-tabs');
       await press(page, 'selbst bauen', '#sound-list');
       const names = await page.$$eval('.kit-presets button', (all) => all.map((b) => b.textContent));
@@ -1726,11 +1726,50 @@ export const CHECKS = {
     assert.deepEqual(same, [], 'diese Regler tun nichts');
   },
 
+  'Selbst gebaute Hi-Hats: jeder Regler wirkt, so laut wie die eingebauten, kurze schneiden offene ab': async (page) => {
+    const { idle, levels, builtin, open, choked, cymbal } = await page.evaluate(async () => {
+      const { KITS, cleanParams, knobsOf, renderKit } = await import('./js/kits.js');
+      const { registerCustom } = await import('./js/instruments.js');
+      const { Sound } = await import('./js/sounds.js');
+      const RATE = 44100;
+      const base = cleanParams('hat', { len: 200, bright: 50, metal: 50, pitch: 50, broken: 30, tick: 30, soft: 5, drive: 40, crush: 30, room: 30 });
+      const plain = renderKit('hat', base, RATE).data;
+      const idle = knobsOf(KITS.hat).filter((k) => {
+        const { data } = renderKit('hat', { ...base, [k.key]: k.max }, RATE);
+        return data.every((v, i) => Math.abs(v - (plain[i] || 0)) < 0.001);
+      }).map((k) => k.key);
+      const render = async (hits) => {
+        const s = new Sound();
+        s._setup(new OfflineAudioContext(1, RATE * 2, RATE));
+        for (const [id, t] of hits) s.play(id, t);
+        return (await s.ctx.startRendering()).getChannelData(0);
+      };
+      const level = (d, from, to) => Math.sqrt(d.slice(from * RATE, to * RATE).reduce((sum, v) => sum + v * v, 0) / ((to - from) * RATE));
+      const levels = {}, builtin = {};
+      for (const p of KITS.hat.presets) {
+        registerCustom({ id: `my_${p.name}`, kit: 'hat', params: cleanParams('hat', p.params) });
+        levels[p.name] = level(await render([[`my_${p.name}`, 0.5]]), 0.5, 0.56);
+      }
+      for (const id of ['hat', 'openhat', 'hat_tight', 'hat_noise', 'hat_dirty', 'hat_shaker', 'hat_open909', 'hat_ride', 'hat_crash']) builtin[id] = level(await render([[id, 0.5]]), 0.5, 0.56);
+      const rest = async (...hits) => level(await render(hits), 0.66, 0.72);
+      return { idle, levels, builtin,
+        open: await rest(['my_Offen', 0.5]),
+        choked: [await rest(['my_Offen', 0.5], ['my_Tight', 0.6]), await rest(['my_Offen', 0.5], ['hat', 0.6]), await rest(['openhat', 0.5], ['my_Tight', 0.6])],
+        cymbal: [await rest(['my_Crash', 0.5]), await rest(['my_Crash', 0.5], ['my_Tight', 0.6])] };
+    });
+    assert.deepEqual(idle, [], 'diese Regler tun nichts');
+    const [low, high] = [Math.min(...Object.values(builtin)) * 0.7, Math.max(...Object.values(builtin)) * 1.4];
+    assert.deepEqual(Object.entries(levels).filter(([, v]) => !(v > low && v < high)), [], `zu laut oder zu leise, eingebaut: ${JSON.stringify(builtin)}, gebaut: ${JSON.stringify(levels)}`);
+    assert.ok(open > 0.002, `die offene klingt nicht nach: ${open}`);
+    assert.ok(Math.max(...choked) < open / 5, `nicht abgeschnitten: ${choked}, sonst ${open}`);
+    assert.ok(cymbal[1] > cymbal[0] * 0.8, `das Becken wird abgeschnitten: ${cymbal}`);
+  },
+
   'Varianten anhören, nehmen und weiter abwandeln': async (page) => {
     const knobs = () => page.$$eval('.kit-knob output', (all) => all.map((o) => o.textContent).join());
     const round = (n) => page.waitForFunction((t) => document.querySelector('.kit-round').textContent === t
       && !document.querySelector('.kit-vary').classList.contains('busy'), {}, `Runde ${n}`);
-    for (const tab of ['Kicks', 'Snares', 'Claps', 'Bässe', 'Synths']) {
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths']) {
       await press(page, tab, '#sound-tabs');
       await press(page, 'selbst bauen', '#sound-list');
       if (tab === 'Kicks') await page.click('.kit-vary-btn'); // bleibt danach für alle Baukästen offen
