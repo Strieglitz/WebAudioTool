@@ -69,6 +69,7 @@ const SECTIONS = [
     ] },
     { name: 'Auswählen', rows: [
       ['Klick', 'Einen Baustein auswählen'],
+      ['Ausgewählte Bausteine', 'Leuchten unten in der Bibliothek auf. Zieht man dort einen davon auf „Mithören“, kommen alle mit'],
       ['Klick auf einen einzelnen Sound', 'Ist er direkt in die Zeitleiste gezogen, leuchtet er unten in der Sound-Bibliothek auf'],
       ['`Shift` + Klick', 'Dazunehmen oder wieder abwählen'],
       ['Freie Fläche ziehen', 'Kästchen aufziehen, alles darin wird ausgewählt (mit `Shift` dazunehmen)'],
@@ -127,6 +128,7 @@ const SECTIONS = [
     { name: 'Mithören', rows: [
       ['„Mithören“ oben im Baustein', 'Öffnet eine Fläche über dem Baustein. Was darin liegt, läuft beim Anhören im Takt mit. Am Baustein und am Song ändert sich nichts'],
       ['Karte auf die Fläche ziehen', 'Diesen Baustein mithören, auch mehrere. Beim Ziehen erscheint die Fläche von selbst. Oder über „＋ Baustein…“ auswählen'],
+      ['Mehrere auf einmal', 'In der Zeitleiste auswählen, dann eine der aufleuchtenden Karten auf die Fläche ziehen: Alle ausgewählten laufen mit, jeder einmal. Der Baustein, den du gerade bearbeitest, bleibt draußen'],
       ['„Mute“ und ✕ in der Zeile', 'Kurz stummschalten, oder herausnehmen'],
       ['✕ rechts oben', 'Fläche schließen. Alle Bausteine darin sind dann wieder weg'],
     ] },

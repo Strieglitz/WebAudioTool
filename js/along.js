@@ -30,7 +30,7 @@ export class Along {
     this.select = root.querySelector('.along-add');
     this.msg = root.querySelector('.along-msg');
     this.list = root.querySelector('.along-rows');
-    this.select.addEventListener('change', () => { const id = this.select.value; this.select.blur(); if (id) this.add(id); });
+    this.select.addEventListener('change', () => { const id = this.select.value; this.select.blur(); if (id) this.add([id]); });
     root.querySelector('.along-close').addEventListener('click', () => this.close());
     button.addEventListener('click', () => { if (this.opened) this.close(); else this.open(); });
   }
@@ -57,12 +57,15 @@ export class Along {
     this.render();
   }
 
-  add(id) {
+  // Was schon mitläuft, bleibt, wie es ist, auch stumm.
+  add(ids) {
     this.opened = true;
+    const others = ids.filter((id) => id !== this.getId());
+    const fresh = others.filter((id) => !this.items.some((x) => x.id === id));
+    for (const id of fresh) this.items.push({ id, muted: false });
     let note = '';
-    if (id === this.getId()) note = 'Diesen Baustein bearbeitest du gerade, er ist sowieso zu hören.';
-    else if (this.items.some((x) => x.id === id)) note = `„${this.song.bausteine[id].name}“ läuft schon mit.`;
-    else this.items.push({ id, muted: false });
+    if (!others.length) note = 'Diesen Baustein bearbeitest du gerade, er ist sowieso zu hören.';
+    else if (!fresh.length) note = others.length > 1 ? 'Die laufen alle schon mit.' : `„${this.song.bausteine[others[0]].name}“ läuft schon mit.`;
     this.render(note);
   }
 
@@ -73,10 +76,11 @@ export class Along {
   }
 
   // Karte wird gezogen (an = Fläche zeigen, aus = wieder verstecken, wenn sie vorher zu war).
-  setDragging(on) {
+  // count: so viele Bausteine kämen beim Loslassen dazu.
+  setDragging(on, count = 1) {
     this.dragging = on;
     this.root.classList.remove('over');
-    this.render();
+    this.render(on && count > 1 ? `Hier loslassen: Alle ${count} ausgewählten Bausteine laufen mit.` : '');
   }
 
   dragOver(x, y) {

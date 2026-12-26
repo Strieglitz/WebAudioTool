@@ -1368,6 +1368,92 @@ export const CHECKS = {
     assert.deepEqual(await saved(page), before, 'Mithören hat den Song verändert');
   },
 
+  'Ausgewählte Bausteine leuchten in der Bibliothek auf und kommen zusammen zum Mithören': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const part = (name, color, inst, more) => ({ name, color, steps: 16, instruments: [inst], pattern: { [inst]: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] }, ...more });
+      const clip = (track, baustein, start) => ({ track, baustein, start });
+      const song = JSON.stringify({
+        tempo: 150, songBars: 8, nextId: 9, sections: [], tracks: [1, 2, 3, 4].map((n) => ({ id: `e${n}`, name: `Ebene ${n}` })),
+        bausteine: {
+          bass: { name: 'Bass', color: '#4da3ff', steps: 16, instruments: ['kick'], pattern: { kick: [] } },
+          clap: part('Clap', '#ffd166', 'clap'),
+          kick: part('Kick', '#ff4d6d', 'kick'),
+          rest: part('Rest', '#7ee0a1', 'kick'),
+          solo: part('Hat', '#c77dff', 'clap', { solo: 'clap', pattern: { clap: [1] } }),
+        },
+        // Kick zweimal, der Bass ist auch dabei. „Rest“ liegt weit rechts und wird nicht ausgewählt.
+        clips: [clip('e1', 'kick', 0), clip('e1', 'kick', 4), clip('e2', 'solo', 0), clip('e3', 'clap', 0), clip('e4', 'bass', 0), clip('e4', 'rest', 24)],
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const lit = () => page.$$eval('#library .card.selected', (all) => all.map((c) => c.dataset.id).sort());
+    const rows = () => page.$$eval('.along-row', (all) => all.map((r) => r.dataset.id));
+    const drag = async (id, sel, check) => {
+      await page.$eval(`#library [data-id="${id}"]`, (el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      const card = await (await page.$(`#library [data-id="${id}"] canvas`)).boundingBox();
+      await page.mouse.move(card.x + 50, card.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(card.x + 70, card.y + 30, { steps: 3 });
+      await page.$eval(sel, (el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      const to = await (await page.$(sel)).boundingBox();
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 4 });
+      if (check) await check();
+      await page.mouse.up();
+    };
+
+    // Erst den Bass öffnen, dann oben alles bis Takt 3 mit einem Kasten auswählen.
+    await page.click('#library [data-id="bass"] canvas');
+    await scrolled(page);
+    await page.evaluate(() => scrollTo(0, 0));
+    await scrolled(page);
+    assert.deepEqual(await lit(), []);
+    const box = await page.evaluate(() => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = [...document.querySelectorAll('.track-head[data-id]')].map((x) => x.getBoundingClientRect());
+      return { x: c.left + c.width / 2, top: h[0].top + h[0].height / 2, bottom: h[3].top + h[3].height / 2, left: c.left + 5 };
+    });
+    await page.mouse.move(box.x, box.top);
+    await page.mouse.down();
+    await page.mouse.move(box.left, box.bottom, { steps: 5 });
+    await page.mouse.up();
+    assert.match(await text(page, '#sel-info'), /^5 Bausteine/);
+    assert.deepEqual(await lit(), ['bass', 'clap', 'kick']);
+    assert.equal(await page.$eval('#editor', (el) => el.hidden), false, 'das Auswählen hat den Baustein geschlossen');
+    assert.ok(await page.$('#library [data-id="bass"].editing'), 'das Auswählen hat den Baustein gewechselt');
+    const before = await saved(page);
+
+    // Eine Karte außerhalb der Auswahl kommt allein.
+    await drag('rest', '#along');
+    assert.deepEqual(await rows(), ['rest']);
+    await page.click('.along-close');
+
+    // Eine aus der Auswahl nimmt alle mit: jeden einmal, von oben nach unten, ohne den offenen.
+    await drag('clap', '#along', async () => {
+      assert.equal(await text(page, '#drag-ghost'), '3 Bausteine');
+      assert.match(await text(page, '.along-msg'), /Alle 3 ausgewählten/);
+    });
+    assert.deepEqual(await rows(), ['kick', 'solo', 'clap']);
+    assert.deepEqual(await lit(), ['bass', 'clap', 'kick'], 'die Auswahl ist nach dem Ziehen weg');
+    await drag('kick', '#along');
+    assert.deepEqual(await rows(), ['kick', 'solo', 'clap'], 'noch einmal ziehen verdoppelt sie');
+    assert.match(await text(page, '.along-msg'), /schon mit/);
+    await hears(page, 'zusammen mitgehört', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+    assert.deepEqual(await saved(page), before, 'Mithören hat den Song verändert');
+
+    // In die Zeitleiste gezogen landet weiter nur die eine Karte.
+    await drag('clap', '#timeline', async () => assert.equal(await text(page, '#drag-ghost'), 'Clap'));
+    assert.equal((await saved(page)).clips.length, before.clips.length + 1);
+
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await lit(), []);
+  },
+
   'Alle Kästchen im Raster sind gleich breit, auch am Taktanfang': async (page) => {
     await page.evaluate(() => {
       const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
