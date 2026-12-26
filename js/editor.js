@@ -29,6 +29,7 @@ export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
 
 const LANE_H = 58;
 const pitchText = (p) => (p === 0 ? 'Grundton' : p > 0 ? '+' + p : '−' + -p);
+const noteKey = (n) => [n.s, n.p, n.sound].join();
 const percent = (v) => Math.round(v * 100) + ' %';
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
 const FIT_KEY = 'webaudiotool.stretchAtEdge';
@@ -73,6 +74,7 @@ export class Editor {
     this.blocks = new Map(); // Ton -> sein Bild im Raster
     this.fullSec = {};    // Klangfarbe -> so viele Sekunden klingt ein neuer Ton (siehe _measure)
     this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
+    this.noteSel = new Set(); // markierte Töne im Ton-Raster als noteKey, denn die Objekte werden bei jeder Änderung neu gemacht
     this.tuning = null;   // offene Regler „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur, p: nur der Ton in dieser Höhe }
     this.fxFor = null;    // offene Effekte: WHOLE = ganzer Baustein, sonst die Kennung eines Sounds. Edit und Effekte sind nie zugleich offen
     this.fxMore = new Set();  // Effekte, deren Zeile man bei einzelnen Sounds dazugenommen hat
@@ -105,6 +107,7 @@ export class Editor {
 
   close() {
     if (this.player.mode === 'baustein') this.player.stop();
+    this._stopPhrase();
     this.id = null;
     this.back = [];
     this._showLooks(false);
@@ -157,7 +160,7 @@ export class Editor {
       </div>
       <div class="ed-sec ed-sec-notes">
         <div class="ed-sec-head">
-          <span class="ed-sec-title" title="Klick: Ton in voller Länge setzen oder wegnehmen&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
+          <span class="ed-sec-title" title="Klick: Ton in voller Länge setzen oder wegnehmen&#10;Kasten über mehrere Töne ziehen: markieren&#10;Einen Ton oder die markierten nach oben oder unten ziehen (oder Pfeiltasten ↑ ↓): höher oder tiefer&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
           <div class="ed-sounds"></div>
           <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
@@ -359,13 +362,19 @@ export class Editor {
 
     // Malen im Raster: Klicken schaltet um, Ziehen malt weiter mit demselben Wert.
     this.paint = null;
-    window.addEventListener('pointermove', (e) => { if (this.noteResize) this._resizeTo(e); });
+    window.addEventListener('pointermove', (e) => {
+      if (this.noteResize) this._resizeTo(e);
+      else if (this.press) this._pressMove(e);
+    });
     window.addEventListener('pointerup', () => {
       this.paint = null;
-      this.noteDrag = null;
+      this._endPress(true);
       this._endResize(true);
     });
-    window.addEventListener('pointercancel', () => this._endResize(false));
+    window.addEventListener('pointercancel', () => {
+      this._endPress(false);
+      this._endResize(false);
+    });
   }
 
   // Drum-Zeilen und Klangfarben, die in diesem Baustein sind.
@@ -484,6 +493,8 @@ export class Editor {
     if (this.showFor !== this.id) {
       this.showParts = false;
       this.showFor = this.id;
+      this.noteSel.clear();
+      this._stopPhrase();
       this.tuning = null;
       this.fxFor = null;
       this.fxCurve = undefined;
@@ -1135,8 +1146,10 @@ export class Editor {
 
   // ---------- Bass/Synth: Ton-Raster ----------
   // Eine Zeile pro Tonhöhe, oben hoch, unten tief. 0 ist der Grundton.
-  // Klick auf ein leeres Feld setzt einen Ton in voller Länge, weiterziehen bestimmt die Länge selbst (oder schiebt ihn höher/tiefer).
-  // Klick auf einen Ton entfernt ihn, am rechten Rand ziehen ändert seine Länge. Mehrere Töne dürfen gleichzeitig klingen.
+  // Klick auf ein leeres Feld setzt einen Ton in voller Länge, zur Seite ziehen bestimmt die Länge selbst.
+  // Von einem leeren Feld aus über mehrere Zeilen gezogen (oder mit Shift von überall) entsteht ein Kasten, der Töne markiert.
+  // Klick auf einen Ton entfernt ihn, am rechten Rand ziehen ändert seine Länge, nach oben oder unten ziehen die Höhe.
+  // Mehrere Töne dürfen gleichzeitig klingen.
 
   _renderNotes() {
     const b = this.baustein;
@@ -1178,7 +1191,8 @@ export class Editor {
           if (e.button) return;
           cell.releasePointerCapture?.(e.pointerId);
           const end = this._noteEndAt(p, s, cell, e.clientX);
-          if (!end) { this._notePress(p, s); return; }
+          if (!end || e.shiftKey) { this._notePress(p, s, e); return; }
+          this._stopPhrase();
           this._startResize({ note: end, s: end.s, len: end.len, sec: this._fullSec(end) }, e.clientX);
         });
         const atEnd = (note) => {
@@ -1187,7 +1201,6 @@ export class Editor {
         };
         cell.addEventListener('pointermove', (e) => atEnd(this._noteEndAt(p, s, cell, e.clientX)));
         cell.addEventListener('pointerleave', () => atEnd(null));
-        cell.addEventListener('pointerenter', () => this._noteDragTo(p, s));
         row.appendChild(cell);
         rowCells.push(cell);
       }
@@ -1427,6 +1440,51 @@ export class Editor {
       c.style.setProperty('--h', (noteLevel(n) / MAX_LEVEL) * 100 + '%');
       c.title = `Lautstärke ${more ? 'dieser Töne' : 'dieses Tons'}: ${percent(noteLevel(n))}`;
     });
+    this._paintMarks();
+  }
+
+  // Die markierten Töne der gewählten Klangfarbe.
+  get markedNotes() {
+    if (!this.baustein || this.root.hidden) return [];
+    return this.baustein.notes.filter((n) => n.sound === this.curSound && this.noteSel.has(noteKey(n)));
+  }
+
+  // Der Rahmen gehört zum Bild des Tons, das genau so lang ist wie er. Die Kästchen brauchen nur den passenden Mauszeiger.
+  _paintMarks() {
+    const marked = this.markedNotes;
+    for (const [n, { el }] of this.blocks) el.classList.toggle('marked', marked.includes(n));
+    for (const c of this.noteGrid.querySelectorAll('.cell.marked')) c.classList.remove('marked');
+    for (const n of marked) {
+      const row = this.noteCells[this.pitches.indexOf(n.p)];
+      for (const c of row?.slice(n.s, Math.ceil(n.s + n.len)) ?? []) c.classList.add('marked');
+    }
+  }
+
+  // Gibt zurück, ob etwas markiert war (für Esc).
+  clearMarks() {
+    const had = this.markedNotes.length > 0;
+    this.noteSel.clear();
+    this._stopPhrase();
+    if (had) this._paintMarks();
+    return had;
+  }
+
+  // Entf: alle markierten Töne löschen. false = keine markiert.
+  deleteMarked() {
+    const marked = this.markedNotes;
+    if (!marked.length) return false;
+    this.baustein.notes = this.baustein.notes.filter((n) => !marked.includes(n));
+    this.clearMarks();
+    this._notesChanged();
+    return true;
+  }
+
+  // Was ist markiert, wenn Rückgängig diese Töne zeigt? Wurden nur markierte verschoben, wandert die Markierung mit.
+  marksFor(notes) {
+    const old = new Set((this.baustein?.notes ?? []).map(noteKey)), fresh = new Set(notes.map(noteKey));
+    const gone = [...old].filter((k) => !fresh.has(k)), added = [...fresh].filter((k) => !old.has(k));
+    const moved = gone.length === added.length && gone.every((k) => this.noteSel.has(k));
+    return new Set([...this.noteSel].filter((k) => fresh.has(k)).concat(moved ? added : []));
   }
 
   // Der Ton der gewählten Klangfarbe, wenn die Maus an seinem rechten Rand ist.
@@ -1581,6 +1639,7 @@ export class Editor {
       this.blocks.set(n, block);
       this._shape(n).then(block.draw);
     }
+    if (this.noteCells.length) this._paintMarks();
     let files = false;
     this._drums().forEach((inst, i) => {
       const row = this.drumCells[i];
@@ -1647,7 +1706,7 @@ export class Editor {
       return;
     }
     if (!d || !done || !b?.notes.includes(d.note)) return;
-    if (!d.moved) this._notePress(d.note.p, d.note.s);
+    if (!d.moved) this._removeNote(d.note);
     else if (!this.player.playing) this._previewNotes([d.note]);
   }
 
@@ -1663,40 +1722,186 @@ export class Editor {
     return Math.max(1, Math.ceil((this.fullSec[this.curSound] ?? NOTE_SEC) / sec - 0.05));
   }
 
-  _notePress(p, s) {
-    const b = this.baustein;
-    const snd = this.curSound;
-    const hit = b.notes.find((n) => n.sound === snd && n.p === p && s >= n.s && s < n.s + n.len);
-    if (hit) {
-      b.notes.splice(b.notes.indexOf(hit), 1);
-      this._notesChanged();
-      return;
-    }
-    const len = this._fullLen();
-    const note = { s, p, len, sound: snd };
-    b.notes.push(note);
-    this.noteDrag = { note, len };
-    this._notesChanged();
-    if (!this.player.playing) this._previewNote(p, note.len);
+  // Gedrückt im Ton-Raster. Was daraus wird, zeigt sich erst beim Ziehen oder Loslassen.
+  _notePress(p, s, e) {
+    this._stopPhrase();
+    const hit = this.baustein.notes.find((n) => n.sound === this.curSound && n.p === p && s >= n.s && s < n.s + n.len);
+    this.press = { p, s, row: this.pitches.indexOf(p), x: e.clientX, y: e.clientY, note: e.shiftKey ? null : hit, shift: e.shiftKey, does: null };
   }
 
-  _noteDragTo(p, s) {
-    const d = this.noteDrag;
+  // Zeile und Step unter der Maus. Neben dem Raster zählt der nächste Rand.
+  _noteSpot(x, y) {
+    const at = (cells, past) => { const i = cells.findIndex(past); return i < 0 ? cells.length - 1 : i; };
+    return {
+      row: at(this.noteCells, ([c]) => y < c.getBoundingClientRect().bottom),
+      s: at(this.noteCells[0], (c) => x < c.getBoundingClientRect().right),
+    };
+  }
+
+  _pressMove(e) {
+    const d = this.press;
+    const { row, s } = this._noteSpot(e.clientX, e.clientY);
+    if (!d.does) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return; // nur beim Klicken gewackelt
+      if (d.note) {
+        if (row === d.row) return;
+        d.does = 'move';
+        const marked = this.noteSel.has(noteKey(d.note));
+        if (!marked) this.clearMarks();
+        d.move = this._noteMove(marked ? this.markedNotes : [d.note]);
+        d.by = d.move.by;
+        this.noteGrid.classList.add('moving');
+      } else if (d.shift || row !== d.row) this._startBox();
+      else if (s !== d.s) {
+        d.does = 'size';
+        this.clearMarks();
+        d.before = this.baustein.notes;
+        this._placeNote(d.p, d.s);
+      } else return;
+    }
+    // Mehr als eine Zeile daneben ist kein Zittern mehr: dann soll es doch ein Kasten werden.
+    if (d.does === 'size' && Math.abs(row - d.row) > 1) {
+      this.noteDrag = null;
+      this.baustein.notes = d.before;
+      this._notesChanged();
+      this._startBox();
+    }
+    if (d.does === 'size') this._sizeNew(s);
+    else if (d.does === 'move') this._moveNotes(d.move, d.by + row - d.row);
+    else this._boxTo(e.clientX, e.clientY, row, s);
+  }
+
+  _endPress(done) {
+    const d = this.press;
     if (!d) return;
-    const b = this.baustein;
-    const note = d.note;
-    // Volle Länge, bis man zur Seite zieht. Ab dann bestimmt die Maus.
-    if (s !== note.s) d.sized = true;
-    if (d.sized) d.len = Math.max(1, s - note.s + 1);
-    // Klingt in dieser Höhe hier schon ein Ton, bleibt der gezogene in seiner Zeile.
-    if (b.notes.some((n) => n !== note && n.sound === note.sound && n.p === p && note.s >= n.s && note.s < n.s + n.len)) p = note.p;
-    const len = Math.min(d.len, this._roomFor(note, p) - note.s);
-    if (len === note.len && p === note.p) return;
-    const newPitch = p !== note.p;
-    note.len = len;
-    note.p = p;
+    const drawn = this.noteDrag?.note;
+    this.press = null;
+    this.noteDrag = null;
+    this.noteGrid.classList.remove('moving');
+    d.box?.remove();
+    if (!done || !this.baustein) return;
+    if (d.does === 'box') {
+      if (this.markedNotes.length) {
+        this.clearParts(false);
+        this.onSelectParts();
+      }
+    } else if (d.does === 'size') {
+      if (!this.player.playing) this._previewNotes([drawn]);
+    } else if (d.does || d.shift) return;
+    else if (d.note && this.noteSel.has(noteKey(d.note))) this._previewPhrase(this.markedNotes); // festgehalten, aber nicht verschoben
+    else if (d.note) this._removeNote(d.note);
+    else if (!this.clearMarks()) { // ist etwas markiert, hebt ein Klick daneben nur das auf
+      const note = this._placeNote(d.p, d.s);
+      this.noteDrag = null;
+      if (!this.player.playing) this._previewNote(note.p, note.len);
+    }
+  }
+
+  _removeNote(note) {
+    this.baustein.notes = this.baustein.notes.filter((n) => n !== note);
     this._notesChanged();
-    if (newPitch && !this.player.playing) this._previewNote(p, note.len);
+  }
+
+  _placeNote(p, s) {
+    const note = { s, p, len: this._fullLen(), sound: this.curSound };
+    this.baustein.notes = [...this.baustein.notes, note];
+    this.noteDrag = { note };
+    this._notesChanged();
+    return note;
+  }
+
+  // Den neuen Ton bis zu diesem Step ziehen.
+  _sizeNew(s) {
+    const { note } = this.noteDrag;
+    const len = Math.min(Math.max(1, s - note.s + 1), this._roomFor(note) - note.s);
+    if (len === note.len) return;
+    note.len = len;
+    this._notesChanged();
+  }
+
+  // ---------- Töne markieren und verschieben ----------
+
+  _startBox() {
+    const d = this.press;
+    d.does = 'box';
+    d.box = document.createElement('div');
+    d.box.className = 'note-box';
+    this.noteGrid.appendChild(d.box);
+  }
+
+  // Kasten bis zur Maus aufziehen. Markiert ist jeder Ton der gewählten Klangfarbe, den er berührt.
+  _boxTo(x, y, row, s) {
+    const d = this.press;
+    const g = this.noteGrid.getBoundingClientRect();
+    const first = this.noteCells[0][0].getBoundingClientRect(), last = this.noteCells.at(-1).at(-1).getBoundingClientRect();
+    const cx = Math.max(first.left, Math.min(x, last.right)), cy = Math.max(first.top, Math.min(y, last.bottom));
+    Object.assign(d.box.style, {
+      left: Math.min(d.x, cx) - g.left + 'px', top: Math.min(d.y, cy) - g.top + 'px',
+      width: Math.abs(cx - d.x) + 'px', height: Math.abs(cy - d.y) + 'px',
+    });
+    const [top, bottom] = [Math.min(row, d.row), Math.max(row, d.row)], [from, to] = [Math.min(s, d.s), Math.max(s, d.s)];
+    const inside = (n) => {
+      const r = this.pitches.indexOf(n.p);
+      return n.sound === this.curSound && r >= top && r <= bottom && n.s <= to && n.s + n.len > from;
+    };
+    this.noteSel = new Set(this.baustein.notes.filter(inside).map(noteKey));
+    this._paintMarks();
+  }
+
+  // Fängt das Verschieben dieser Töne an, oder macht weiter, wenn seit dem letzten Mal nichts anderes passiert ist.
+  // Gerechnet wird immer vom Anfang aus. So kommt ein anderer Ton, über den man nur hinweg schiebt, wieder zum Vorschein.
+  _noteMove(notes) {
+    const old = this.lastMove, all = this.baustein.notes;
+    const keys = notes.map(noteKey).sort().join('|');
+    if (old && old.pitches === this.pitches && old.keys === keys && old.after === JSON.stringify(all)) return old;
+    return this.lastMove = { pitches: this.pitches, notes, rest: all.filter((n) => !notes.includes(n)), rows: notes.map((n) => this.pitches.indexOf(n.p)), by: 0 };
+  }
+
+  // Alle Töne so viele Zeilen nach unten (minus = nach oben) schieben, gezählt vom Anfang. Am Rand bleiben alle stehen, damit die Abstände gleich bleiben.
+  _moveNotes(m, by) {
+    by = Math.max(-Math.min(...m.rows), Math.min(by, m.pitches.length - 1 - Math.max(...m.rows)));
+    if (by === m.by) return;
+    const pitch = (i, d) => m.pitches[m.rows[i] + d];
+    const moved = m.notes.map((n, i) => ({ ...n, p: pitch(i, by) }));
+    const was = m.notes.map((n, i) => noteKey({ ...n, p: pitch(i, m.by) }));
+    // Die Regler „Edit“ bleiben beim selben Ton.
+    const t = this.tuning;
+    const tuned = t && t.p !== undefined ? was.indexOf(noteKey({ s: t.step, p: t.p, sound: t.id })) : -1;
+    if (tuned >= 0) t.p = moved[tuned].p;
+    if (was.some((k) => this.noteSel.has(k))) this.noteSel = new Set(moved.map(noteKey));
+    m.by = by;
+    this.baustein.notes = [...m.rest, ...moved]; // auf demselben Platz gewinnt der verschobene
+    this._notesChanged();
+    m.keys = moved.map(noteKey).sort().join('|');
+    m.after = JSON.stringify(this.baustein.notes);
+    this._previewPhrase(this.baustein.notes.filter((n) => m.keys.split('|').includes(noteKey(n))));
+  }
+
+  // Pfeiltasten: die markierten Töne eine Zeile höher (-1) oder tiefer (1). false = keine markiert.
+  nudgeMarked(by) {
+    const marked = this.markedNotes;
+    if (!marked.length) return false;
+    if (this.press) return true;
+    const m = this._noteMove(marked);
+    this._moveNotes(m, m.by + by);
+    return true;
+  }
+
+  // Töne in ihrem Rhythmus anspielen. Beim nächsten Verschieben fängt es von vorn an. Läuft schon etwas, hört man sie dort.
+  _previewPhrase(notes) {
+    this._stopPhrase();
+    if (this.player.playing) return;
+    const ms = 60000 / this.song.tempo / STEPS_PER_BEAT;
+    const from = Math.min(...notes.map((n) => n.s));
+    for (const s of new Set(notes.map((n) => n.s))) {
+      const play = () => { if (!this.player.playing) this._previewNotes(notes.filter((n) => n.s === s)); };
+      if (s === from) play(); else this.phrase.push(setTimeout(play, (s - from) * ms));
+    }
+  }
+
+  _stopPhrase() {
+    this.phrase?.forEach(clearTimeout);
+    this.phrase = [];
   }
 
   // kept: Töne, an denen gerade weitergearbeitet wird. Ihre Objekte bleiben dieselben, damit z. B. das Weiterziehen klappt.
@@ -1920,7 +2125,10 @@ export class Editor {
     for (const c of this.childSel) if (!this.childEls.has(c)) this.childSel.delete(c);
     for (const [c, el] of this.childEls) el.classList.toggle('sel', this.childSel.has(c));
     const sel = [...this.childSel];
-    if (sel.length) this.onSelectParts();
+    if (sel.length) {
+      this.clearMarks();
+      this.onSelectParts();
+    }
     this.kbProps.hidden = !sel.length;
     if (!sel.length) return;
     const cb = this.song.bausteine[sel[0].baustein];
@@ -2048,7 +2256,8 @@ export class Editor {
   // Steht die Maus gerade über den Reihen von „Bausteine darin“?
   get overParts() { return this.partsOpen && !!this.mouse; }
 
-  clearParts() {
+  clearParts(marks = true) {
+    if (marks) this.clearMarks();
     this.childSel.clear();
     if (this.partsOpen) this._paintChildSel();
   }

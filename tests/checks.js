@@ -1708,6 +1708,108 @@ export const CHECKS = {
     assert.deepEqual(await lengths(), [], 'Klick auf den Rand entfernt den Ton nicht');
   },
 
+  'Mehrere Töne mit einem Kasten markieren und zusammen verschieben': async (page) => {
+    await synthBaustein(page, 'Rave-Stab');
+    await wait(500); // die Länge wird beim Öffnen gemessen
+    const at = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    const mid = async (row, s) => { const c = await (await page.$(at(row, s))).boundingBox(); return [c.x + c.width * 0.4, c.y + c.height / 2]; };
+    const drag = async (from, to, drop = true) => {
+      await page.mouse.move(...await mid(...from));
+      await page.mouse.down();
+      await page.mouse.move(...await mid(...to), { steps: 8 });
+      if (drop) await page.mouse.up();
+    };
+    // Die Zeilen, in denen Töne anfangen, von links nach rechts.
+    const notes = () => page.$$eval('.ed-notes .ed-row', (rows) => rows.flatMap((r, i) => [...r.querySelectorAll('.cell')]
+      .flatMap((c, s) => (c.matches('.on:not(.tie)') ? [[s, i + 1]] : []))).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
+    const marked = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(document.querySelectorAll('.ed-notes .sound-block.marked').length)))));
+    // Kurze Töne: ein Akkord, einer danach und einer weiter hinten, der stehen bleiben soll.
+    for (const [row, s] of [[6, 1], [8, 1], [7, 4], [6, 10]]) await drag([row, s], [row, s + 1]);
+    const start = [[1, 6], [1, 8], [4, 7], [10, 6]];
+    assert.deepEqual(await notes(), start);
+    const saves = (await savedBaustein(page)).notes;
+
+    await drag([4, 0], [10, 6], false);
+    assert.ok(await page.$('.note-box'), 'der Kasten ist nicht zu sehen');
+    await page.mouse.up();
+    assert.equal(await page.$('.note-box'), null, 'der Kasten bleibt stehen');
+    assert.equal(await marked(), 3, 'der Kasten markiert die falschen Töne');
+    assert.deepEqual((await savedBaustein(page)).notes, saves, 'Markieren verändert die Töne');
+
+    // Ziehen: alle drei gemeinsam, Länge und Zeitpunkt bleiben, und man hört sie.
+    await hears(page, 'verschobene Töne', () => drag([6, 1], [4, 1]));
+    assert.deepEqual(await notes(), [[1, 4], [1, 6], [4, 5], [10, 6]]);
+    assert.equal(await marked(), 3, 'nach dem Verschieben ist nichts mehr markiert');
+    assert.deepEqual((await savedBaustein(page)).notes.map((n) => n.len), saves.map((n) => n.len));
+
+    // Pfeiltasten: Am oberen Rand bleiben alle stehen, der Akkord wird nicht zusammengedrückt.
+    await hears(page, 'Pfeiltaste', () => page.keyboard.press('ArrowDown'));
+    assert.deepEqual(await notes(), [[1, 5], [1, 7], [4, 6], [10, 6]]);
+    for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowUp');
+    assert.deepEqual(await notes(), [[1, 2], [1, 4], [4, 3], [10, 6]], 'am Rand verändert sich der Akkord');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+    assert.deepEqual(await notes(), start);
+
+    // Rückgängig nimmt die Markierung mit.
+    await ctrl(page, 'z');
+    assert.deepEqual(await notes(), [[1, 5], [1, 7], [4, 6], [10, 6]]);
+    assert.equal(await marked(), 3, 'Rückgängig verliert die Markierung');
+    await ctrl(page, 'y');
+
+    // Klick daneben hebt nur die Markierung auf, der nächste setzt wieder einen Ton.
+    await page.click(at(12, 13));
+    assert.equal(await marked(), 0);
+    assert.deepEqual(await notes(), start, 'der Klick daneben setzt einen Ton');
+    await page.click(at(12, 13));
+    assert.equal((await notes()).length, 5);
+
+    // Über einen anderen Ton hinweg geschoben, ist der danach noch da.
+    await drag([5, 0], [9, 2]);
+    assert.equal(await marked(), 2);
+    await page.keyboard.press('Escape');
+    assert.equal(await marked(), 0, 'Esc hebt die Markierung nicht auf');
+    assert.ok(await page.$eval('#editor', (el) => !el.hidden), 'Esc schließt gleich den Editor');
+    await drag([5, 0], [7, 2]);
+    assert.equal(await marked(), 1);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    assert.equal((await notes()).length, 4);
+    await page.keyboard.press('ArrowDown');
+    assert.deepEqual(await notes(), [[1, 8], [1, 9], [4, 7], [10, 6], [13, 12]], 'der überquerte Ton ist weg');
+
+    // Mit Shift fängt der Kasten auf einem Ton an. Entf löscht die markierten, der Song darüber bleibt.
+    const clips = (await saved(page)).clips.length;
+    await page.keyboard.down('Shift');
+    await drag([8, 1], [9, 2]);
+    await page.keyboard.up('Shift');
+    assert.equal(await marked(), 2);
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await notes(), [[4, 7], [10, 6], [13, 12]]);
+    assert.equal((await saved(page)).clips.length, clips);
+    // Ein einzelner Ton geht ohne Markieren, ein Klick entfernt ihn weiterhin.
+    await drag([7, 4], [9, 4]);
+    assert.deepEqual(await notes(), [[4, 9], [10, 6], [13, 12]]);
+    assert.equal(await marked(), 0);
+    await page.click(at(9, 4));
+    assert.deepEqual(await notes(), [[10, 6], [13, 12]]);
+
+    // Ein gestauchter Ton mit krummer Länge bleibt beim Verschieben genau so.
+    await press(page, 'Stauchen', '.ed-sec-notes');
+    const edge = await (await page.$(at(6, 11))).boundingBox();
+    await page.mouse.move(edge.x + edge.width - 2, edge.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + edge.width * 0.5, edge.y + 10, { steps: 4 });
+    await page.mouse.up();
+    const { p, ...odd } = (await savedBaustein(page)).notes[0];
+    assert.ok(odd.len % 1 && odd.fit, `nicht krumm gestaucht: ${JSON.stringify(odd)}`);
+    await drag([4, 9], [8, 11]);
+    assert.equal(await marked(), 1);
+    await page.keyboard.press('ArrowUp');
+    const { p: higher, ...after } = (await savedBaustein(page)).notes[0];
+    assert.ok(higher > p, 'der Ton ist nicht höher');
+    assert.deepEqual(after, odd, 'Verschieben verändert Länge oder Stauchen');
+  },
+
   'Länge eines Tons frei ziehen und eintippen, abschneiden und stauchen': async (page) => {
     await synthBaustein(page, 'Hoover');
     const cell = async (s) => (await page.$(`.ed-notes .ed-row:nth-child(4) .cell:nth-child(${s + 2})`)).boundingBox();
@@ -1897,8 +1999,9 @@ export const CHECKS = {
     await click(4, 8);
     assert.deepEqual((await lengths()).filter(([s]) => s === 8 || s === 9), [[8, 1], [9, full]], 'derselbe Ton überdeckt sich selbst');
 
-    // Beim Setzen nach oben gezogen bleibt er voll lang.
+    // Nach oben gezogen bleibt er voll lang.
     await synthBaustein(page, 'Sub-Bass');
+    await click(6, 0);
     const from = await (await page.$('.ed-notes .ed-row:nth-child(6) .cell:nth-child(2)')).boundingBox();
     await page.mouse.move(from.x + 10, from.y + 8);
     await page.mouse.down();
