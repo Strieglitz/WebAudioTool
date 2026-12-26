@@ -149,6 +149,7 @@ const SECTIONS = [
       ['Zur Seite weiterziehen', 'Länge gleich selbst bestimmen'],
       ['Von einem leeren Feld aus einen Kasten ziehen', 'Alle Töne der gewählten Klangfarbe darin markieren. Mit `Shift` darf der Kasten auch auf einem Ton anfangen'],
       ['Einen markierten Ton nach oben oder unten ziehen, oder `↑` `↓`', 'Alle markierten zusammen höher / tiefer, du hörst sie gleich. Ein Ton ohne Markierung lässt sich genauso ziehen'],
+      ['`Strg` oder `Alt` halten und einen Ton ziehen', 'Kopie an eine andere Stelle legen, das Original bleibt. Länge, Volume und Klang kommen mit. Sind mehrere markiert, werden alle kopiert'],
       ['`Entf`', 'Markierte Töne löschen. Klick auf ein leeres Feld oder `Esc` hebt die Markierung auf'],
       ['Rechten Rand eines Tons ziehen', 'Fertigen Ton kürzer / länger machen, auch mitten in einen Step. Nah an einer Step-Grenze rastet er ein, mit Strg oder Alt nie. Geht im Drum-Raster auch bei eigenen Klang-Dateien'],
       ['„Abschneiden / Stauchen“', 'Was beim Ziehen am Rand passiert: Der Sound hört einfach auf, oder er passt ganz hinein und läuft dafür schneller'],

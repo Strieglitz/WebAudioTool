@@ -160,7 +160,7 @@ export class Editor {
       </div>
       <div class="ed-sec ed-sec-notes">
         <div class="ed-sec-head">
-          <span class="ed-sec-title" title="Klick: Ton in voller Länge setzen oder wegnehmen&#10;Kasten über mehrere Töne ziehen: markieren&#10;Einen Ton oder die markierten nach oben oder unten ziehen (oder Pfeiltasten ↑ ↓): höher oder tiefer&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
+          <span class="ed-sec-title" title="Klick: Ton in voller Länge setzen oder wegnehmen&#10;Kasten über mehrere Töne ziehen: markieren&#10;Einen Ton oder die markierten nach oben oder unten ziehen (oder Pfeiltasten ↑ ↓): höher oder tiefer&#10;Mit Strg oder Alt ziehen: Kopie, das Original bleibt&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit oder Rechtsklick auf einen Ton: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
           <div class="ed-sounds"></div>
           <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
@@ -1149,6 +1149,7 @@ export class Editor {
   // Klick auf ein leeres Feld setzt einen Ton in voller Länge, zur Seite ziehen bestimmt die Länge selbst.
   // Von einem leeren Feld aus über mehrere Zeilen gezogen (oder mit Shift von überall) entsteht ein Kasten, der Töne markiert.
   // Klick auf einen Ton entfernt ihn, am rechten Rand ziehen ändert seine Länge, nach oben oder unten ziehen die Höhe.
+  // Mit Strg (oder Alt, wie beim Duplizieren in der Zeitleiste) gezogen bleibt er stehen, und eine Kopie geht mit der Maus mit, auch zur Seite.
   // Mehrere Töne dürfen gleichzeitig klingen.
 
   _renderNotes() {
@@ -1726,7 +1727,7 @@ export class Editor {
   _notePress(p, s, e) {
     this._stopPhrase();
     const hit = this.baustein.notes.find((n) => n.sound === this.curSound && n.p === p && s >= n.s && s < n.s + n.len);
-    this.press = { p, s, row: this.pitches.indexOf(p), x: e.clientX, y: e.clientY, note: e.shiftKey ? null : hit, shift: e.shiftKey, does: null };
+    this.press = { p, s, row: this.pitches.indexOf(p), x: e.clientX, y: e.clientY, note: e.shiftKey ? null : hit, shift: e.shiftKey, copy: e.ctrlKey || e.metaKey || e.altKey, does: null };
   }
 
   // Zeile und Step unter der Maus. Neben dem Raster zählt der nächste Rand.
@@ -1743,7 +1744,15 @@ export class Editor {
     const { row, s } = this._noteSpot(e.clientX, e.clientY);
     if (!d.does) {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return; // nur beim Klicken gewackelt
-      if (d.note) {
+      if (d.note && d.copy) {
+        if (row === d.row && s === d.s) return;
+        d.does = 'copy';
+        d.group = this.noteSel.has(noteKey(d.note));
+        if (!d.group) this.clearMarks();
+        d.from = d.group ? this.markedNotes : [d.note];
+        d.before = this.baustein.notes;
+        this.noteGrid.classList.add('copying');
+      } else if (d.note) {
         if (row === d.row) return;
         d.does = 'move';
         const marked = this.noteSel.has(noteKey(d.note));
@@ -1767,6 +1776,7 @@ export class Editor {
       this._startBox();
     }
     if (d.does === 'size') this._sizeNew(s);
+    else if (d.does === 'copy') this._copyNotes(d, row - d.row, s - d.s);
     else if (d.does === 'move') this._moveNotes(d.move, d.by + row - d.row);
     else this._boxTo(e.clientX, e.clientY, row, s);
   }
@@ -1777,7 +1787,7 @@ export class Editor {
     const drawn = this.noteDrag?.note;
     this.press = null;
     this.noteDrag = null;
-    this.noteGrid.classList.remove('moving');
+    this.noteGrid.classList.remove('moving', 'copying');
     d.box?.remove();
     if (!done || !this.baustein) return;
     if (d.does === 'box') {
@@ -1788,6 +1798,7 @@ export class Editor {
     } else if (d.does === 'size') {
       if (!this.player.playing) this._previewNotes([drawn]);
     } else if (d.does || d.shift) return;
+    else if (d.note && d.copy) this._previewPhrase([d.note]); // Strg oder Alt gedrückt, aber nicht gezogen: nichts löschen
     else if (d.note && this.noteSel.has(noteKey(d.note))) this._previewPhrase(this.markedNotes); // festgehalten, aber nicht verschoben
     else if (d.note) this._removeNote(d.note);
     else if (!this.clearMarks()) { // ist etwas markiert, hebt ein Klick daneben nur das auf
@@ -1875,6 +1886,23 @@ export class Editor {
     m.keys = moved.map(noteKey).sort().join('|');
     m.after = JSON.stringify(this.baustein.notes);
     this._previewPhrase(this.baustein.notes.filter((n) => m.keys.split('|').includes(noteKey(n))));
+  }
+
+  // Kopien der Töne so viele Zeilen tiefer und Steps später ablegen, gezählt vom Original. Gerechnet wird immer vom Anfang aus,
+  // damit unterwegs kein anderer Ton verschwindet. Waren die Töne markiert, sind es danach die Kopien.
+  _copyNotes(d, rows, steps) {
+    const at = d.from.map((n) => this.pitches.indexOf(n.p)), starts = d.from.map((n) => n.s);
+    rows = Math.max(-Math.min(...at), Math.min(rows, this.pitches.length - 1 - Math.max(...at)));
+    steps = Math.max(-Math.min(...starts), Math.min(steps, this.baustein.steps - 1 - Math.max(...starts)));
+    if (rows === d.rows && steps === d.steps) return;
+    const higher = rows !== d.rows;
+    Object.assign(d, { rows, steps });
+    const copies = rows || steps ? d.from.map((n, i) => ({ ...n, p: this.pitches[at[i] + rows], s: n.s + steps })) : [];
+    const keys = new Set((copies.length ? copies : d.from).map(noteKey));
+    if (d.group) this.noteSel = keys;
+    this.baustein.notes = [...d.before, ...copies]; // auf demselben Platz gewinnt die Kopie
+    this._notesChanged();
+    if (higher) this._previewPhrase(this.baustein.notes.filter((n) => keys.has(noteKey(n))));
   }
 
   // Pfeiltasten: die markierten Töne eine Zeile höher (-1) oder tiefer (1). false = keine markiert.
