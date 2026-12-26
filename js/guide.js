@@ -213,8 +213,8 @@ const SECTIONS = [
       ['„＋ in Baustein“', 'In den offenen Baustein nehmen. Du kannst die Karte auch hineinziehen'],
       ['„＋ Hinzufügen“ → „Mehr …“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
-    { name: 'Kick, Clap, Snare, Bass und Synth selbst bauen', rows: [
-      ['Sounds → Kicks, Snares, Claps, Bässe oder Synths → „… selbst bauen“', 'Öffnet den Baukasten'],
+    { name: 'Kick, Clap, Snare, Hi-Hat, Bass und Synth selbst bauen', rows: [
+      ['Sounds → Kicks, Snares, Claps, Hi-Hats, Bässe oder Synths → „… selbst bauen“', 'Öffnet den Baukasten'],
       ['„Klassisch“ und „Hart“', 'Fertige Startpunkte. Such dir den, der am nächsten dran ist'],
       ['„Varianten“', 'Abwandlungen vom Sound zum Durchklicken. Die beste anklicken, davon neue holen, bis es passt. Mit ‹ › blätterst du durch die Runden'],
       ['„Mehr Regler“', 'Seltenere Regler, z. B. Zerhacken und Krach für Industrial'],

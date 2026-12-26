@@ -1,4 +1,4 @@
-// Rechen-Helfer für die Klänge der Baukästen (kick-synth.js, clap-synth.js, snare-synth.js, note-synth.js, bass-synth.js).
+// Rechen-Helfer für die Klänge der Baukästen (kick-synth.js, clap-synth.js, snare-synth.js, hat-synth.js, note-synth.js, bass-synth.js).
 // Gebaute Sounds in Songs hängen davon ab: hier nichts ändern, was den Klang verändert.
 
 export function peakOf(d) {

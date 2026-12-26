@@ -380,7 +380,13 @@ export class Sound {
     const gain = ctx.createGain();
     src.connect(gain).connect(to);
     src.start(t);
-    this.kitTails[id] = { gain, start: t, end: t + src.buffer.duration };
+    const end = t + src.buffer.duration;
+    this.kitTails[id] = { gain, start: t, end };
+    if (KITS[kit].cat !== 'hat') return;
+    // Wie bei den eingebauten: Kurze Hi-Hats schneiden offene ab. Noch längere sind Becken, die klingen durch.
+    const ring = Math.min((params.len / 1000) * len, src.buffer.duration);
+    if (ring <= HAT_CLOSED) this._chokeHat(t);
+    else if (ring <= HAT_OPEN) this.openHat = { gain, end };
   }
 
   // Einmal ausrechnen und merken. Beim Drehen an den Reglern kommen ständig neue dazu, deshalb fliegen die ältesten wieder raus.
@@ -1002,6 +1008,9 @@ export class Sound {
 
 // Tonhöhen der sechs Rechteck-Töne im Verhältnis zueinander, zusammen klingt das nach Metall.
 const METAL = [2, 3, 4.16, 5.43, 6.79, 8.21];
+
+// Selbst gebaute Hi-Hats: bis zu dieser Länge (Sekunden) gelten sie als geschlossen, danach als offen.
+const HAT_CLOSED = 0.12, HAT_OPEN = 0.6;
 
 // So viele Sekunden ausgerechnete Baukasten-Sounds bleiben höchstens im Speicher.
 const KIT_SECONDS = 120;
