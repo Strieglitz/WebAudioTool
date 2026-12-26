@@ -1194,6 +1194,7 @@ function renderSelection() {
   const sel = [...timeline.selection];
   updateListening();
   showSelectedSounds();
+  markSelectedCards();
   if (!sel.length) {
     if (!clickedBelow) selBar.hidden = true;
     selBar.classList.add('empty');
@@ -1417,6 +1418,23 @@ function renderLibrary() {
   });
   adds.appendChild(add);
   library.appendChild(adds);
+  markSelectedCards();
+}
+
+// Was in der Zeitleiste ausgewählt ist, leuchtet in der Bibliothek auf.
+function markSelectedCards() {
+  const ids = new Set([...timeline.selection].map((c) => c.baustein));
+  for (const card of library.querySelectorAll('.card[data-id]')) card.classList.toggle('selected', ids.has(card.dataset.id));
+}
+
+// Zum Mithören kommt mit einer aufleuchtenden Karte die ganze Auswahl mit, auch einzelne Sounds darin.
+// Jeder Baustein einmal, von der obersten Ebene nach unten. Sonst nur die gezogene Karte.
+function draggedAlong(id) {
+  const row = (c) => timeline.trackIndex.get(c.track);
+  const ids = [...new Set([...timeline.selection].sort((a, b) => row(a) - row(b) || a.start - b.start).map((c) => c.baustein))];
+  if (!ids.includes(id)) return [id];
+  const others = ids.filter((x) => x !== editor.id);
+  return others.length ? others : [id];
 }
 
 const isSilent = (b) => ![b.hitsAt, b.notesAt].some((steps) => Object.values(steps).some((all) => all?.length));
@@ -1546,17 +1564,18 @@ function startCardDrag(e, id, card) {
   e.preventDefault();
   card.setPointerCapture(e.pointerId);
   drag = { id, x: e.clientX, y: e.clientY, active: false };
+  const group = draggedAlong(id), name = song.bausteine[id].name;
   const move = (ev) => {
     if (!drag.active && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 6) return;
     if (!drag.active) {
       drag.active = true;
       const b = song.bausteine[id];
-      dragGhost.textContent = b.name;
+      dragGhost.textContent = name;
       dragGhost.style.setProperty('--c', b.color);
       dragGhost.hidden = false;
       document.body.classList.add('drag-card');
       timeline.hover = { baustein: id };
-      along.setDragging(true);
+      along.setDragging(true, group.length);
     }
     // Am oberen Fensterrand automatisch hochscrollen, damit die Zeitleiste erreichbar ist.
     if (ev.clientY < 60) window.scrollBy(0, -20);
@@ -1566,7 +1585,8 @@ function startCardDrag(e, id, card) {
     timeline.ghost = ghostAt(ev);
     timeline.requestDraw();
     editor.showGhost(id, ev.clientX, ev.clientY, snapOf(ev));
-    along.dragOver(ev.clientX, ev.clientY);
+    // Nur zum Mithören kommt die ganze Auswahl mit, überall sonst landet nur diese Karte.
+    dragGhost.textContent = along.dragOver(ev.clientX, ev.clientY) && group.length > 1 ? `${group.length} Bausteine` : name;
   };
   const up = (ev) => {
     card.removeEventListener('pointermove', move);
@@ -1584,7 +1604,7 @@ function startCardDrag(e, id, card) {
     timeline.hover = null;
     if (wasActive) along.setDragging(false);
     if (heard) {
-      along.add(id);
+      along.add(group);
     } else if (k) {
       changed();
     } else if (g && ev.type === 'pointerup') {
