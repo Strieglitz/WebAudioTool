@@ -113,6 +113,7 @@ function showStep(text) {
   };
   const clips = keep(timeline.selection, song.clips, fresh.clips);
   const parts = fresh.bausteine[editor.id] && keep(editor.childSel, editor.baustein.children, fresh.bausteine[editor.id].children);
+  const marks = parts && editor.marksFor(fresh.bausteine[editor.id].notes);
   if (player.mode === 'baustein' && !fresh.bausteine[player.bausteinId]) player.stop();
   sectionPanel.close();
   fresh.roomBars = Math.max(fresh.roomBars, song.roomBars); // sonst spränge die Ansicht, wenn sie weit hinten steht
@@ -120,6 +121,7 @@ function showStep(text) {
   editor.back = editor.back.filter((id) => song.bausteine[id]);
   if (parts) {
     editor.childSel = new Set(parts);
+    editor.noteSel = marks;
     editor.hoverChild = null;
     editor.flash = '';
     editor.render();
@@ -1118,7 +1120,8 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     pasteClips();
   } else if ((e.key === 'v' || e.key === 'V') && !e.altKey) setView(timeline.view === 'steps' ? 'curve' : 'steps');
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && editor.deleteParts()) e.preventDefault();
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && (editor.deleteMarked() || editor.deleteParts())) e.preventDefault();
+  else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && editor.nudgeMarked(e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
   else if (e.key === 'ArrowRight') timeline.panBy(timeline.visibleBeats * 0.2);
   else if (e.key === 'ArrowLeft') timeline.panBy(-timeline.visibleBeats * 0.2);
   else if ((e.key === 'Delete' || e.key === 'Backspace') && timeline.selection.size) {
@@ -1136,6 +1139,7 @@ window.addEventListener('keydown', (e) => {
     if (closeDeleteAsk()) { /* nur die Nachfrage zu */ }
     else if (guide.open) guide.toggle(false);
     else if (editor.closeTune()) { /* erst die Klang-Regler zu, dann der Rest */ }
+    else if (editor.clearMarks()) { /* nur die Markierung weg */ }
     else if (timeline.selection.size) timeline.clearSelection();
     else if (editor.childSel.size) editor.clearParts();
     else if (editor.id) editor.close();
