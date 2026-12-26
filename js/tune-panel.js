@@ -11,9 +11,10 @@ const NAME_MAX = 24;
 
 // id, name, color: der Sound. scope: Text, wofür die Regler gelten. before: Regler, die schon darunter liegen (die der Spur bei einem Schlag).
 // hits: Leiste zum Auswählen eines einzelnen Schlags, steht unter der Überschrift.
+// size: { get, set(Sekunden, gestaucht) }, nur bei einem einzelnen Ton oder Schlag mit eigener Länge. get gibt { sec, fit, text } zurück.
 // build: { text, title, open } für den Knopf zum Umbauen, nur bei Sounds aus dem Baukasten, Aufnahmen und Klang-Dateien.
 // get/set: die Regler selbst. listen: einmal anspielen. onSave(tune, name): speichern, gibt einen Hinweis-Text zurück.
-export function tunePanel({ hits, id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, build, onClose }) {
+export function tunePanel({ size, hits, id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, build, onClose }) {
   const el = document.createElement('div');
   el.className = 'tune-panel';
   el.style.setProperty('--tc', color);
@@ -23,6 +24,15 @@ export function tunePanel({ hits, id, name, color, scope, before, isFile, buffer
     <div class="tune-body">
       <div class="tune-wave"><canvas title="So sieht der Sound jetzt aus. Grau dahinter: vorher."></canvas></div>
       <div class="tune-knobs"></div>
+      <div class="tune-size" hidden>
+        <label title="So lang ist dieser Sound. Kommazahlen gehen auch, unabhängig von den Steps.">Länge
+          <input type="number" min="0.05" step="0.01"> s</label>
+        <span class="tune-size-text muted"></span>
+        <span class="size-modes">
+          <button type="button" data-fit="" title="Der Sound hört nach dieser Länge einfach auf.">Abschneiden</button>
+          <button type="button" data-fit="1" title="Der ganze Sound passt in diese Länge und läuft dafür schneller (oder langsamer). Töne behalten ihre Tonhöhe, Klang-Dateien werden höher.">Stauchen</button>
+        </span>
+      </div>
       <div class="tune-actions">
         <button class="btn small tune-listen" type="button">► Anhören</button>
         <button class="btn small ghost tune-reset" type="button" title="Alle drei Regler zurück in die Mitte">↺ Zurücksetzen</button>
@@ -106,6 +116,30 @@ export function tunePanel({ hits, id, name, color, scope, before, isFile, buffer
     drawWaves();
   }
 
+  if (size) {
+    const input = $('.tune-size input'), modes = [...el.querySelectorAll('.tune-size button')];
+    $('.tune-size').hidden = false;
+    // Auch von außen: Die Länge kann sich beim Ziehen im Raster oder mit dem Tempo ändern.
+    el.showSize = () => {
+      const now = size.get();
+      if (!now) return;
+      if (document.activeElement !== input) input.value = String(Math.round(now.sec * 1000) / 1000);
+      $('.tune-size-text').textContent = `= ${now.text}`;
+      for (const btn of modes) {
+        btn.classList.toggle('on', !!btn.dataset.fit === now.fit);
+        btn.setAttribute('aria-pressed', String(!!btn.dataset.fit === now.fit));
+      }
+    };
+    input.addEventListener('change', () => {
+      const sec = Number(input.value);
+      if (sec > 0) { size.set(sec, size.get().fit); listen(false); }
+      if (document.activeElement !== input) el.showSize();
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+    input.addEventListener('blur', () => el.showSize());
+    for (const btn of modes) btn.addEventListener('click', () => { btn.blur(); size.set(undefined, !!btn.dataset.fit); listen(false); });
+    el.showSize();
+  }
   if (build) {
     const btn = document.createElement('button');
     btn.type = 'button';

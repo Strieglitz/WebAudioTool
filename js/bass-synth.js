@@ -12,8 +12,8 @@ const HOLD_MAX = 2000;      // ganz rechts am Regler „Länge“ wird der Ton g
 const BLOCK = 16;           // Filter und Tonhöhe bewegen sich in so kleinen Schritten
 const TWO_PI = 2 * Math.PI;
 
-export function renderBass(p, rate, pitch = 1, stretch = 1, dur = 0.5) {
-  const { data, sub, seconds } = tone(p, rate, pitch, stretch, dur);
+export function renderBass(p, rate, pitch = 1, stretch = 1, dur = 0.5, pace = 1) {
+  const { data, sub, seconds } = tone(p, rate, pitch, stretch, dur, pace);
   const gain = levelOf(p, rate);
   for (let i = 0; i < data.length; i++) { data[i] *= gain; sub[i] *= gain; }
   return { data, parts: p.sub ? { sub } : {}, seconds };
@@ -31,13 +31,13 @@ function levelOf(p, rate) {
   return levels.get(key);
 }
 
-function tone(p, rate, pitch, stretch, dur) {
-  const hold = dur * stretch;
+function tone(p, rate, pitch, stretch, dur, pace = 1) {
+  const hold = dur * stretch, release = RELEASE * pace;
   // Lautstärke: fällt in „Länge“ ab. Je weiter rechts der Regler, desto mehr bleibt stehen.
   const stay = Math.pow(Math.log(p.len / 60) / Math.log(HOLD_MAX / 60), 5);
   const tau = ((p.len / 1000) * stretch) / 3;
   const end = stay < 0.002 ? Math.min(hold, tau * 7) : hold;
-  const seconds = end + RELEASE * 6;
+  const seconds = end + release * 6;
   const n = Math.ceil(seconds * rate), fine = rate * OVER;
   const data = new Float32Array(n), subOut = new Float32Array(n);
 
@@ -45,7 +45,7 @@ function tone(p, rate, pitch, stretch, dur) {
   const swell = p.swell / 100, bite = p.bite / 100, sub = p.sub / 100;
   const base = 90 * Math.pow(100, p.bright / 100) * Math.sqrt(pitch);
   const cutAt = (t) => Math.min(fine * 0.2, base * Math.pow(2,
-    3.5 * acid * Math.exp(-t / (0.08 * stretch)) + 1.5 * punch * Math.exp(-t / 0.03) - 1.3 * wobble * (1 - Math.cos(TWO_PI * p.speed * t))));
+    3.5 * acid * Math.exp(-t / (0.08 * stretch)) + 1.5 * punch * Math.exp(-t / (0.03 * pace)) - 1.3 * wobble * (1 - Math.cos((TWO_PI * p.speed * t) / pace))));
 
   // Wellen: von rund (Sinus) über hohl (Rechteck) bis scharf (Sägezahn). Breit: dazu zwei leicht schiefe, die gegeneinander schweben.
   const s = p.shape / 100;
@@ -69,7 +69,7 @@ function tone(p, rate, pitch, stretch, dur) {
     const t = i / fine;
     if (i % BLOCK === 0) {
       g = Math.tan((Math.PI * cutAt(t)) / fine);
-      bend = Math.pow(2, 2.3 * punch * Math.exp(-t / 0.018));
+      bend = Math.pow(2, 2.3 * punch * Math.exp(-t / (0.018 * pace)));
     }
     let x = 0;
     for (let v = 0; v < voices.length; v++) {
@@ -111,9 +111,9 @@ function tone(p, rate, pitch, stretch, dur) {
   }
   for (let i = 0; i < n; i++) {
     const t = i / rate;
-    let amp = Math.min(1, t / 0.002) * (stay + (1 - stay) * Math.exp(-t / tau));
+    let amp = Math.min(1, t / (0.002 * pace)) * (stay + (1 - stay) * Math.exp(-t / tau));
     if (swell) amp *= 1 - swell + swell * Math.pow(Math.min(1, t / (0.85 * end)), 1.5);
-    if (t > end) amp *= Math.exp(-(t - end) / RELEASE);
+    if (t > end) amp *= Math.exp(-(t - end) / release);
     amp *= Math.min(1, (n - 1 - i) / (0.004 * rate)); // sauberes Ende ohne Knacksen
     subOut[i] *= amp;
     data[i] = data[i] * amp + subOut[i];
