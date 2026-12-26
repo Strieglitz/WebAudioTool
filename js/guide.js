@@ -252,7 +252,12 @@ const SECTIONS = [
       ['Klick', 'Anhören'],
       ['✎', 'Umbenennen, ohne den Sound abzuspielen'],
       ['„Sortieren:“ Hinzugefügt, Farbe, Name, Länge, Im Song', 'Reihenfolge der Karten. Noch ein Klick auf denselben Knopf dreht sie um. Bei „Im Song“ stehen die am häufigsten benutzten vorn'],
-      ['„Name suchen“', 'Zeigt nur Sounds, in deren Namen der Text vorkommt. `Escape` oder ✕ zeigt wieder alle'],
+      ['„Name suchen“', 'Zeigt nur Sounds, in deren Namen der Text vorkommt, aus allen Ordnern. `Escape` oder ✕ zeigt wieder alle'],
+      ['„＋ Neuer Ordner“', 'Ordner anlegen, zum Beispiel einen pro Track. Ein Klick auf einen Ordner zeigt nur, was darin liegt. „Alle“ zeigt wieder alles'],
+      ['Karte auf einen Ordner ziehen', 'Legt den Sound hinein. Oder den Ordner unten auf der Karte auswählen. Am Song ändert das nichts'],
+      ['`Strg` + Klick auf Karten', 'Mehrere markieren und zusammen in einen Ordner legen'],
+      ['Aufnehmen oder hochladen, während ein Ordner offen ist', 'Der neue Sound landet gleich in diesem Ordner'],
+      ['✎ und ✕ am offenen Ordner', 'Umbenennen und auflösen. Beim Auflösen bleiben die Sounds erhalten'],
       ['Farbpunkt vor dem Namen', 'Farbe geben. Sie gilt in allen Songs: auf der Karte, als Zeile im Baustein, im Mixer und direkt in der Zeitleiste'],
     ] },
     { name: 'Mixer', rows: [
