@@ -18,7 +18,17 @@ const svgEl = (name, attrs = {}) => {
   return el;
 };
 
-const levelOf = ({ both }, v) => (both ? (v + 1) / 2 : v); // 0 = ganz unten, 1 = ganz oben
+export const levelOf = ({ both }, v) => (both ? (v + 1) / 2 : v); // 0 = ganz unten, 1 = ganz oben
+
+// Umgekehrt: Wert auf dieser Höhe. Aus und ganz viel trifft man leicht.
+export function valueOf({ both }, level) {
+  const part = Math.max(0, Math.min(1, level)), v = both ? part * 2 - 1 : part;
+  for (const stop of [0, 1, -1]) if (Math.abs(v - stop) < 0.04) return stop;
+  return Math.round(v * 100) / 100;
+}
+
+// Beschriftung am Rand: [[Wert, Text], …], von oben nach unten.
+export const marksOf = ({ both, rest }) => (both ? [[1, both[1]], [0, 'aus'], [-1, both[0]]] : rest ? [[1, '100 %'], [0, 'still']] : [[1, 'viel'], [0, 'aus']]);
 
 // Kleines Bild der Kurve, so breit und hoch wie sein Platz.
 export function miniCurve(effect, points) {
@@ -84,7 +94,7 @@ export function curveLane({ effect, steps, vars, get, start, set, done }) {
   const tip = document.createElement('div');
   tip.className = 'fx-curve-tip';
   tip.hidden = true;
-  const marks = (both ? [[1, both[1]], [0, 'aus'], [-1, both[0]]] : rest ? [[1, '100 %'], [0, 'still']] : [[1, 'viel'], [0, 'aus']]).map(([v, label]) => {
+  const marks = marksOf(effect).map(([v, label]) => {
     const mark = document.createElement('span');
     mark.className = 'fx-curve-mark';
     mark.textContent = label;
@@ -114,11 +124,7 @@ export function curveLane({ effect, steps, vars, get, start, set, done }) {
   };
   const toY = (v) => height - PAD - levelOf(effect, v) * (height - 2 * PAD);
   const toValue = (y) => {
-    const part = Math.max(0, Math.min(1, (height - PAD - y) / (height - 2 * PAD)));
-    const v = both ? part * 2 - 1 : part;
-    // Aus und ganz viel trifft man leicht.
-    for (const stop of [0, 1, -1]) if (Math.abs(v - stop) < 0.04) return stop;
-    return Math.round(v * 100) / 100;
+    return valueOf(effect, (height - PAD - y) / (height - 2 * PAD));
   };
 
   const shown = () => get() || [[0, start()], [steps, start()]];
@@ -176,20 +182,8 @@ export function curveLane({ effect, steps, vars, get, start, set, done }) {
     }
     drag.last = [step, v];
     drag.at = Math.min(...raw.keys());
-    set(merged(base, raw));
+    set(mergePainted(base, raw, steps));
     showTip(step, v);
-  }
-
-  // Gemaltes in die Kurve setzen. Ein einzelner Punkt biegt sie, ein gemaltes Stück lässt den Rest daneben, wie er war.
-  function merged(base, raw) {
-    const painted = simple([...raw].sort((a, b) => a[0] - b[0]));
-    const lo = painted[0][0], hi = painted.at(-1)[0];
-    const before = base.filter(([x]) => x < lo), after = base.filter(([x]) => x > hi);
-    if (hi > lo) {
-      if (lo >= 1 && before.at(-1)[0] < lo - 1) before.push([lo - 1, curveAt(base, lo - 1)]);
-      if (hi <= steps - 1 && after[0][0] > hi + 1) after.unshift([hi + 1, curveAt(base, hi + 1)]);
-    }
-    return [...before, ...painted, ...after];
   }
 
   plot.addEventListener('pointerdown', (e) => {
@@ -226,6 +220,19 @@ export function curveLane({ effect, steps, vars, get, start, set, done }) {
 
   new ResizeObserver(() => { if (el.isConnected) { measure(); paint(); } }).observe(cells[0]);
   return { el, cells, paint };
+}
+
+// Gemaltes (Map: Step -> Wert) in die Kurve setzen. Ein einzelner Punkt biegt sie, ein gemaltes Stück lässt den Rest daneben, wie er war.
+// steps: Ende der Kurve, Infinity = ohne festes Ende.
+export function mergePainted(base, raw, steps) {
+  const painted = simple([...raw].sort((a, b) => a[0] - b[0]));
+  const lo = painted[0][0], hi = painted.at(-1)[0];
+  const before = base.filter(([x]) => x < lo), after = base.filter(([x]) => x > hi);
+  if (hi > lo) {
+    if (lo >= 1 && before.at(-1)[0] < lo - 1) before.push([lo - 1, curveAt(base, lo - 1)]);
+    if (hi <= steps - 1 && !(after[0]?.[0] <= hi + 1)) after.unshift([hi + 1, curveAt(base, hi + 1)]);
+  }
+  return [...before, ...painted, ...after];
 }
 
 // Gemalte Werte auf wenige Punkte bringen, die man danach gut greifen kann (Douglas-Peucker).

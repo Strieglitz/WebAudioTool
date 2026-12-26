@@ -1057,7 +1057,7 @@ export const CHECKS = {
       const bad = [];
       for (const speed of [1 / 16, 1 / 3, 0.7, 1, 1.5, 3, 7, 16]) {
         for (const [from, to] of [[0, 4], [1, 4]]) {
-          const song = { tempo: 150, bausteine: { a: normalize({ steps: 4, pattern: { kick: [1, 1, 1, 1] } }) }, clips: [] };
+          const song = { tempo: 150, tracks: [], bausteine: { a: normalize({ steps: 4, pattern: { kick: [1, 1, 1, 1] } }) }, clips: [] };
           resolveAll(song);
           const got = [];
           const player = new Player({ play: (id, t, v, tune, fx, until, skip) => { if (!skip) got.push(t); }, silence() {} }, song);
@@ -3724,6 +3724,171 @@ export const CHECKS = {
       await page.waitForFunction(() => document.querySelector('#song-msg').textContent.includes('importiert'));
     } finally { await rm(dir, { recursive: true }); }
     assert.equal(await page.$$eval('#song-list > *', (all) => all.length), songs + 1, 'der importierte Song fehlt in der Liste');
+  },
+
+  'Effekt-Kurven auf einer Ebene malen, ändern und löschen': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const kick = { steps: 64, instruments: ['kick'], pattern: { kick: Array.from({ length: 64 }, (_, i) => (i % 4 ? 0 : 1)) } };
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 3, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }, { id: 'e2', name: 'Ebene 2' }],
+        bausteine: { a: { name: 'Oben', color: '#ff4d6d', ...kick }, b: { name: 'Unten', color: '#4dabf7', ...kick } },
+        clips: [0, 16, 32, 48].flatMap((start) => [{ track: 'e1', baustein: 'a', start }, { track: 'e2', baustein: 'b', start }]),
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song), { once: true });
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const before = await savedOnce(page);
+    const fx = (id) => page.click(`.track-head[data-id="${id}"] .track-fx`);
+    const track = async (i = 0) => (await saved(page)).tracks[i];
+    const lane = '.track-lane[data-lane="e1"]';
+    // Stelle in der Spur: Takt (ab 0) und Höhe (0 = unten, 1 = oben).
+    const at = (bar, level) => page.evaluate((sel, b, v) => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelector(sel).getBoundingClientRect();
+      const bars = Number(window.barsShown || 64);
+      return [c.left + (b / bars) * c.width, h.bottom - 9 - v * (h.height - 18)];
+    }, lane, bar, level);
+    const fits = () => page.evaluate(() => Math.abs(document.querySelector('#timeline').getBoundingClientRect().bottom - document.querySelector('.sound-head').getBoundingClientRect().bottom) < 2);
+    const drag = async (from, ...to) => {
+      await page.mouse.move(...await at(...from));
+      await page.mouse.down();
+      for (const p of to) await page.mouse.move(...await at(...p), { steps: 12 });
+      await page.mouse.up();
+    };
+    // Wie viele Punkte dieser Farbe sind in der Ebene (nicht in der Spur) zu sehen?
+    const line = (rgb) => page.$eval('#timeline', (c, want) => {
+      const k = c.width / c.getBoundingClientRect().width;
+      const d = c.getContext('2d').getImageData(0, 80 * k, c.width, 40 * k).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (want.every((v, j) => Math.abs(d[i + j] - v) < 25)) n++;
+      return n;
+    }, rgb);
+    // Der Song ist 16 Takte lang, gezeigt wird genau er.
+    await page.evaluate(() => { window.barsShown = 16; });
+    assert.equal((await saved(page)).songBars, 16);
+
+    // Aufklappen allein ändert nichts am Klang, und die zweite Ebene rutscht passend nach unten.
+    await fx('e1');
+    await page.waitForSelector(lane);
+    assert.ok(await fits(), 'Kopf und Zeitleiste enden nicht auf gleicher Höhe');
+    const { tracks, ...rest } = await saved(page), { tracks: _, ...restBefore } = before;
+    assert.deepEqual(rest, restBefore, 'Aufklappen hat den Song verändert');
+    assert.deepEqual(tracks[0], { id: 'e1', name: 'Ebene 1', fxLane: 'filter' });
+
+    // Volume malen: ab Takt 5 bis 9 ausblenden. Bausteine bleiben liegen, nichts wird ausgewählt.
+    await page.select(`${lane} .lane-pick`, 'volume');
+    await drag([4, 1], [8, 0]);
+    let points = (await track()).fxCurves.volume;
+    const value = (pts, step) => page.evaluate(async (p, s) => (await import('./js/live-fx.js')).curveAt(p, s), pts, step);
+    assert.equal(points[0][0], 0);
+    assert.ok(await value(points, 32) === 1 && await value(points, 128) === 0, `Kurve: ${JSON.stringify(points)}`);
+    assert.ok(Math.abs(await value(points, 96) - 0.5) < 0.1, `in der Mitte: ${JSON.stringify(points)}`);
+    assert.ok(points.length < 8, `${points.length} Punkte für einen geraden Strich`);
+    assert.deepEqual((await saved(page)).clips, before.clips, 'beim Malen haben sich Bausteine bewegt');
+    assert.ok(await page.$eval('#selbar', (el) => el.hidden), 'beim Malen wurde etwas ausgewählt');
+
+    // Undo und Redo.
+    await ctrl(page, 'z');
+    assert.equal((await track()).fxCurves, undefined, 'Undo nimmt den Strich nicht zurück');
+    await ctrl(page, 'y');
+    assert.deepEqual((await track()).fxCurves.volume, points);
+
+    // Ein Klick setzt genau einen Punkt auf einen Takt, er lässt sich ziehen und mit Doppelklick löschen.
+    await page.select(`${lane} .lane-pick`, 'filter');
+    await page.mouse.click(...await at(8.02, 0));
+    points = (await track()).fxCurves.filter;
+    assert.deepEqual(points, [[0, 0], [128, -1], [256, 0]]);
+    await wait(500); // sonst zählt der nächste Klick als Doppelklick
+    await drag([8, 0], [12, 0.25]);
+    points = (await track()).fxCurves.filter;
+    assert.equal(points.length, 3);
+    assert.ok(points[1][0] === 192 && Math.abs(points[1][1] + 0.5) < 0.05, `gezogen: ${JSON.stringify(points)}`);
+    await wait(500);
+    await page.mouse.click(...await at(12, 0.25), { count: 2 });
+    assert.deepEqual(Object.keys((await track()).fxCurves), ['volume'], 'der gelöschte Punkt hinterlässt eine leere Kurve');
+    await page.mouse.click(...await at(8, 0));
+    await page.click(`${lane} .lane-del`);
+    assert.deepEqual(Object.keys((await track()).fxCurves), ['volume'], '„Kurve löschen“ geht nicht');
+
+    // Fester Wert über den Regler.
+    await page.select(`${lane} .lane-pick`, 'room');
+    await page.$eval(`${lane} input`, (el) => { el.value = 40; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.deepEqual((await track()).fx, { room: 0.4 });
+
+    // Zugeklappt liegt die Kurve als Linie über den Bausteinen, eingeklappt nicht. Nach dem Neuladen ist alles noch da.
+    const volume = [0xff, 0xb8, 0x4d];
+    const open = await line(volume);
+    await fx('e1');
+    await wait(100);
+    assert.equal(await page.$(lane), null);
+    assert.ok(await fits());
+    assert.ok(await line(volume) > open + 200, `keine Linie über den Bausteinen: ${open}, ${await line(volume)}`);
+    const kept = await track();
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual(await track(), kept);
+    assert.ok(await page.$eval('.track-head[data-id="e1"]', (el) => el.classList.contains('has-fx')));
+    await page.click('.track-head[data-id="e1"] .track-fold');
+    assert.ok(await fits());
+    await page.hover('.track-head[data-id="e1"]');
+    await fx('e1');
+    assert.ok(await page.$(lane), 'FX klappt eine eingeklappte Ebene nicht auf');
+    assert.equal((await track()).closed, undefined);
+
+    // Unter der Spur trifft die Maus noch die richtige Ebene.
+    const [x, y] = await page.$eval('.track-head[data-id="e2"]', (el) => { const r = el.getBoundingClientRect(); return [r.right + 60, r.top + 38]; });
+    await page.mouse.click(x, y);
+    assert.ok((await text(page, '#sel-info')).includes('Unten'));
+  },
+
+  'Effekte einer Ebene sind beim Abspielen, in der Auswahl und im Export zu hören': async (page) => {
+    const got = await page.evaluate(async () => {
+      const { Player } = await import('./js/player.js');
+      const { Sound } = await import('./js/sounds.js');
+      const { bounceSong } = await import('./js/bounce.js');
+      const { fxPath } = await import('./js/live-fx.js');
+      const data = await import('./js/data.js');
+      const name = data.importSong(JSON.stringify({
+        tempo: 120, songBars: 64, nextId: 9, sections: [],
+        tracks: [{ id: 'e1', name: 'Ebene 1', fx: { drive: 0.2 }, fxCurves: { volume: [[64, 1], [128, 0], ['kaputt', 1]], quatsch: [[0, 1]] }, fxLane: 'gibt es nicht' }, { id: 'e2', name: 'Ebene 2' }],
+        bausteine: {
+          a: { name: 'A', color: '#ff4d6d', steps: 16, pattern: { kick: [1] } },
+          b: { name: 'B', color: '#4d6dff', steps: 16, notes: [{ sound: 'sub', p: 0, s: 0, len: 128 }] },
+          c: { name: 'C', color: '#6dff4d', steps: 16, pattern: { snare: [1] } },
+        },
+        // Kick auf jedem Takt, in Takt 9 bis 16 dazu eine Snare auf der anderen Ebene.
+        clips: [...Array.from({ length: 12 }, (_, i) => ({ track: 'e1', baustein: 'a', start: i * 4 })), ...Array.from({ length: 4 }, (_, i) => ({ track: 'e2', baustein: 'c', start: 34 + i * 4 }))],
+      }), 'Test');
+      const song = data.loadSong(name);
+      const tracks = structuredClone(song.tracks);
+      // Was der Player an einem Step an den Klang schickt: Werte zu Beginn.
+      const at = (step, mode, prepare = () => {}) => {
+        const out = [];
+        const player = new Player({ play: (id, t, g, tune, fx) => out.push([id, fx ? fxPath(fx, 1)[0].volume : 1, fx?.drive || 0]) }, song);
+        player.mode = mode;
+        prepare(player);
+        player._schedule(step, 0);
+        return out;
+      };
+      const planned = [at(0, 'song'), at(96, 'song'), at(136, 'song'),
+        at(0, 'clips', (p) => { p.clipLoop = p._clipLoop([song.clips[6]]); }), at(96, 'song', (p) => { p.solo = 'e1'; })];
+      // Ein langer Ton wird während des Klangs leiser.
+      const sound = new Sound();
+      const measure = async (clips) => {
+        const { sides, rate } = await bounceSong({ ...song, clips }, sound);
+        return (from, to) => sides[0].slice(from * rate, to * rate).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      };
+      const kicks = await measure(song.clips);
+      const tone = await measure([{ track: 'e1', baustein: 'b', start: 16 }]);
+      return { tracks, planned, kicks: [0, 4, 6, 7, 9].map((bar) => kicks(bar * 2, bar * 2 + 0.3)), snare: kicks(17, 17.3), tone: [tone(8.5, 9), tone(12, 12.5), tone(15, 15.5)] };
+    });
+    assert.deepEqual(got.tracks, [{ id: 'e1', name: 'Ebene 1', fx: { drive: 0.2 }, fxCurves: { volume: [[0, 1], [64, 1], [128, 0]] } }, { id: 'e2', name: 'Ebene 2' }]);
+    assert.deepEqual(got.planned, [[['kick', 1, 0.2]], [['kick', 0.5, 0.2]], [['snare', 1, 0]], [['kick', 0.5, 0.2]], [['kick', 0.5, 0.2]]]);
+    const [first, last, half, less, gone] = got.kicks;
+    assert.ok(first > 0.3 && last > first * 0.8 && half < last * 0.8 && less < half * 0.8 && gone < 0.001, `Kicks: ${got.kicks}`);
+    assert.ok(got.snare > 0.1, 'die andere Ebene wird mit leiser');
+    assert.ok(got.tone[1] < got.tone[0] * 0.8 && got.tone[2] < got.tone[1] * 0.6, `langer Ton: ${got.tone}`);
   },
 
   'Song als WAV exportieren': async (page) => {

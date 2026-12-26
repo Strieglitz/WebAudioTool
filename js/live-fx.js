@@ -59,6 +59,7 @@ const stack = ({ both, rest }, x, y) => (rest ? x * y : both ? x + y : 1 - (1 - 
 // ---------- Kurven ----------
 
 // Aufräumen: sortiert, im erlaubten Bereich, und immer mit einem Punkt ganz am Anfang und ganz am Ende.
+// steps: Infinity für Kurven ohne festes Ende (auf Ebenen, der Song wächst ja mit).
 export function cleanCurves(curves, steps) {
   const out = {};
   for (const { key, both } of CURVE_FX) {
@@ -71,7 +72,7 @@ export function cleanCurves(curves, steps) {
     if (!at.size) continue;
     const points = [...at].sort((a, b) => a[0] - b[0]);
     if (points[0][0] > 0) points.unshift([0, points[0][1]]);
-    if (points.at(-1)[0] < steps) points.push([steps, points.at(-1)[1]]);
+    if (steps !== Infinity && points.at(-1)[0] < steps) points.push([steps, points.at(-1)[1]]);
     out[key] = points;
   }
   return Object.keys(out).length ? out : undefined;
@@ -153,7 +154,7 @@ export const fxText = (fx) => LIVE_FX.filter(({ key }) => fx?.[key]).map((e) => 
 
 // Farben der benutzten Effekte als Streifen.
 export function fxStripes(fx) {
-  const used = LIVE_FX.filter(({ key }) => fx?.[key]), w = 100 / used.length;
+  const used = CURVE_FX.filter(({ key }) => fx?.[key]), w = 100 / used.length;
   return `linear-gradient(to right, ${used.map((e, i) => `${e.color} ${i * w}% ${(i + 1) * w}%`).join(', ')})`;
 }
 

@@ -6,7 +6,8 @@ import { INSTRUMENTS } from './instruments.js';
 import { STEPS_PER_BEAT } from './data.js';
 import { cutOf, placeSteps, speedOf, volumeOf } from './placement.js';
 import { tuneKey } from './tune.js';
-import { fxKey, paceFx, skipFx } from './live-fx.js';
+import { combineFx, fxKey, paceFx, skipFx } from './live-fx.js';
+import { trackFxAt } from './track-fx.js';
 
 const LOOKAHEAD = 0.12; // Sekunden im Voraus planen
 const TICK_MS = 25;
@@ -156,22 +157,25 @@ export class Player {
     };
     const notes = new Map(); // Bass/Synth-Töne, die hier anfangen (doppelte nur einmal)
     // Alles spielen, was von diesem Baustein in den aktuellen Step fällt. local = Steps seit seinem Start.
-    // cut: der gespielte Ausschnitt { from, to }, in Steps des Bausteins.
-    const add = (b, local, speed, vol, cut = { from: 0, to: b.steps }) => {
+    // cut: der gespielte Ausschnitt { from, to }, in Steps des Bausteins. clip: liegt er auf einer Ebene, kommen deren Effekte dazu.
+    const add = (b, local, speed, vol, cut = { from: 0, to: b.steps }, clip = null) => {
       // Eine Stelle kann auch mitten in einem Step anfangen (z. B. hinter einer mit Tempo 3), dann ist local erst negativ.
       // Die Grenzen liegen einen Hauch früher, damit Rundungsfehler keinen Schlag verschlucken oder verdoppeln.
       const start = cut.from + local * speed, from = Math.max(start, cut.from) - 1e-5, to = Math.min(start + speed, cut.to) - 1e-5;
       if (to <= from) return;
       const until = cut.to < b.steps ? (cut.to - start) / speed : Infinity;
       const atOf = (s) => Math.max(0, Math.round(((s - start) / speed) * 1e4) / 1e4);
+      // Die Kurven der Ebene zählen ab dem Anfang vom Song. at: Stelle in diesem Step.
+      const track = clip && this.song.tracks.find((t) => t.id === clip.track);
+      const onTrack = (fx, at) => (track ? combineFx(fx, trackFxAt(track, clip.start * STEPS_PER_BEAT + local + at)) : fx);
       const noteAt = (n, gone) => {
-        const note = { sound: n.sound, p: n.p, len: (n.len - gone) / speed, vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: paceFx(skipFx(n.fx, gone), speed), until, owner };
+        const note = { sound: n.sound, p: n.p, len: (n.len - gone) / speed, vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: onTrack(paceFx(skipFx(n.fx, gone), speed), atOf(n.s + gone)), until, owner };
         const key = `${note.sound}|${note.p}|${note.len}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`;
         if (note.vol > 0 && !(notes.get(key)?.until >= until)) notes.set(key, note);
       };
       for (let i = Math.max(0, Math.floor(from)); i < to && i < b.steps; i++) {
         for (const h of b.hitsAt[i] || []) {
-          if (h.s >= from && h.s < to) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, paceFx(h.fx, speed), until);
+          if (h.s >= from && h.s < to) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, onTrack(paceFx(h.fx, speed), atOf(h.s)), until);
         }
         for (const n of b.notesAt[i] || []) {
           if (n.s >= from && n.s < to) noteAt(n, 0);
@@ -182,7 +186,7 @@ export class Player {
       for (const h of b.hits) {
         if (h.s >= from) break;
         const gone = cut.from - h.s;
-        hitAt(h.id, atOf(cut.from), h.v * vol, h.tune, paceFx(skipFx(h.fx, gone), speed), until, gone / speed);
+        hitAt(h.id, atOf(cut.from), h.v * vol, h.tune, onTrack(paceFx(skipFx(h.fx, gone), speed), atOf(cut.from)), until, gone / speed);
       }
       for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > cut.from + 1e-5) noteAt(n, cut.from - n.s);
     };
@@ -196,14 +200,14 @@ export class Player {
       owner = CLIPS;
       // Die Schleife kann auch mitten in einem Step enden (z. B. bei Tempo 3), dann fängt in ihm schon die nächste Runde an.
       for (let at = step % len; at > -1; at -= len) {
-        for (const c of items) if (bausteine[c.baustein]) add(bausteine[c.baustein], at - c.at, speedOf(c), volumeOf(c), cutOf(this.song, c));
+        for (const c of items) if (bausteine[c.baustein]) add(bausteine[c.baustein], at - c.at, speedOf(c), volumeOf(c), cutOf(this.song, c), c);
       }
     } else {
       const muted = new Set(this.song.tracks.filter((t) => t.muted).map((t) => t.id));
       for (const clip of clips) {
         if (this.solo ? clip.track !== this.solo : muted.has(clip.track)) continue;
         owner = trackOwner(clip.track);
-        add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cutOf(this.song, clip));
+        add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cutOf(this.song, clip), clip);
       }
       owner = null;
       // Sound-Ebene: einzelne Schläge direkt im Song.
