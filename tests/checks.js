@@ -2027,6 +2027,65 @@ export const CHECKS = {
     assert.deepEqual(files, { kick: { until: 0.2, skip: 0.1, fit: 0 }, clap: { until: null, skip: 0.1, fit: 0.3 }, stab: { dur: 0.125, fit: 0.5 } });
   },
 
+  'Töne mit Strg und Ziehen kopieren': async (page) => {
+    await synthBaustein(page, 'Rave-Stab');
+    await wait(500); // die Länge wird beim Öffnen gemessen
+    const at = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    const mid = async (row, s) => { const c = await (await page.$(at(row, s))).boundingBox(); return [c.x + c.width * 0.4, c.y + c.height / 2]; };
+    const drag = async (stops, key) => {
+      if (key) await page.keyboard.down(key);
+      await page.mouse.move(...await mid(...stops[0]));
+      await page.mouse.down();
+      for (const stop of stops.slice(1)) await page.mouse.move(...await mid(...stop), { steps: 6 });
+      await page.mouse.up();
+      if (key) await page.keyboard.up(key);
+    };
+    const notes = async () => (await savedBaustein(page)).notes;
+    const spots = async () => (await notes()).map((n) => [n.s, n.p]);
+    // Ein gestauchter Ton mit krummer Länge.
+    await drag([[7, 1], [7, 2]]);
+    await press(page, 'Stauchen', '.ed-sec-notes');
+    const edge = await (await page.$(at(7, 2))).boundingBox();
+    await page.mouse.move(edge.x + edge.width - 2, edge.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + edge.width * 0.5, edge.y + 10, { steps: 4 });
+    await page.mouse.up();
+    const [first] = await notes();
+    assert.ok(first.len % 1 && first.fit, `nicht krumm gestaucht: ${JSON.stringify(first)}`);
+
+    // Strg und Klick löscht nichts. Zur Seite gezogen entsteht genau eine Kopie mit derselben Länge.
+    await drag([[7, 1]], 'Control');
+    assert.deepEqual(await notes(), [first]);
+    await drag([[7, 1], [7, 8]], 'Alt');
+    assert.deepEqual(await notes(), [first, { ...first, s: 8 }]);
+    // Schräg, und man hört sie. Über einen anderen Ton hinweg gezogen, bleibt der heil.
+    await hears(page, 'Kopie', () => drag([[7, 1], [7, 8], [5, 12]], 'Control'));
+    const all = await notes();
+    assert.deepEqual(all.slice(0, 2), [first, { ...first, s: 8 }]);
+    assert.equal(all.length, 3);
+    assert.ok(all[2].s === 12 && all[2].p > first.p && all[2].fit === first.fit);
+    // Zurück auf den Anfang gezogen: keine Kopie. Ein Rückgängig nimmt die ganze Kopie zurück.
+    await drag([[7, 1], [9, 4], [7, 1]], 'Control');
+    assert.deepEqual(await notes(), all);
+    await ctrl(page, 'z');
+    assert.deepEqual(await notes(), all.slice(0, 2));
+    await ctrl(page, 'y');
+    assert.deepEqual(await notes(), all);
+
+    // Mehrere markierte zusammen: Am rechten Rand bleiben die Abstände gleich, danach sind die Kopien markiert.
+    await drag([[4, 7], [9, 14]]);
+    await drag([[7, 8], [9, 15]], 'Control');
+    const copied = await notes();
+    assert.equal(copied.length, 5);
+    assert.deepEqual(copied.map((n) => n.s), [1, 8, 11, 12, 15]);
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await notes(), all, 'nach dem Kopieren sind nicht die Kopien markiert');
+    // Ohne Strg wird weiter verschoben.
+    await drag([[7, 1], [8, 1]]);
+    assert.equal((await spots()).length, 3);
+    assert.ok((await notes())[0].p < first.p);
+  },
+
   'Neue Töne haben gleich die volle Länge des Sounds': async (page) => {
     await synthBaustein(page, 'Sub-Bass');
     const click = (row, s) => page.click(`.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`);
