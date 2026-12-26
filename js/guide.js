@@ -92,6 +92,14 @@ const SECTIONS = [
       ['„M“ unter dem Namen', 'Mute: Ebene stumm / wieder an, auch während der Song läuft. Stumme Ebenen sind blass'],
       ['✕ unter dem Namen', 'Ebene löschen (erscheint, wenn die Maus darauf steht)'],
     ] },
+    { name: 'Effekte auf Ebenen', rows: [
+      ['„FX“ unter dem Namen', 'Klappt unter der Ebene eine Spur für Effekte auf und wieder zu. Sie gelten für alles auf dieser Ebene, zusätzlich zu den Effekten in den Bausteinen'],
+      ['Auswahl links in der Spur', 'Welcher Effekt. ● heißt: ist an. Mehrere gleichzeitig gehen, die anderen Kurven sieht man blass dahinter'],
+      ['Regler links in der Spur', 'Überall gleich stark. Doppelklick: aus'],
+      ['In die Spur malen', 'Verlauf über den Song. Klicken setzt einen Punkt, Punkte lassen sich ziehen, Doppelklick löscht einen. Punkte rasten ein, je näher herangezoomt, desto feiner, mit Strg auf Sechzehntel'],
+      ['Linien über den Bausteinen', 'Ist die Spur zu, siehst du dort die Kurven dieser Ebene'],
+      ['Bausteine verschieben', 'Die Kurve bleibt an ihrer Stelle im Song. Soll ein Effekt mitwandern, leg ihn in den Baustein'],
+    ] },
     { name: 'Sound-Ebene', rows: [
       ['► Sounds', 'Sound-Ebene aufklappen, ▼ Sounds klappt sie wieder ein'],
       ['✎', 'Bearbeiten an / aus. Nur dann setzen und löschen Klicks einzelne Schläge direkt im Song. Vorher hineinzoomen, Ziehen malt mehrere'],

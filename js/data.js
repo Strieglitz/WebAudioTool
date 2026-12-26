@@ -18,6 +18,7 @@
 //   - andere Bausteine (children: [{ baustein, start in Beats, lane }]). Das sind nur Referenzen,
 //     ein Baustein kann also auch Bausteine enthalten, die wieder Bausteine enthalten.
 // Alte Songs mit getrennten Sorten (kind 'drum', 'synth', 'kombi') werden beim Laden umgewandelt.
+// Eine Ebene ist { id, name }, dazu muted (stumm), closed (eingeklappt) und ihre Effekte (siehe track-fx.js).
 // Ein Clip ist eine Referenz auf einen Baustein an einer Stelle in einer Ebene.
 // Ändert man den Baustein, ändern sich alle Clips (und alle Kombis) mit, weil sie nur auf ihn zeigen.
 // Clips und enthaltene Bausteine dürfen eigene Werte für Lautstärke und Tempo haben (siehe placement.js).
@@ -30,6 +31,7 @@
 import { cleanSections } from './sections.js';
 import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
 import { blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
+import { cleanTrackFx } from './track-fx.js';
 import { isNewer, listLibrary, soundMeta, waveOf } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
@@ -308,6 +310,7 @@ function hydrate(raw) {
   for (const b of Object.values(song.bausteine)) normalize(b);
   tintSolos(song);
   song.clips = song.clips.filter((c) => song.bausteine[c.baustein]).map(cleanProps);
+  song.tracks.forEach(cleanTrackFx);
   growSong(song);
   // Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Gespeichert als Liste der Schritte.
   const total = song.roomBars * STEPS_PER_BAR;

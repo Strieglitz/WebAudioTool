@@ -20,6 +20,7 @@ import { lengthFactor, tuneText } from './tune.js';
 import { SectionPanel } from './section-panel.js';
 import { addSectionAt, removeSection, sectionColor, sectionText } from './sections.js';
 import { Player, trackOwner } from './player.js';
+import { laneHead, laneOpen, setTrackCurve, trackStripes, usedFx } from './track-fx.js';
 import { Guide } from './guide.js';
 import { Reference } from './reference.js';
 import { KitPanel } from './kit-panel.js';
@@ -180,10 +181,24 @@ function renderHeads() {
     head.appendChild(title);
     const tools = document.createElement('div');
     tools.className = 'track-tools';
-    tools.append(trackPlay(t), trackMute(t, head));
+    tools.append(trackPlay(t), trackMute(t, head), trackFx(t));
     if (song.tracks.length > 1) tools.append(trackDelete(t));
     head.append(tools);
+    // Eingeklappt sind die Knöpfe versteckt, dann zeigt ein bunter Streifen unten, dass Effekte an sind.
+    head.classList.toggle('has-fx', usedFx(t).length > 0);
+    head.style.setProperty('--fxs', trackStripes(t));
     heads.appendChild(head);
+    if (laneOpen(t)) heads.appendChild(laneHead(t, {
+      onEffect: (key) => { t.fxLane = key; layoutChanged(); },
+      onValue: () => {
+        const used = usedFx(t).length > 0;
+        head.classList.toggle('has-fx', used);
+        head.style.setProperty('--fxs', trackStripes(t));
+        timeline.requestDraw();
+        saveSoon();
+      },
+      onRemove: () => { setTrackCurve(t, t.fxLane, null); layoutChanged(); },
+    }));
   }
   const add = document.createElement('button');
   add.type = 'button';
@@ -269,6 +284,28 @@ function trackMute(t, head) {
   });
   show();
   return mute;
+}
+
+// FX-Knopf einer Ebene: klappt darunter die Spur für ihre Effekte auf und zu.
+function trackFx(t) {
+  const fx = document.createElement('button'), open = laneOpen(t);
+  fx.type = 'button';
+  fx.className = 'mini-btn track-fx';
+  fx.classList.toggle('open', open);
+  fx.textContent = 'FX';
+  const used = usedFx(t).map((e) => e.name).join(', ');
+  fx.title = `${open ? 'Effekt-Spur zuklappen' : 'Effekte auf die ganze Ebene legen, auch als Kurve'}${used ? `\nAn: ${used}` : ''}`;
+  fx.setAttribute('aria-expanded', String(open));
+  fx.setAttribute('aria-label', `Effekte auf ${t.name}`);
+  fx.addEventListener('click', () => {
+    if (open) delete t.fxLane;
+    else {
+      t.fxLane ||= usedFx(t)[0]?.key || 'filter';
+      delete t.closed;
+    }
+    layoutChanged();
+  });
+  return fx;
 }
 
 // Löschen-Knopf einer Ebene. Liegt etwas darauf, muss man zweimal klicken.
@@ -534,6 +571,7 @@ const timeline = new Timeline({
   onViewChange: () => sectionPanel?.place(),
   onOpen: (id) => openEditor(id),
   onChange: changed,
+  onLane: () => { renderHeads(); changed(); },
   onPreview: (id) => { if (!player.playing) sound.play(id); },
   onSelect: () => renderSelection(),
 });

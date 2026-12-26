@@ -59,10 +59,20 @@ body {
 .track-fold { flex: none; width: 18px; height: 22px; margin: 0 3px 0 -9px; padding: 0; font: inherit; font-size: 10px; line-height: 1; color: #9aa3b8; background: none; border: none; cursor: pointer; }
 .track-fold:hover { color: #ffffff; }
 .track-head .track-name { max-width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; }
-.track-tools { display: flex; align-items: center; gap: 6px; }
-:is(.track-play, .track-mute) { width: 24px; height: 22px; font-size: 12px; font-weight: 600; }
+.track-tools { display: flex; align-items: center; gap: 3px; }
+:is(.track-play, .track-mute, .track-fx) { width: 23px; height: 22px; font-size: 12px; font-weight: 600; }
 .track-play.on { color: #10121a; background: #7ee0a1; border-color: #7ee0a1; }
 .track-play:disabled { opacity: 0.35; cursor: default; }
+.track-fx { font-size: 11px; padding-bottom: 2px; }
+.track-fx.open { color: #ffffff; border-color: #e6e9f0; }
+.has-fx .track-fx { background: var(--fxs) bottom / 100% 3px no-repeat #1c2029; }
+.track-head.closed.has-fx::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--fxs); }
+/* Effekt-Spur: links der Kopf, die Kurve selbst zeichnet die Zeitleiste. */
+.track-lane { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 0 0.6rem; background: #12151b; border-bottom: 1px solid #1f2330; border-left: 3px solid var(--fc); }
+.lane-pick { width: 100%; padding: 2px; font: inherit; font-size: 12px; font-weight: 600; color: var(--fc); background: #1c2029; border: 1px solid #3a4152; border-radius: 4px; }
+.track-lane input { width: 100%; margin: 0; accent-color: var(--fc); }
+.lane-value { font-size: 12px; color: #c7cddb; }
+.lane-del { padding: 0.2rem 0.3rem; font-size: 11px; white-space: nowrap; }
 .track-head.muted-row .track-name { opacity: 0.45; }
 .track-del { margin-left: auto; opacity: 0; }
 .track-head:hover .track-del, .track-del:focus-visible, .track-del.danger { opacity: 1; }
@@ -72,7 +82,7 @@ body {
 .track-head.closed { position: relative; }
 .closed .track-tools { position: absolute; right: 0; top: 0; bottom: 0; gap: 3px; padding: 0 5px; background: #13161d; opacity: 0; pointer-events: none; }
 .closed .track-tools:is(:has(.on), :has(:focus-visible)), .track-head.closed:hover .track-tools { opacity: 1; pointer-events: auto; }
-.closed :is(.track-play, .track-mute) { width: 20px; height: 18px; font-size: 11px; }
+.closed :is(.track-play, .track-mute, .track-fx) { width: 20px; height: 18px; font-size: 11px; }
 .closed .track-del { display: none; }
 .track-add {
   display: block;
