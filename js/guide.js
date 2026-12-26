@@ -140,7 +140,10 @@ const SECTIONS = [
     { name: 'Drums', rows: [
       ['Leeres Kästchen anklicken', 'Schlag setzen. Weiterziehen malt mehrere auf einmal'],
       ['Klick auf einen Schlag', 'Auswählen. Unten erscheinen die Klang-Regler nur für ihn. Mit `Shift` mehrere auswählen, `Entf` löscht sie, `Esc` hebt die Auswahl auf'],
-      ['`Shift` + ziehen, oder neben dem Raster anfangen', 'Kasten aufziehen, alle Schläge darin auswählen'],
+      ['`Shift` + ziehen, oder neben dem Raster anfangen', 'Kasten aufziehen, alle Schläge darin auswählen. Geht über Drums und Töne zusammen'],
+      ['Schlag ziehen', 'Verschieben, zur Seite oder auf eine andere Drum. Alles Ausgewählte geht mit, auch Töne von Bass und Synth. `↑` `↓` geht auch'],
+      ['`Strg` oder `Alt` halten und einen Schlag ziehen', 'Kopie an eine andere Stelle legen. Klang, Effekte und Länge kommen mit. Sind mehrere ausgewählt, werden alle kopiert'],
+      ['Beim Ziehen an den Rand', 'Lange Bausteine scrollen mit'],
       ['Rechtsklick auf einen Schlag', 'Löschen. Mit gedrückter rechter Taste ziehen löscht mehrere'],
       ['Klick auf den Namen links', 'Sound anhören'],
     ] },

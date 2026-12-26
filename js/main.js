@@ -113,7 +113,7 @@ function showStep(text) {
   };
   const clips = keep(timeline.selection, song.clips, fresh.clips);
   const parts = fresh.bausteine[editor.id] && keep(editor.childSel, editor.baustein.children, fresh.bausteine[editor.id].children);
-  const marks = parts && editor.marksFor(fresh.bausteine[editor.id].notes);
+  const marks = parts && editor.marksFor(fresh.bausteine[editor.id]);
   if (player.mode === 'baustein' && !fresh.bausteine[player.bausteinId]) player.stop();
   sectionPanel.close();
   fresh.roomBars = Math.max(fresh.roomBars, song.roomBars); // sonst spränge die Ansicht, wenn sie weit hinten steht
