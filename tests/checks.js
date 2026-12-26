@@ -1703,6 +1703,7 @@ export const CHECKS = {
     assert.ok((await savedBaustein(page)).notes.every((n) => n.p === p), 'die Tonhöhe hat sich verändert');
     // Ein Klick wählt aus, auch am Rand. Ein Rechtsklick entfernt den Ton, in der Mitte und am Rand.
     await click(4, 0.4, 'left');
+    await scrolled(page); // die Regler gehen auf, die Seite rutscht
     await click(15, 0.95, 'left');
     await scrolled(page);
     assert.deepEqual(await lengths(), [[2, 8], [10, 6]], 'Klick auf einen Ton verändert ihn');
@@ -2171,6 +2172,161 @@ export const CHECKS = {
     await move(note(6, 9));
     await page.mouse.up();
     assert.deepEqual(await spots(), [0, 9]);
+  },
+
+  'Schläge mit dem Kasten markieren, ziehen und mit Strg kopieren': async (page) => {
+    // Wie bei Gabor: 8 Takte, eine einzige Zeile mit einem eigenen Sound, in den ersten zwei Takten auf jedem Beat ein Schlag.
+    await press(page, 'Neuer Baustein', '#library');
+    await page.$eval('#editor input[type=file]', (el, wav) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Schlag.wav', { type: 'audio/wav' }));
+      el.files = data.files;
+      el.dispatchEvent(new Event('change'));
+    }, sineWav(44100, 0.3).toString('base64'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Schlag')));
+    await page.select('.ed-len select', '128');
+    await scrolled(page);
+    const cell = (s, row = 2) => `.ed-drums .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    const at = async (sel, fy = 0.4) => { const c = await (await page.$(sel)).boundingBox(); return [c.x + c.width * 0.4, c.y + c.height * fy]; };
+    const drag = async (from, to, key) => {
+      if (key) await page.keyboard.down(key);
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...to, { steps: 10 });
+      await page.mouse.up();
+      if (key) await page.keyboard.up(key);
+      await scrolled(page);
+    };
+    const state = async () => { const { pattern, hitSizes, hitTunes, hitFx } = await savedBaustein(page); return { pattern, hitSizes, hitTunes, hitFx }; };
+    const hits = async (key) => { const p = (await state()).pattern; return (p[key ?? Object.keys(p).find((k) => k.startsWith('smp'))] || []).flatMap((v, s) => (v ? [s] : [])); };
+    const marked = () => page.$$eval('.ed-drums .cell.marked', (all) => all.length);
+    const beats = [0, 4, 8, 12, 16, 20, 24, 28];
+    for (const s of beats) await page.click(cell(s));
+    assert.deepEqual(await hits(), beats);
+
+    // Der zweite Schlag klingt anders und ist kürzer.
+    await page.click(cell(4));
+    await page.$eval('.ed-dock [data-key="hard"]', (el) => { el.value = '0.5'; el.dispatchEvent(new Event('input')); });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await scrolled(page);
+    const grip = await (await page.$$('.ed-drums .sound-block-grip'))[1].boundingBox();
+    const end = await (await page.$(cell(4))).boundingBox();
+    await drag([grip.x + grip.width - 2, grip.y + 10], [end.x + end.width, grip.y + 10]);
+    const own = await state(), smp = Object.keys(own.hitTunes)[0];
+    assert.ok(own.hitTunes[smp][4] && own.hitSizes[smp][4], 'der Schlag hat keinen eigenen Klang');
+
+    // Der Kasten kommt von oben und streift die einzige Zeile nur.
+    await drag(await at('.ed-drums .ed-num:nth-child(32)'), await at(cell(0), 0.15));
+    assert.equal(await marked(), 8, 'der Kasten trifft die flache Zeile nicht');
+    // Ziehen verschiebt, mit Strg entsteht eine Kopie. Alles, was zum Schlag gehört, kommt mit.
+    await drag(await at(cell(8)), await at(cell(40)), 'Control');
+    const twice = [...beats, ...beats.map((s) => s + 32)];
+    assert.deepEqual(await hits(), twice, 'Kopieren geht nicht');
+    let now = await state();
+    assert.deepEqual(now.hitTunes[smp][36], own.hitTunes[smp][4]);
+    assert.deepEqual(now.hitSizes[smp], { 4: own.hitSizes[smp][4], 36: own.hitSizes[smp][4] });
+    assert.equal(await marked(), 8, 'nach dem Kopieren sind nicht die Kopien markiert');
+    assert.equal((await page.$$('.ed-drums .sound-block.marked')).length, 8, 'das Bild der Klang-Datei verdeckt die Markierung');
+    await ctrl(page, 'z');
+    assert.deepEqual(await state(), own, 'Kopieren ist nicht ein Schritt');
+    await drag(await at('.ed-drums .ed-num:nth-child(32)'), await at(cell(0), 0.15));
+    await drag(await at(cell(8)), await at(cell(10)));
+    assert.deepEqual(await hits(), beats.map((s) => s + 2), 'Verschieben geht nicht');
+    now = await state();
+    assert.deepEqual(Object.keys(now.hitTunes[smp]), ['6']);
+    // Hinweg geschoben und zurück ist alles wie vorher, und Rückgängig behält die Auswahl.
+    await ctrl(page, 'z');
+    assert.deepEqual(await state(), own);
+    assert.equal(await marked(), 8);
+
+    // Am Rand scrollt das Raster mit, die Kopie landet auch dort, wo man vorher nicht hinsah.
+    const left = () => page.$eval('.ed-drums', (el) => el.parentElement.scrollLeft);
+    const wrap = await (await page.$('.ed-sec-drums .ed-grid-wrap')).boundingBox();
+    assert.equal(await left(), 0);
+    await page.keyboard.down('Control');
+    const from = await at(cell(28));
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(wrap.x + wrap.width - 3, from[1], { steps: 10 });
+    await page.waitForFunction(() => { const w = document.querySelector('.ed-drums').parentElement; return w.scrollLeft >= w.scrollWidth - w.clientWidth - 1; }, { timeout: 15000 });
+    const spot = await at(cell(124));
+    await page.mouse.move(...spot, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    assert.deepEqual(await hits(), [...beats, ...beats.map((s) => s + 96)], 'Kopieren über den sichtbaren Bereich hinaus geht nicht');
+  },
+
+  'Kasten über Drums und Töne: beides zusammen ziehen und kopieren': async (page) => {
+    await synthBaustein(page, 'Rave-Stab');
+    for (const name of ['Kick', 'Clap']) {
+      await page.click('.ed-add-btn');
+      await press(page, name, '.ed-adds');
+    }
+    await page.$eval('.ed-good input', (el) => { if (!el.checked) el.click(); });
+    await page.setViewport({ width: 1400, height: 1500 });
+    await scrolled(page);
+    const note = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    const hit = (row, s) => `.ed-drums .ed-row:nth-child(${row + 1}) .cell:nth-child(${s + 2})`;
+    const at = async (sel) => { const c = await (await page.$(sel)).boundingBox(); return [c.x + c.width * 0.4, c.y + c.height / 2]; };
+    const drag = async (from, to, key) => {
+      if (key) await page.keyboard.down(key);
+      await page.mouse.move(...await at(from));
+      await page.mouse.down();
+      await page.mouse.move(...await at(to), { steps: 12 });
+      await page.mouse.up();
+      if (key) await page.keyboard.up(key);
+      await scrolled(page);
+    };
+    const drums = async () => { const { pattern } = await savedBaustein(page); return ['kick', 'clap'].map((id) => (pattern[id] || []).flatMap((v, s) => (v ? [s] : []))); };
+    const notes = async () => (await savedBaustein(page)).notes.map((n) => [n.s, n.p]).sort((a, b) => a[0] - b[0]);
+    await page.click(hit(1, 0));
+    await page.click(hit(2, 2));
+    await drag(note(5, 1), note(5, 2));
+    const [[, p]] = await notes();
+    const start = [await drums(), await notes()];
+    assert.deepEqual(start, [[[0], [2]], [[1, p]]]);
+
+    await drag('.ed-drums .ed-num:nth-child(6)', note(6, 0));
+    // An einem Schlag gezogen kommt der Ton mit, an einem Ton gezogen kommen die Schläge mit.
+    await hears(page, 'kopierte Schläge und Töne', () => drag(hit(1, 0), hit(1, 4), 'Control'));
+    assert.deepEqual(await drums(), [[0, 4], [2, 6]]);
+    assert.deepEqual(await notes(), [[1, p], [5, p]]);
+    await drag(note(5, 5), note(4, 9), 'Alt');
+    assert.deepEqual(await drums(), [[0, 4, 8], [2, 6, 10]], 'die Schläge kommen nicht mit');
+    const [, , last] = await notes();
+    assert.ok(last[0] === 9 && last[1] > p, 'der Ton liegt falsch');
+    // Am rechten Rand bleiben die Abstände gleich.
+    await drag(note(4, 9), note(4, 15));
+    assert.deepEqual(await drums(), [[0, 4, 13], [2, 6, 15]]);
+    assert.equal((await notes())[2][0], 14);
+    for (let i = 0; i < 3; i++) await ctrl(page, 'z');
+    assert.deepEqual([await drums(), await notes()], start, 'Rückgängig nimmt nicht alles zusammen zurück');
+
+    // Esc mit gedrückter Maustaste bricht beides ab.
+    await page.mouse.click(...await at('.ed-drums .ed-num:nth-child(14)'));
+    await drag('.ed-drums .ed-num:nth-child(6)', note(6, 0));
+    await page.mouse.move(...await at(hit(1, 0)));
+    await page.mouse.down();
+    await page.mouse.move(...await at(hit(1, 7)), { steps: 8 });
+    assert.deepEqual(await drums(), [[7], [9]]);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual([await drums(), await notes()], start);
+
+    // Einen Schlag allein auf die andere Drum ziehen, die Regler gehen mit. Darüber hinweg geschoben löscht nichts.
+    await page.mouse.click(...await at('.ed-drums .ed-num:nth-child(14)'));
+    await page.click(hit(1, 0));
+    await scrolled(page);
+    await page.$eval('.ed-dock [data-key="hard"]', (el) => { el.value = '0.5'; el.dispatchEvent(new Event('input')); });
+    await drag(hit(1, 0), hit(2, 2));
+    assert.deepEqual(await drums(), [[], [2]]);
+    assert.ok((await savedBaustein(page)).hitTunes.clap[2], 'der eigene Klang bleibt liegen');
+    assert.match(await page.$eval('.ed-dock', (el) => el.textContent), /Clap.*nur der Schlag auf/s);
+    await drag(hit(2, 2), hit(2, 6));
+    assert.deepEqual(await drums(), [[], [2, 6]], 'der Schlag darunter ist weg');
+    await page.keyboard.press('ArrowUp');
+    assert.deepEqual(await drums(), [[6], [2]], 'Pfeiltaste geht bei Schlägen nicht');
   },
 
   'Klick wählt Töne und Schläge aus, Rechtsklick löscht sie': async (page) => {
