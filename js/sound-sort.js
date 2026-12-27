@@ -3,7 +3,7 @@
 
 const SORT_KEY = 'webaudiotool.soundSort';
 
-// up/down: was zuerst kommt, aufsteigend und absteigend. start: was der erste Klick nimmt, fehlt = up.
+// up/down: was zuerst kommt, aufsteigend und absteigend. start: womit die Sortierung anfängt, fehlt = up.
 const SORTS = {
   added: { up: 'Älteste zuerst', down: 'Neueste zuerst' },
   color: { up: 'Nach Farbton, von Rot bis Pink, Weiß und Grau am Ende', down: 'Nach Farbton umgekehrt, Weiß und Grau zuerst' },
@@ -41,28 +41,24 @@ export function sortSounds(sounds, by, down) {
 // onSort und onFilter melden, dass sich Reihenfolge oder Suchtext geändert haben.
 export function soundSort({ root, onSort, onFilter }) {
   const input = root.querySelector('input'), clear = root.querySelector('.own-clear'), count = root.querySelector('.own-count');
-  const buttons = [...root.querySelectorAll('[data-sort]')];
+  const select = root.querySelector('.own-sorts select'), turn = root.querySelector('.own-dir');
   let [by, dir] = (localStorage.getItem(SORT_KEY) || '').split(' ');
   if (!Object.hasOwn(SORTS, by)) by = 'added';
   let down = dir === 'down';
 
-  const labels = buttons.map((b) => b.textContent);
-  const show = () => buttons.forEach((b, i) => {
-    const on = b.dataset.sort === by, { up, down: back, start } = SORTS[b.dataset.sort];
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', String(on));
-    b.textContent = on ? `${labels[i]} ${down ? '↓' : '↑'}` : labels[i];
-    b.title = on ? `${down ? back : up}. Noch ein Klick dreht die Reihenfolge um.` : start === 'down' ? back : up;
-  });
-  for (const b of buttons) {
-    b.addEventListener('click', () => {
-      down = b.dataset.sort === by ? !down : SORTS[b.dataset.sort].start === 'down';
-      by = b.dataset.sort;
-      localStorage.setItem(SORT_KEY, `${by} ${down ? 'down' : 'up'}`);
-      show();
-      onSort();
-    });
-  }
+  const show = () => {
+    const { up, down: back } = SORTS[by];
+    select.value = by;
+    turn.textContent = down ? '↓' : '↑';
+    turn.title = `${down ? back : up}. Ein Klick dreht die Reihenfolge um.`;
+  };
+  const change = () => {
+    localStorage.setItem(SORT_KEY, `${by} ${down ? 'down' : 'up'}`);
+    show();
+    onSort();
+  };
+  select.addEventListener('change', () => { by = select.value; down = SORTS[by].start === 'down'; change(); });
+  turn.addEventListener('click', () => { down = !down; change(); });
   show();
 
   const query = () => input.value.trim().toLocaleLowerCase('de');

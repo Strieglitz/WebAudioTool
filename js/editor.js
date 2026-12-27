@@ -509,12 +509,12 @@ export class Editor {
       pick.className = 'btn small ghost';
       pick.title = 'Einen deiner eigenen Sounds als Zeile in diesen Baustein nehmen';
       pick.add(new Option('Meine Sounds…', ''));
-      // Nach Ordnern, wie in der Bibliothek. Ohne Ordner ist es eine einfache Liste.
+      // Nach Ordnern, wie in der Bibliothek. Gibt es keine, ist es eine einfache Liste.
       for (const { folder, sounds: inside } of byFolder(free)) {
         const options = inside.map((x) => coloredOption({ name: '◆ ' + x.name, color: x.color || '' }, x.id));
         if (!listFolders().length) { pick.append(...options); continue; }
         const box = document.createElement('optgroup');
-        box.label = folder ? folder.name : 'Ohne Ordner';
+        box.label = folder.name;
         box.append(...options);
         pick.append(box);
       }

@@ -101,27 +101,30 @@
       <span class="muted">Klicken zum Anhören, in die Zeitleiste oder in einen offenen Baustein ziehen zum Benutzen</span>
     </div>
     <div id="sound-tabs" class="sound-tabs"></div>
-    <div id="own-folders" class="own-folders" role="group" aria-label="Ordner für eigene Sounds" hidden></div>
     <div id="own-bar" class="own-bar" hidden>
-      <div class="own-sorts" role="group" aria-label="Eigene Sounds sortieren">
-        <span class="muted">Sortieren:</span>
-        <button class="btn small ghost" type="button" data-sort="added">Hinzugefügt</button>
-        <button class="btn small ghost" type="button" data-sort="color">Farbe</button>
-        <button class="btn small ghost" type="button" data-sort="name">Name</button>
-        <button class="btn small ghost" type="button" data-sort="length">Länge</button>
-        <button class="btn small ghost" type="button" data-sort="song">Im Song</button>
+      <div class="own-row">
+        <div id="own-path" class="own-path"></div>
+        <button id="sound-rec" class="btn small ghost" type="button" title="Mit dem Mikrofon etwas einsprechen oder reinsingen">● Aufnehmen</button>
+        <button id="sound-upload" class="btn small ghost" type="button" title="Klang-Dateien (WAV, MP3, OGG …) in die Bibliothek legen. Du kannst sie auch auf diesen Bereich ziehen.">↑ Hochladen</button>
+        <div class="own-sorts">
+          <select aria-label="Eigene Sounds sortieren">
+            <option value="added">Sortieren: Hinzugefügt</option>
+            <option value="color">Sortieren: Farbe</option>
+            <option value="name">Sortieren: Name</option>
+            <option value="length">Sortieren: Länge</option>
+            <option value="song">Sortieren: Im Song</option>
+          </select>
+          <button class="btn small ghost own-dir" type="button" aria-label="Reihenfolge umdrehen"></button>
+        </div>
+        <div class="own-search">
+          <span class="own-count muted" role="status"></span>
+          <input type="text" placeholder="Alle Ordner durchsuchen" aria-label="Eigene Sounds nach Namen filtern" autocomplete="off" spellcheck="false">
+          <button class="mini-btn own-clear" type="button" title="Suche leeren (Escape)" aria-label="Suche leeren" hidden>✕</button>
+        </div>
       </div>
-      <div class="own-search">
-        <input type="text" placeholder="Name suchen" aria-label="Eigene Sounds nach Namen filtern" autocomplete="off" spellcheck="false">
-        <button class="mini-btn own-clear" type="button" title="Suche leeren (Escape)" aria-label="Suche leeren" hidden>✕</button>
-        <span class="own-count muted" role="status"></span>
-      </div>
-      <div id="own-picked" class="own-picked" hidden>
-        <b role="status"></b>
-        <span class="muted">Zieh eine davon auf einen Ordner, die anderen kommen mit.</span>
-        <button class="mini-btn" type="button" title="Markierung aufheben" aria-label="Markierung aufheben">✕</button>
-      </div>
+      <div id="own-targets" class="own-row own-targets" role="group" aria-label="In einen Ordner legen" hidden></div>
     </div>
+    <div id="own-folders" class="own-folders" role="group" aria-label="Ordner für eigene Sounds" hidden></div>
     <div id="sound-msg" class="sound-msg muted" role="status"></div>
     <div id="sound-list" class="library-list"></div>
     <input id="sound-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff" multiple hidden>
@@ -145,6 +148,7 @@
 
   <aside id="guide" class="guide" aria-label="Guide" hidden></aside>
 
+  <div id="own-toast" class="own-toast" hidden><span role="status"></span><button type="button">Rückgängig</button></div>
   <div id="tooltip" class="tooltip" hidden></div>
   <div id="drag-ghost" class="drag-ghost" hidden></div>
 

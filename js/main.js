@@ -4,7 +4,7 @@ import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, 
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 import { soundSort } from './sound-sort.js';
-import { LOOSE, listFolders, soundFolders } from './sound-folders.js';
+import { HOME, LOOSE, UNSORTED, byFolder, folderIcon, listFolders, soundFolders } from './sound-folders.js';
 
 // Kurzer Hinweis, was im Baustein steckt: Drums, Töne, andere Bausteine.
 const kindText = (b) => {
@@ -786,11 +786,15 @@ async function placeFiles(files, { track, start }) {
   }
 }
 
-document.addEventListener('dragstart', (e) => { soundDrag = e.target.closest?.('.sound-card')?.dataset.id || null; });
-document.addEventListener('dragend', () => { soundDrag = null; setSoundGhost(null); });
+document.addEventListener('dragstart', (e) => {
+  soundDrag = e.target.closest?.('.sound-card')?.dataset.id || null;
+  setTimeout(ownFolders.renderTargets); // erst danach, Chrome bricht das Ziehen sonst ab
+});
+document.addEventListener('dragend', () => { soundDrag = null; setSoundGhost(null); ownFolders.renderTargets(); });
 document.addEventListener('dragover', (e) => {
   // Die Sounds stehen weiter unten auf der Seite: am oberen Rand hochscrollen, damit die Zeitleiste erreichbar ist.
-  if (soundDrag && e.clientY < 60) window.scrollBy(0, -20);
+  // Über den Ordnern, die dort beim Ziehen erscheinen, erst ganz am Rand, sonst rutschen sie unter der Maus weg.
+  if (soundDrag && e.clientY < (e.target.closest?.('.own-targets') ? 8 : 60)) window.scrollBy(0, -20);
 });
 songView.addEventListener('dragover', (e) => {
   if (!soundDrag && !dragsFiles(e)) return;
@@ -911,7 +915,7 @@ const recPanel = new RecPanel({
   getTempo: () => song.tempo,
   getBaustein: () => editor.baustein,
   onSave: saveRecording,
-  onLeave: () => soundNote('Deine Aufnahme ist noch nicht gespeichert. Sie wartet unter „Eigene Sounds“ bei „Sounds aufnehmen“, bis du die Seite schließt.'),
+  onLeave: () => soundNote('Deine Aufnahme ist noch nicht gespeichert. Sie wartet unter „Eigene Sounds“ bei „Aufnehmen“, bis du die Seite schließt.'),
 });
 
 // meta: gespeicherte Aufnahme oder Klang-Datei zum Ändern, fehlt = neue Aufnahme.
@@ -2153,17 +2157,20 @@ const ownBar = soundSort({
     if (!ownBar.filtering) soundList.style.minHeight = '';
     else if (!soundList.style.minHeight) soundList.style.minHeight = `${soundList.offsetHeight}px`;
     filterOwn();
+    toOwnTop();
   },
 });
 
-// Ordner: Jede Karte hat eine Auswahl dafür, und man kann sie auf einen Ordner ziehen.
-const ownFoldersBox = document.getElementById('own-folders');
-const pickedBox = document.getElementById('own-picked');
+// Ordner: Man geht hinein und sieht nur, was darin liegt. Karten zieht man in einen anderen.
 const picked = new Set(); // mit Strg angeklickte Sounds, sie wandern zusammen
-const withPicked = (id) => (picked.has(id) ? [...picked] : [id]);
 const ownFolders = soundFolders({
-  root: ownFoldersBox,
+  root: document.getElementById('own-folders'),
+  path: document.getElementById('own-path'),
+  row: ownBarBox.querySelector('.own-row'),
+  targets: document.getElementById('own-targets'),
   dragging: () => soundDrag && tabOf(soundDrag) === OWN_TAB,
+  marked: () => picked.size,
+  onUnmark: () => { picked.clear(); showPicked(); },
   suggest: (folders) => {
     const name = song.name.slice(0, NAME_MAX).trim(); // oft gibt es einen Ordner pro Track
     return folders.some((f) => f.name === name) ? 'Neuer Ordner' : name;
@@ -2174,59 +2181,98 @@ const ownFolders = soundFolders({
     soundList.style.minHeight = '';
     soundNote('');
     filterOwn();
+    toOwnTop();
   },
-  onChange: () => soundsChanged(),
-  onDropSounds: (folder) => {
-    const ids = withPicked(soundDrag);
-    soundDrag = null; // die gezogene Karte wird neu gezeichnet und meldet ihr Ende nicht mehr
-    putInFolder(ids, folder);
+  onChange: () => { hideOwnToast(); soundsChanged(); },
+  onDissolve: (folder, undo) => { soundsChanged(); ownToast(`Ordner „${folder.name}“ ist aufgelöst. Die Sounds darin liegen jetzt in „${UNSORTED.name}“.`, undo); },
+  onPut: (id) => putInFolder(takeMoving(), id),
+  onPutNew: () => {
+    for (const id of takeMoving()) picked.add(id);
+    showPicked();
+    ownFolders.askTarget();
   },
-  onNew: (folder) => {
-    if (picked.size) { putInFolder([...picked], folder.id); return; }
-    soundsChanged();
-    soundNote(`Ordner „${folder.name}" ist da. Zieh Karten darauf oder wähl ihn unten auf der Karte aus.`);
+  onNew: (folder, undo) => {
+    if (picked.size) putInFolder([...picked], folder.id, undo); else { hideOwnToast(); soundsChanged(); }
   },
 });
 
-function putInFolder(ids, id) {
-  moveToFolder(ids, id);
-  picked.clear();
-  keepScroll(soundsChanged);
-  const what = ids.length > 1 ? `${ids.length} Sounds liegen` : `„${findSound(ids[0]).name}" liegt`;
-  const folder = listFolders().find((f) => f.id === id);
-  soundNote(folder ? `✓ ${what} jetzt im Ordner „${folder.name}".` : `✓ ${what} jetzt in keinem Ordner mehr.`);
+// Die Leiste bleibt beim Scrollen oben stehen. Wer von weit unten sucht oder einen Ordner öffnet, soll den Anfang sehen.
+function toOwnTop() {
+  const hidden = ownBarBox.getBoundingClientRect().bottom - soundMsg.getBoundingClientRect().top;
+  if (hidden > 0) window.scrollBy(0, -hidden);
 }
+
+// Die Sounds, die gerade wandern: der gezogene, mit den markierten zusammen, wenn er dazugehört.
+function takeMoving() {
+  const ids = soundDrag && !picked.has(soundDrag) ? [soundDrag] : [...picked];
+  soundDrag = null; // die gezogene Karte wird neu gezeichnet und meldet ihr Ende nicht mehr
+  picked.clear();
+  return ids;
+}
+
+// undo: stellt den Stand davor wieder her, fehlt = nur diese Sounds zurücklegen.
+function putInFolder(ids, id, undo) {
+  const before = new Map(listLibrary().map((meta) => [meta.id, ownFolders.folderOf(meta)]));
+  ids = ids.filter((x) => before.has(x) && before.get(x) !== id);
+  picked.clear();
+  if (ids.length) moveToFolder(ids, id);
+  keepScroll(soundsChanged);
+  if (!ids.length) return;
+  const what = ids.length > 1 ? `${ids.length} Sounds liegen` : `„${findSound(ids[0]).name}“ liegt`;
+  const folder = listFolders().find((f) => f.id === id) || UNSORTED;
+  ownToast(`${what} jetzt in „${folder.name}“.`, undo || (() => { for (const x of ids) moveToFolder([x], before.get(x)); }));
+}
+
+// Meldung unten am Bildrand, mit der sich das Aufräumen kurz zurücknehmen lässt.
+const ownToastBox = document.getElementById('own-toast');
+let ownUndo = null, ownToastTimer = 0;
+function ownToast(text, undo) {
+  clearTimeout(ownToastTimer);
+  ownUndo = undo;
+  ownToastBox.firstElementChild.textContent = text;
+  ownToastBox.hidden = false;
+  ownToastTimer = setTimeout(hideOwnToast, 8000);
+}
+function hideOwnToast() { ownToastBox.hidden = true; ownUndo = null; }
+ownToastBox.querySelector('button').addEventListener('click', () => {
+  ownUndo?.();
+  hideOwnToast();
+  keepScroll(soundsChanged);
+});
 
 function showPicked() {
   for (const card of ownCards()) card.classList.toggle('picked', picked.has(card.dataset.id));
-  pickedBox.hidden = !picked.size;
-  pickedBox.firstElementChild.textContent = `${picked.size} markiert`;
-}
-pickedBox.querySelector('button').addEventListener('click', () => { picked.clear(); showPicked(); });
-
-// Auswahl auf der Karte: In welchem Ordner liegt der Sound?
-function folderSelect(meta) {
-  const select = document.createElement('select');
-  select.className = 'card-folder';
-  select.title = 'In welchem Ordner liegt der Sound?';
-  select.setAttribute('aria-label', `Ordner von ${meta.name}`);
-  select.add(new Option('Ohne Ordner', ''));
-  for (const f of listFolders()) select.add(coloredOption(f, f.id));
-  select.value = ownFolders.folderOf(meta) ?? '';
-  select.addEventListener('click', (e) => e.stopPropagation());
-  select.addEventListener('change', () => putInFolder(withPicked(meta.id), select.value || null));
-  return select;
+  ownFolders.renderTargets();
 }
 
 const ownCards = () => [...soundList.querySelectorAll('.sound-card')];
 const ownColor = (meta) => meta.color || SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id, meta.kit).color) || OWN_COLOR;
 const sortedOwn = (own) => ownBar.sort(own.map((meta) => ({ id: meta.id, name: meta.name, color: ownColor(meta), seconds: ownSeconds.get(meta.id), uses: usesOf(meta.id), meta }))).map((s) => s.meta);
 
-// Vorhandene Karten umräumen, ohne sie neu zu zeichnen.
+// Vorhandene Karten umräumen, ohne sie neu zu zeichnen. Beim Suchen stehen die Treffer unter ihrem Ordner.
 function sortOwn() {
+  for (const head of soundList.querySelectorAll('.own-group')) head.remove();
   const before = ownCards(), cards = new Map(before.map((card) => [card.dataset.id, card]));
-  const after = sortedOwn(listLibrary()).map((meta) => cards.get(meta.id)).filter(Boolean);
+  const own = sortedOwn(listLibrary()).filter((meta) => cards.has(meta.id));
+  const groups = ownBar.filtering ? byFolder(own) : [{ sounds: own }];
+  const after = groups.flatMap((g) => g.sounds.map((meta) => cards.get(meta.id)));
   if (after.some((card, i) => card !== before[i])) soundList.append(...after);
+  if (!ownBar.filtering) return;
+  for (const { folder, sounds } of groups) {
+    const found = sounds.map((meta) => cards.get(meta.id)).filter((card) => !card.hidden);
+    if (found.length) found[0].before(groupHead(folder, found.length));
+  }
+}
+
+function groupHead(folder, count) {
+  const head = document.createElement('div'), name = document.createElement('button');
+  head.className = 'own-group';
+  name.type = 'button';
+  name.textContent = folder.name;
+  name.title = `${folder.name} öffnen`;
+  name.addEventListener('click', () => ownFolders.show(folder.id));
+  head.append(folderIcon(folder), name, String(count));
+  return head;
 }
 
 // Wie oft jeder Sound im Song vorkommt. Steht auf seiner Karte, sobald er zum Song gehört: unten als „✓ 5× im Song“.
@@ -2252,6 +2298,8 @@ function countSoon() {
 }
 
 function filterOwn() {
+  const empty = soundList.querySelector('.folder-empty');
+  if (!empty) return; // die Karten entstehen gerade erst, danach wird ohnehin gefiltert
   const own = new Map(listLibrary().map((meta) => [meta.id, meta]));
   let found = 0;
   ownFolders.searching = ownBar.filtering;
@@ -2261,9 +2309,13 @@ function filterOwn() {
     if (!card.hidden) found++;
   }
   ownBar.showCount(found, own.size);
-  const empty = soundList.querySelector('.folder-empty');
-  empty.hidden = found > 0 || ownBar.filtering || !own.size;
-  empty.textContent = ownFolders.target ? 'Hier liegt noch nichts. Was du jetzt aufnimmst oder hochlädst, landet in diesem Ordner.' : 'Alle Sounds liegen in Ordnern.';
+  empty.hidden = found > 0 || ownBar.filtering || ownFolders.isHome;
+  empty.textContent = !own.size ? 'Noch keine eigenen Sounds. Nimm etwas auf oder zieh Klang-Dateien hierher.'
+    : ownFolders.target ? 'Hier liegt noch nichts. Was du jetzt aufnimmst oder hochlädst, landet in diesem Ordner.' : 'Alles einsortiert.';
+  // Wo keine Karten zu sehen sind, gibt es nichts zu sortieren.
+  ownBarBox.querySelector('.own-sorts').hidden = !own.size || (ownFolders.isHome && !ownBar.filtering);
+  ownBarBox.querySelector('.own-search').hidden = !own.size;
+  sortOwn();
   showPicked();
 }
 
@@ -2283,18 +2335,24 @@ function renderSounds() {
     tab.classList.toggle('active', id === soundTab);
     tab.setAttribute('aria-pressed', String(id === soundTab));
     tab.textContent = `${name} ${count}`;
-    tab.addEventListener('click', () => setSoundTab(id));
+    tab.addEventListener('click', () => {
+      if (id === OWN_TAB && soundTab === OWN_TAB) ownFolders.show(HOME); // noch ein Klick: zurück zu allen Ordnern
+      else setSoundTab(id);
+    });
     soundTabs.appendChild(tab);
   }
   soundList.innerHTML = '';
   // Ein neuer Sound soll gleich zu sehen sein und nicht am Suchtext scheitern.
-  if (knownOwn && own.some((meta) => !knownOwn.has(meta.id))) ownBar.reset();
+  if (knownOwn && own.some((meta) => !knownOwn.has(meta.id))) {
+    ownBar.reset();
+    if (ownFolders.isHome) ownFolders.show(LOOSE);
+  }
   knownOwn = new Set(own.map((meta) => meta.id));
-  ownBarBox.hidden = ownFoldersBox.hidden = soundTab !== OWN_TAB || !own.length;
+  ownBarBox.hidden = soundTab !== OWN_TAB;
+  ownFolders.active = soundTab === OWN_TAB;
   for (const id of picked) if (!knownOwn.has(id)) picked.delete(id);
+  ownFolders.render();
   if (soundTab === OWN_TAB) {
-    ownFolders.render();
-    soundList.appendChild(addSoundCards());
     const empty = document.createElement('p');
     empty.className = 'folder-empty muted';
     soundList.appendChild(empty);
@@ -2419,7 +2477,7 @@ function ownCard(meta) {
     wave: () => ownWave(meta),
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
   });
-  card.title = 'Klicken: anhören · Strg + Klicken: mehrere für einen Ordner markieren · Farbpunkt: Farbe ändern · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
+  card.title = 'Klicken: anhören · In einen Ordner ziehen: verschieben · Strg + Klicken: mehrere markieren · Farbpunkt: Farbe ändern · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
   const source = DRUM_BY_ID[meta.base] || SYNTH_BY_ID[meta.base];
   if (meta.tune) {
     const tip = document.createElement('div');
@@ -2459,7 +2517,6 @@ function ownCard(meta) {
     if (editor.id) editor.render();
   });
   foot.appendChild(del);
-  if (listFolders().length) card.appendChild(folderSelect(meta));
   // Strg und Klick markiert, statt abzuspielen.
   card.addEventListener('click', (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.target.closest('button, input, select')) return;
@@ -2574,24 +2631,9 @@ function renameSoundCard(id) {
   input.addEventListener('blur', () => finish(true));
 }
 
-// Eigene Sounds dazuholen: aufnehmen oder hochladen. Steht vorn, damit es auch bei vielen Sounds gleich zu sehen ist.
-function addSoundCards() {
-  const box = document.createElement('div');
-  box.className = 'add-cards';
-  const add = (id, label, title, onClick) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.id = id;
-    button.className = 'card add-card';
-    button.textContent = label;
-    button.title = title;
-    button.addEventListener('click', onClick);
-    box.appendChild(button);
-  };
-  add('sound-rec', '● Sounds aufnehmen', 'Mit dem Mikrofon etwas einsprechen oder reinsingen', () => openRecorder());
-  add('sound-upload', '↑ Sounds hochladen', 'Klang-Dateien (WAV, MP3, OGG …) in die Bibliothek legen. Du kannst sie auch auf diesen Bereich ziehen.', () => soundFile.click());
-  return box;
-}
+// Eigene Sounds dazuholen: aufnehmen oder hochladen.
+document.getElementById('sound-rec').addEventListener('click', () => openRecorder());
+document.getElementById('sound-upload').addEventListener('click', () => soundFile.click());
 
 soundFile.addEventListener('change', () => {
   const files = [...soundFile.files];
