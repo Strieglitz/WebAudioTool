@@ -1,4 +1,4 @@
-// Ordner für die eigenen Sounds: die Übersicht aller Ordner, welcher gerade offen ist, und die Ablage beim Ziehen und Markieren.
+// Ordner für die eigenen Sounds: die Liste aller Ordner, immer zu sehen, und welcher gerade offen ist.
 // Jeder Sound liegt in genau einem Ordner. Wer in keinem selbst angelegten liegt, steht unter „Unsortiert“.
 // Ordner gehören wie die Sounds zur Bibliothek und gelten für alle Songs. In welchem ein Sound liegt, steht in seinem Eintrag (folder).
 // Songs wissen nichts davon, sie klingen also immer gleich, egal wie man aufräumt.
@@ -8,7 +8,7 @@ import { listLibrary, moveToFolder, NAME_MAX } from './samples.js';
 
 const FOLDERS_KEY = 'webaudiotool.soundFolders.v1';
 const OPEN_KEY = 'webaudiotool.soundFolder';
-export const HOME = 'all', LOOSE = 'none'; // die Übersicht aller Ordner, und „Unsortiert“
+export const LOOSE = 'none'; // steht für „Unsortiert“
 export const UNSORTED = { id: LOOSE, name: 'Unsortiert', color: '#aab2c5' };
 
 // [{ id, name, color }] in der Reihenfolge des Anlegens.
@@ -56,16 +56,16 @@ export function folderIcon(folder) {
   return icon;
 }
 
-// root: Übersicht der Ordner. path: zeigt, was offen ist. targets: Ablage, liegt beim Ziehen über der Leiste row und ersetzt sie beim Markieren.
+// root: Liste der Ordner. Ein Klick öffnet einen, Karten lassen sich darauf ziehen. path: Name des offenen Ordners.
 // onOpen: ein anderer Ordner ist offen. onChange: ein Ordner heißt anders. onDissolve(Ordner, undo): einer ist aufgelöst.
-// onPut(Ordner oder null): die gezogenen oder markierten Sounds sollen dorthin. onPutNew: in einen neuen, der noch keinen Namen hat.
-// onNew(Ordner, undo): ein neuer ist da. suggest() gibt einen Namen dafür.
-// dragging(): wird gerade ein eigener Sound gezogen? marked(): wie viele sind markiert? onUnmark: Markierung aufheben.
-export function soundFolders({ root, path, row, targets, onOpen, onChange, onDissolve, onPut, onPutNew, onNew, suggest, dragging, marked, onUnmark }) {
+// onPut(Kennung): die gezogenen Sounds sollen dorthin. onPutNew: in einen neuen, der noch keinen Namen hat.
+// onNew(Ordner, undo): ein neuer ist da. suggest() gibt einen Namen dafür. dragging(): wird gerade ein eigener Sound gezogen?
+export function soundFolders({ root, path, onOpen, onChange, onDissolve, onPut, onPutNew, onNew, suggest, dragging }) {
   let open = localStorage.getItem(OPEN_KEY) || LOOSE;
   let active = false, searching = false, naming = null; // naming: Eingabefeld für einen Namen, solange es offen ist
 
-  const current = () => (open === LOOSE || listFolders().some((f) => f.id === open) ? open : HOME);
+  const all = () => [UNSORTED, ...listFolders()];
+  const current = () => (listFolders().some((f) => f.id === open) ? open : LOOSE);
   const folderOf = (meta) => (listFolders().some((f) => f.id === meta.folder) ? meta.folder : null);
 
   function button(label, title, onClick, className = 'btn small ghost') {
@@ -87,7 +87,7 @@ export function soundFolders({ root, path, row, targets, onOpen, onChange, onDis
     input.setAttribute('aria-label', 'Name des Ordners');
     naming = input;
     at.replaceWith(input);
-    input.focus();
+    input.focus({ preventScroll: true });
     input.select();
     const finish = (save) => {
       if (naming !== input) return;
@@ -104,25 +104,24 @@ export function soundFolders({ root, path, row, targets, onOpen, onChange, onDis
     input.addEventListener('blur', () => finish(true));
   }
 
-  const askNew = (at) => askName(at, suggest(listFolders()), (name) => {
+  const askNew = () => askName(root.querySelector('.folder-add'), suggest(listFolders()), (name) => {
     const undo = remember();
     onNew(addFolder(name), undo);
   });
 
   function render() {
     if (naming) return; // nicht mitten im Tippen neu zeichnen
-    root.hidden = !active || searching || current() !== HOME;
+    root.hidden = !active;
     renderPath();
-    renderHome();
-    renderTargets();
+    renderList();
+    showDrag();
   }
 
   function renderPath() {
-    const title = document.createElement('strong');
-    const f = [UNSORTED, ...listFolders()].find((x) => x.id === current());
-    title.textContent = searching ? 'Suche' : f ? f.name : 'Eigene Sounds';
-    if (searching || !f) { path.replaceChildren(title); return; }
-    path.replaceChildren(button('← Eigene Sounds', 'Zurück zu allen Ordnern', () => show(HOME), 'btn small ghost folder-back'), folderIcon(f), title);
+    const title = document.createElement('strong'), f = all().find((x) => x.id === current());
+    title.textContent = searching ? 'Suche' : f.name;
+    if (searching) { path.replaceChildren(title); return; }
+    path.replaceChildren(folderIcon(f), title);
     if (f === UNSORTED) return;
     const pen = button('✎', 'Ordner umbenennen', () => askName(title, f.name, (name) => {
       writeFolders(listFolders().map((x) => (x.id === f.id ? { ...x, name } : x)));
@@ -133,52 +132,38 @@ export function soundFolders({ root, path, row, targets, onOpen, onChange, onDis
       const undo = remember();
       moveToFolder(listLibrary().filter((s) => s.folder === f.id).map((s) => s.id), null);
       writeFolders(listFolders().filter((x) => x.id !== f.id));
-      show(HOME);
+      show(LOOSE);
       onDissolve(f, undo);
     }, 'mini-btn folder-del');
     del.setAttribute('aria-label', `Ordner ${f.name} auflösen`);
     path.append(pen, del);
   }
 
-  function renderHome() {
+  function renderList() {
     const own = listLibrary();
-    root.replaceChildren(...[UNSORTED, ...listFolders()].map((f) => {
+    root.replaceChildren(...all().map((f) => {
       const name = document.createElement('b'), count = document.createElement('span');
+      const on = !searching && f.id === current();
       name.textContent = f.name;
       count.textContent = String(own.filter((s) => (folderOf(s) ?? LOOSE) === f.id).length);
-      const b = button(folderIcon(f), `${f.name} öffnen`, () => show(f.id), 'folder');
+      const b = button(folderIcon(f), `${f.name} öffnen · Karten hierher ziehen: hineinlegen`, () => show(f.id), 'folder');
       b.style.setProperty('--fc', f.color);
       b.dataset.folder = f.id;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
       b.append(name, ' ', count);
+      if (!on) takesSounds(b, () => onPut(f.id));
       return b;
     }));
-    const add = button('＋ Neuer Ordner', 'Ordner für eigene Sounds anlegen, zum Beispiel einen pro Track', () => askNew(add), 'folder folder-add');
+    const add = button('＋ Neuer Ordner', 'Ordner für eigene Sounds anlegen, zum Beispiel einen pro Track', askNew, 'folder folder-add');
+    takesSounds(add, onPutNew);
     root.append(add);
   }
 
-  // Ablage: alle Ordner außer dem offenen. Man zieht Karten darauf, oder markiert sie und klickt.
-  function renderTargets() {
-    if (naming) return;
-    const n = marked();
-    row.hidden = n > 0;
-    targets.hidden = !active || !(n || dragging());
-    targets.classList.toggle('float', !n);
-    if (targets.hidden) { targets.replaceChildren(); return; }
-    const label = document.createElement('span');
-    label.textContent = n ? `${n} markiert. Verschieben nach:` : 'Ablegen in:';
-    const here = searching ? null : current();
-    targets.replaceChildren(label, ...[UNSORTED, ...listFolders()].filter((f) => f.id !== here).map((f) => {
-      const b = target(folderIcon(f), f.color, () => onPut(f === UNSORTED ? null : f.id));
-      b.dataset.folder = f.id;
-      b.append(f.name);
-      return b;
-    }), target('＋ Neuer Ordner', '#8a93a8', onPutNew));
-    if (n) targets.append(button('✕ Abbrechen', 'Markierung aufheben', onUnmark));
-  }
+  // Beim Ziehen zeigen die Ordner, dass sie Karten annehmen.
+  function showDrag() { root.classList.toggle('dropping', !!dragging()); }
 
-  function target(label, color, put) {
-    const b = button(label, 'Karten hierher ziehen, oder markieren und klicken', put, 'target');
-    b.style.setProperty('--fc', color);
+  function takesSounds(b, put) {
     b.addEventListener('dragover', (e) => {
       if (!dragging()) return;
       e.preventDefault();
@@ -192,7 +177,6 @@ export function soundFolders({ root, path, row, targets, onOpen, onChange, onDis
       e.preventDefault();
       put();
     });
-    return b;
   }
 
   // keep: auch nach dem Neuladen noch offen.
@@ -204,18 +188,9 @@ export function soundFolders({ root, path, row, targets, onOpen, onChange, onDis
   }
 
   return {
-    render, renderTargets, show, folderOf,
-    // Nach dem Namen für einen neuen Ordner fragen, solange die Ablage offen ist.
-    askTarget() {
-      const at = document.createElement('span'), hint = document.createElement('span');
-      hint.className = 'muted';
-      hint.textContent = 'Enter legt den Ordner an, Escape bricht ab.';
-      targets.replaceChildren('Neuer Ordner:', at, hint);
-      askNew(at);
-    },
-    get isHome() { return current() === HOME; },
-    // Der offene Ordner, null in der Übersicht und bei „Unsortiert“. Neue Sounds landen darin.
-    get target() { const id = current(); return id === HOME || id === LOOSE ? null : id; },
+    render, showDrag, show, folderOf, askNew,
+    // Der offene Ordner, null bei „Unsortiert“. Neue Sounds landen darin.
+    get target() { const id = current(); return id === LOOSE ? null : id; },
     has(meta) { return (folderOf(meta) ?? LOOSE) === current(); },
     // Der Tab „Eigene Sounds“ ist offen.
     set active(on) { active = on; },
