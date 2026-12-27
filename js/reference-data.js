@@ -65,7 +65,7 @@ export const STYLES = [
     fits: [
       ['Kicks', 'Tek-Kick oder Punch-Kick. Für dreckiger: Schranz-Kick.'],
       ['Synths', 'Rave-Orgel, Rave-Stab, 8-Bit, Hard-Acid.'],
-      ['Stimme', 'Ein kurzer Ruf oder ein Film-Zitat kurz vor dem Taktende. Unter „Sounds aufnehmen“ kannst du ihn selbst einsprechen.'],
+      ['Stimme', 'Ein kurzer Ruf oder ein Film-Zitat kurz vor dem Taktende. Unter „Aufnehmen“ kannst du ihn selbst einsprechen.'],
       ['Finger weg von', 'langen Bässen. Der Bass muss weg sein, bevor die nächste Kick kommt.'],
     ],
     listen: ['Billx hardtek', 'Floxytek hardtek', 'Die Gebrüder Brett Moshpit'],
@@ -95,7 +95,7 @@ export const STYLES = [
     fits: [
       ['Kicks', 'Gabber-Kick, Hardcore-Kick oder Raw-Kick. Hier lohnt sich die meiste Zeit, auch im Baukasten.'],
       ['Synths', 'Hoover, Gabber-Lead, Screech, Sirene vor dem Drop.'],
-      ['Stimme', 'Gebrüllte Parolen am Taktende. Unter „Sounds aufnehmen“ selbst einbrüllen, dann Verzerrung drauf.'],
+      ['Stimme', 'Gebrüllte Parolen am Taktende. Unter „Aufnehmen“ selbst einbrüllen, dann Verzerrung drauf.'],
       ['Finger weg von', 'einem extra Bass unter der Kick. Beide zusammen werden nur Matsch.'],
     ],
     listen: ['Rotterdam Termination Source Poing', 'Neophyte Braincracking', '3 Steps Ahead gabber'],
@@ -126,7 +126,7 @@ export const STYLES = [
     fits: [
       ['Kicks', 'Punch-Kick oder 909-Kick. Wer es härter mag, nimmt die Gabber-Kick etwas leiser.'],
       ['Synths', 'Rave-Piano, Rave-Orgel, Supersaw, Pluck, Aaah-Stimmen.'],
-      ['Stimme', 'Langsam und lang gezogen singen, dann unter „Sounds aufnehmen“ den Startpunkt „Happy Hardcore“ wählen. Das macht sie hoch und schnell.'],
+      ['Stimme', 'Langsam und lang gezogen singen, dann unter „Aufnehmen“ den Startpunkt „Happy Hardcore“ wählen. Das macht sie hoch und schnell.'],
       ['Finger weg von', 'düsteren, krummen Tönen. „Nur passende Töne“ im Baustein anlassen.'],
     ],
     listen: ['Charly Lownoise & Mental Theo Wonderful Days', 'DJ Paul Elstak Rainbow in the Sky', 'Dune Hardcore Vibes'],
@@ -220,7 +220,7 @@ export const STYLES = [
     fits: [
       ['Kicks', 'Schranz-Kick, Raw-Kick oder Hard-Kick. Im Baukasten unter „Mehr Regler“ gibt es Zerhacken und Krach.'],
       ['Synths', 'Metall, Growl-Bass, Dub-Chord, Screech. Lieber Geräusche als Melodien.'],
-      ['Eigene Sounds', 'Topf, Heizung, Schlüsselbund: unter „Sounds aufnehmen“ aufnehmen und verzerren. Das klingt oft echter als jeder Synth.'],
+      ['Eigene Sounds', 'Topf, Heizung, Schlüsselbund: unter „Aufnehmen“ aufnehmen und verzerren. Das klingt oft echter als jeder Synth.'],
       ['Finger weg von', 'fröhlichen Melodien und zu viel Hall auf der Kick. Sonst wird alles zu Brei.'],
     ],
     listen: ['Ansome Copper', 'Perc Look What Your Love Has Done To Me', 'Regis industrial techno'],

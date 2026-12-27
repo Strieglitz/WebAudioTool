@@ -724,18 +724,36 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .sound-tip { flex: 1; margin-top: 0.4rem; font-size: 12px; line-height: 1.35; color: #aab2c5; }
 .sound-group { flex: 0 0 100%; margin: 0.4rem 0 -0.2rem; font-size: 13px; font-weight: 600; color: #9aa3b8; }
 .sound-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.6rem; }
-.own-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem; margin-bottom: 0.6rem; font-size: 12px; }
-.own-folders { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-bottom: 0.6rem; }
-.folder.colored { border-color: var(--fc); color: var(--fc); }
-.folder.colored.active, .folder.colored.active:hover { background: var(--fc); color: #10121a; }
-.folder.drop { outline: 2px dashed #ffffff; outline-offset: 2px; }
-.folder * { pointer-events: none; }
-.folder-name { width: 11rem; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #6f788d; border-radius: 5px; padding: 0.2rem 0.4rem; }
-.folder-del.danger { width: auto; padding: 0 0.4rem; border-color: #ff4d6d; color: #ff8fa3; }
-.folder-empty { flex: 0 0 100%; margin: 0; font-size: 13px; }
-.card-folder { width: 100%; margin-top: 0.4rem; font: inherit; font-size: 12px; color: #c7cddb; background: #1c2029; border: 1px solid #3a4152; border-radius: 5px; padding: 0.1rem 0.2rem; cursor: pointer; }
+/* Eigene Sounds: eine Leiste sagt, welcher Ordner offen ist. Beim Ziehen und Markieren wird sie zur Ablage, auch weit unten auf der Seite. */
+.own-bar { position: sticky; top: 0; z-index: 5; margin-bottom: 0.6rem; padding: 0.5rem 0; background: #0e1015; border-bottom: 1px solid #232733; font-size: 12px; }
+.own-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-height: 32px; }
+.own-path { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; max-width: 100%; }
+.own-path strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.own-path .mini-btn { flex: none; width: 24px; height: 22px; }
+.own-targets { font-size: 13px; }
+.own-targets.float { position: absolute; inset: 0 0 auto; padding: 0.5rem 0; background: #0e1015; border-bottom: 1px solid #232733; }
+.target { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 32px; font: inherit; font-weight: 600; color: #e6e9f0; background: color-mix(in srgb, var(--fc) 14%, #151820); border: 1px dashed var(--fc); border-radius: 6px; padding: 0.2rem 0.8rem; cursor: pointer; }
+.target:hover, .target.drop { color: #10121a; background: var(--fc); border-style: solid; }
+.target * { pointer-events: none; }
+:is(.target:hover, .target.drop) .folder-icon { background: #10121a; }
+.folder-icon { position: relative; flex: none; width: 18px; height: 13px; border-radius: 2px 4px 3px 3px; background: var(--fc); }
+.folder-icon::before { content: ''; position: absolute; left: 0; top: -3px; width: 9px; height: 5px; border-radius: 2px 2px 0 0; background: inherit; }
+.own-folders { display: grid; grid-template-columns: repeat(auto-fill, 184px); gap: 0.5rem 0.75rem; }
+.folder { display: flex; align-items: center; gap: 0.55rem; height: 40px; font: inherit; text-align: left; color: #e6e9f0; background: color-mix(in srgb, var(--fc) 16%, #151820); border: 1px solid color-mix(in srgb, var(--fc) 55%, transparent); border-radius: 7px; padding: 0 0.75rem; cursor: pointer; }
+.folder:hover { background: color-mix(in srgb, var(--fc) 34%, #151820); }
+.folder b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder span:last-child { color: #c7cddb; }
+.folder-add { --fc: #6f788d; color: #b9c0d0; background: transparent; border-style: dashed; }
+.folder-name { width: 100%; max-width: 184px; min-height: 32px; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #6f788d; border-radius: 5px; padding: 0.2rem 0.5rem; }
+.folder-empty { flex: 0 0 100%; margin: 0.6rem 0; font-size: 13px; }
+.own-group { flex: 0 0 100%; display: flex; align-items: center; gap: 0.5rem; margin: 0.4rem 0 -0.2rem; font-size: 13px; color: #9aa3b8; }
+.own-group button { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.own-toast { position: fixed; right: 1rem; bottom: 1rem; z-index: 45; display: flex; align-items: center; gap: 0.8rem; max-width: calc(100vw - 2rem); padding: 0.5rem 0.9rem; color: #10121a; background: #e6e9f0; border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65); }
+:is(.own-row, .own-sorts, .own-search, .own-folders, .own-toast)[hidden] { display: none; }
+.own-toast button { font: inherit; font-weight: 700; color: inherit; background: none; border: 0; padding: 0.2rem; text-decoration: underline; cursor: pointer; }
 .sound-card.picked { outline: 2px dashed #ffffff; outline-offset: 2px; }
-.own-sorts, .own-search, .own-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.own-sorts select { font: inherit; color: inherit; background: #1c2029; border: 1px solid #3a4152; border-radius: 6px; padding: 0.2rem 0.3rem; cursor: pointer; }
+.own-sorts, .own-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
 .own-search input { width: 13rem; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #3a4152; border-radius: 5px; padding: 0.25rem 0.5rem; }
 .sound-card .card-title { color: var(--c); }
 .sound-foot { display: flex; align-items: center; gap: 0.3rem; }
