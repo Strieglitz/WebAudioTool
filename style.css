@@ -737,6 +737,8 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 /* Alle Ordner, immer zu sehen: anklicken öffnet rechts den Inhalt, Karten lassen sich darauf ziehen. */
 .sounds-lib { user-select: none; -webkit-user-select: none; }
 .sounds-lib input { user-select: text; -webkit-user-select: text; }
+/* Unter den Karten ist immer Platz, um einen Kasten zu beginnen. */
+.sound-body.split .sound-main { min-height: 20rem; padding-bottom: 3rem; }
 .sound-body.split { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 1rem; align-items: start; }
 .own-folders { position: sticky; top: 0; z-index: 6; display: flex; flex-direction: column; gap: 0.35rem; max-height: 100vh; overflow-y: auto; padding: 0.5rem 0.25rem 0.5rem 0; background: #0e1015; }
 @media (max-width: 700px) {

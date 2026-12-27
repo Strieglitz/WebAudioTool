@@ -3321,6 +3321,86 @@ export const CHECKS = {
     assert.equal(JSON.stringify(await saved(page)), song, 'Aufräumen hat den Song geändert');
   },
 
+  'Eigene Sounds mit einem Kasten und mit Shift markieren': async (page) => {
+    await page.evaluate(() => {
+      localStorage.setItem('webaudiotool.sounds.v1', JSON.stringify(Array.from({ length: 40 }, (_, i) => ({ id: `smp_${i}`, name: `S${i}`, peak: 0.8, decay: 10, added: i, base: 'kick', tune: {} }))));
+      localStorage.setItem('webaudiotool.soundTab', 'own');
+    });
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 40);
+    const marked = () => page.$$eval('#sound-list .picked', (all) => all.map((c) => c.dataset.id.slice(4)).join(' '));
+    const rect = (i) => page.$eval(`[data-id="smp_${i}"]`, (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
+    const click = async (i, ...keys) => {
+      for (const k of keys) await page.keyboard.down(k);
+      await page.click(`[data-id="smp_${i}"] .card-curve`);
+      for (const k of keys) await page.keyboard.up(k);
+    };
+    // Von der Lücke links oben neben Karte a bis in die Mitte von Karte b.
+    const pull = async (a, b) => {
+      const from = await rect(a), to = await rect(b);
+      await page.mouse.move(from.l - 5, from.t - 5);
+      await page.mouse.down();
+      await page.mouse.move((to.l + to.r) / 2, (to.t + to.b) / 2, { steps: 5 });
+    };
+    await page.$eval('#own-bar', (el) => el.scrollIntoView());
+    await scrolled(page);
+    const perRow = await page.$$eval('#sound-list .sound-card', (all) => all.filter((c) => c.offsetTop === all[0].offsetTop).length);
+    assert.ok(perRow >= 4, `nur ${perRow} Karten pro Reihe`);
+    const p = perRow;
+
+    // Der Kasten markiert ohne Taste und ohne etwas abzuspielen. Ein neuer ersetzt die alte Markierung, mit Strg kommt er dazu.
+    await quiet(page, 'vor dem Kasten');
+    await pull(1, p + 2);
+    assert.ok(await page.$('.note-box'), 'der Kasten ist nicht zu sehen');
+    await page.mouse.up();
+    assert.equal(await page.$('.note-box'), null);
+    assert.equal(await marked(), `1 2 ${p + 1} ${p + 2}`);
+    assert.equal(await text(page, '#own-picked b'), '4 markiert');
+    await pull(0, 0);
+    await page.mouse.up();
+    assert.equal(await marked(), '0');
+    await page.keyboard.down('Control');
+    await pull(2, 2);
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    assert.equal(await marked(), '0 2');
+    await wait(300);
+    assert.ok(await page.evaluate(() => window.heard) < 0.001, 'der Kasten spielt einen Sound ab');
+
+    // Escape bricht ab, ein Klick daneben hebt auf.
+    await pull(1, 1);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.equal(await marked(), '0 2');
+    const first = await rect(0);
+    await page.mouse.click(first.l - 5, first.t - 5);
+    assert.equal(await marked(), '');
+    assert.ok(await page.$eval('#own-picked', (el) => el.hidden));
+
+    // Shift markiert alles dazwischen, in beide Richtungen, vom zuletzt angeklickten Sound an.
+    await click(3);
+    await click(1, 'Shift');
+    assert.equal(await marked(), '1 2 3');
+    await click(5, 'Shift');
+    assert.equal(await marked(), '3 4 5');
+    await click(0, 'Control');
+    assert.equal(await marked(), '0 3 4 5');
+    await click(1, 'Control', 'Shift');
+    assert.equal(await marked(), '0 1 3 4 5');
+
+    // Am unteren Rand scrollt die Seite mit.
+    await page.setViewport({ width: 1400, height: 500 });
+    await page.$eval('#own-bar', (el) => el.scrollIntoView());
+    await scrolled(page);
+    const { l, t } = await rect(0);
+    await page.mouse.move(l - 5, t - 5);
+    await page.mouse.down();
+    await page.mouse.move(l + 60, 480, { steps: 4 });
+    await page.waitForFunction(() => document.querySelector(`[data-id="smp_39"]`).getBoundingClientRect().bottom < innerHeight, { timeout: 8000 });
+    await page.mouse.up();
+    assert.equal((await marked()).split(' ').length, Math.ceil(40 / p), 'der Kasten reicht nicht bis unten');
+  },
+
   'Ordner und Sounds von früher bleiben, wie sie waren': async (page) => {
     await page.evaluate(() => {
       const sound = (id, name, folder) => ({ id, name, peak: 0.8, decay: 10, added: 1, ...(folder && { folder }) });
