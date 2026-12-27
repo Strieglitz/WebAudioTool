@@ -4,6 +4,7 @@ import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, 
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 import { soundSort } from './sound-sort.js';
+import { boxSelect } from './box-select.js';
 import { LOOSE, UNSORTED, byFolder, folderIcon, listFolders, soundFolders } from './sound-folders.js';
 
 // Kurzer Hinweis, was im Baustein steckt: Drums, Töne, andere Bausteine.
@@ -2162,7 +2163,8 @@ const ownBar = soundSort({
 });
 
 // Ordner: Links stehen alle, rechts nur, was im offenen liegt. Karten zieht man von rechts nach links.
-const picked = new Set(); // mit Strg angeklickte Sounds, sie wandern zusammen
+const picked = new Set(); // markierte Sounds, sie wandern zusammen
+let pickedFrom = null; // zuletzt angeklickter Sound: Shift + Klick markiert von hier an
 const ownFolders = soundFolders({
   root: document.getElementById('own-folders'),
   path: document.getElementById('own-path'),
@@ -2242,8 +2244,9 @@ ownToastBox.querySelector('button').addEventListener('click', () => {
 // Markierte Sounds: Statt der Leiste steht dort, was man mit ihnen tun kann.
 const pickedBox = document.getElementById('own-picked');
 const pickedTo = pickedBox.querySelector('select');
+const lightPicked = () => { for (const card of ownCards()) card.classList.toggle('picked', picked.has(card.dataset.id)); };
 function showPicked() {
-  for (const card of ownCards()) card.classList.toggle('picked', picked.has(card.dataset.id));
+  lightPicked();
   pickedBox.hidden = !picked.size;
   ownBarBox.querySelector('.own-row').hidden = picked.size > 0;
   pickedBox.firstElementChild.textContent = `${picked.size} markiert`;
@@ -2254,6 +2257,32 @@ pickedTo.addEventListener('change', () => {
   if (to === 'new') putInNew([...picked]); else if (to) putInFolder([...picked], to === LOOSE ? null : to);
 });
 pickedBox.querySelector('button').addEventListener('click', () => { picked.clear(); showPicked(); });
+
+const setPicked = (ids) => { picked.clear(); for (const id of ids) picked.add(id); };
+const shownIds = () => ownCards().filter((card) => !card.hidden).map((card) => card.dataset.id);
+
+// Strg + Klick: diesen dazu oder weg. Shift + Klick: alles vom zuletzt angeklickten bis hier, mit Strg zusätzlich zu den markierten.
+function pickCard(id, { shift, ctrl }) {
+  const ids = shownIds(), to = ids.indexOf(id), from = shift ? ids.indexOf(pickedFrom) : -1;
+  if (from >= 0) setPicked([...(ctrl ? picked : []), ...ids.slice(Math.min(from, to), Math.max(from, to) + 1)]);
+  else {
+    if (shift) picked.add(id); else if (!picked.delete(id)) picked.add(id);
+    pickedFrom = id;
+  }
+  showPicked();
+}
+
+// Kasten um Karten ziehen. Die Leiste wechselt erst am Ende, damit sich unterwegs nichts verschiebt.
+let pickedBefore = [], pickedBase = [];
+boxSelect({
+  area: soundSection,
+  not: '.sound-card, .own-folders, button, input, select',
+  on: () => soundTab === OWN_TAB,
+  cards: () => ownCards().filter((card) => !card.hidden),
+  onStart: (add) => { pickedBefore = [...picked]; pickedBase = add ? pickedBefore : []; setPicked(pickedBase); },
+  onBox: (cards) => { setPicked([...pickedBase, ...cards.map((card) => card.dataset.id)]); lightPicked(); },
+  onEnd: (keep) => { if (!keep) setPicked(pickedBefore); showPicked(); },
+});
 
 const ownCards = () => [...soundList.querySelectorAll('.sound-card')];
 const ownColor = (meta) => meta.color || SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id, meta.kit).color) || OWN_COLOR;
@@ -2481,7 +2510,7 @@ function ownCard(meta) {
     wave: () => ownWave(meta),
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
   });
-  card.title = 'Klicken: anhören · Links auf einen Ordner ziehen: verschieben · Strg + Klicken: mehrere markieren · Farbpunkt: Farbe ändern · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
+  card.title = 'Klicken: anhören · Links auf einen Ordner ziehen: verschieben · Kasten darum ziehen, Strg + Klicken oder Shift + Klicken: mehrere markieren · Farbpunkt: Farbe ändern · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
   const source = DRUM_BY_ID[meta.base] || SYNTH_BY_ID[meta.base];
   if (meta.tune) {
     const tip = document.createElement('div');
@@ -2521,12 +2550,13 @@ function ownCard(meta) {
     if (editor.id) editor.render();
   });
   foot.appendChild(del);
-  // Strg und Klick markiert, statt abzuspielen.
+  // Mit Strg oder Shift markiert ein Klick, statt abzuspielen.
   card.addEventListener('click', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.target.closest('button, input, select')) return;
+    if (e.target.closest('button, input, select')) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (!ctrl && !e.shiftKey) { pickedFrom = meta.id; return; }
     e.stopImmediatePropagation();
-    if (!picked.delete(meta.id)) picked.add(meta.id);
-    showPicked();
+    pickCard(meta.id, { shift: e.shiftKey, ctrl });
   }, true);
   const pen = document.createElement('button');
   pen.type = 'button';
