@@ -101,6 +101,9 @@
       <span class="muted">Klicken zum Anhören, in die Zeitleiste oder in einen offenen Baustein ziehen zum Benutzen</span>
     </div>
     <div id="sound-tabs" class="sound-tabs"></div>
+    <div class="sound-body">
+    <nav id="own-folders" class="own-folders" aria-label="Ordner für eigene Sounds" hidden></nav>
+    <div class="sound-main">
     <div id="own-bar" class="own-bar" hidden>
       <div class="own-row">
         <div id="own-path" class="own-path"></div>
@@ -122,11 +125,17 @@
           <button class="mini-btn own-clear" type="button" title="Suche leeren (Escape)" aria-label="Suche leeren" hidden>✕</button>
         </div>
       </div>
-      <div id="own-targets" class="own-row own-targets" role="group" aria-label="In einen Ordner legen" hidden></div>
+      <div id="own-picked" class="own-row own-picked" hidden>
+        <b role="status"></b>
+        <span class="muted">Zieh eine davon auf einen Ordner, die anderen kommen mit. Oder:</span>
+        <select aria-label="Markierte Sounds verschieben"></select>
+        <button class="btn small ghost" type="button" title="Markierung aufheben">✕ Abbrechen</button>
+      </div>
     </div>
-    <div id="own-folders" class="own-folders" role="group" aria-label="Ordner für eigene Sounds" hidden></div>
     <div id="sound-msg" class="sound-msg muted" role="status"></div>
     <div id="sound-list" class="library-list"></div>
+    </div>
+    </div>
     <input id="sound-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff" multiple hidden>
   </section>
 

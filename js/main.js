@@ -4,7 +4,7 @@ import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, 
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 import { soundSort } from './sound-sort.js';
-import { HOME, LOOSE, UNSORTED, byFolder, folderIcon, listFolders, soundFolders } from './sound-folders.js';
+import { LOOSE, UNSORTED, byFolder, folderIcon, listFolders, soundFolders } from './sound-folders.js';
 
 // Kurzer Hinweis, was im Baustein steckt: Drums, Töne, andere Bausteine.
 const kindText = (b) => {
@@ -787,14 +787,14 @@ async function placeFiles(files, { track, start }) {
 }
 
 document.addEventListener('dragstart', (e) => {
-  soundDrag = e.target.closest?.('.sound-card')?.dataset.id || null;
-  setTimeout(ownFolders.renderTargets); // erst danach, Chrome bricht das Ziehen sonst ab
+  soundDrag = (e.target.closest ? e.target : e.target.parentElement)?.closest('.sound-card')?.dataset.id || null; // ist Text markiert, meldet Firefox den Text statt der Karte
+  ownFolders.showDrag();
 });
-document.addEventListener('dragend', () => { soundDrag = null; setSoundGhost(null); ownFolders.renderTargets(); });
+document.addEventListener('dragend', () => { soundDrag = null; setSoundGhost(null); ownFolders.showDrag(); });
 document.addEventListener('dragover', (e) => {
   // Die Sounds stehen weiter unten auf der Seite: am oberen Rand hochscrollen, damit die Zeitleiste erreichbar ist.
-  // Über den Ordnern, die dort beim Ziehen erscheinen, erst ganz am Rand, sonst rutschen sie unter der Maus weg.
-  if (soundDrag && e.clientY < (e.target.closest?.('.own-targets') ? 8 : 60)) window.scrollBy(0, -20);
+  // Über den Ordnern erst ganz am Rand, sonst rutschen sie unter der Maus weg.
+  if (soundDrag && e.clientY < (e.target.closest?.('.own-folders') ? 8 : 60)) window.scrollBy(0, -20);
 });
 songView.addEventListener('dragover', (e) => {
   if (!soundDrag && !dragsFiles(e)) return;
@@ -2161,16 +2161,12 @@ const ownBar = soundSort({
   },
 });
 
-// Ordner: Man geht hinein und sieht nur, was darin liegt. Karten zieht man in einen anderen.
+// Ordner: Links stehen alle, rechts nur, was im offenen liegt. Karten zieht man von rechts nach links.
 const picked = new Set(); // mit Strg angeklickte Sounds, sie wandern zusammen
 const ownFolders = soundFolders({
   root: document.getElementById('own-folders'),
   path: document.getElementById('own-path'),
-  row: ownBarBox.querySelector('.own-row'),
-  targets: document.getElementById('own-targets'),
   dragging: () => soundDrag && tabOf(soundDrag) === OWN_TAB,
-  marked: () => picked.size,
-  onUnmark: () => { picked.clear(); showPicked(); },
   suggest: (folders) => {
     const name = song.name.slice(0, NAME_MAX).trim(); // oft gibt es einen Ordner pro Track
     return folders.some((f) => f.name === name) ? 'Neuer Ordner' : name;
@@ -2185,12 +2181,8 @@ const ownFolders = soundFolders({
   },
   onChange: () => { hideOwnToast(); soundsChanged(); },
   onDissolve: (folder, undo) => { soundsChanged(); ownToast(`Ordner „${folder.name}“ ist aufgelöst. Die Sounds darin liegen jetzt in „${UNSORTED.name}“.`, undo); },
-  onPut: (id) => putInFolder(takeMoving(), id),
-  onPutNew: () => {
-    for (const id of takeMoving()) picked.add(id);
-    showPicked();
-    ownFolders.askTarget();
-  },
+  onPut: (id) => putInFolder(takeMoving(), id === LOOSE ? null : id),
+  onPutNew: () => putInNew(takeMoving()),
   onNew: (folder, undo) => {
     if (picked.size) putInFolder([...picked], folder.id, undo); else { hideOwnToast(); soundsChanged(); }
   },
@@ -2208,6 +2200,13 @@ function takeMoving() {
   soundDrag = null; // die gezogene Karte wird neu gezeichnet und meldet ihr Ende nicht mehr
   picked.clear();
   return ids;
+}
+
+// In einen neuen Ordner. Bis er einen Namen hat, bleiben die Sounds markiert.
+function putInNew(ids) {
+  for (const id of ids) picked.add(id);
+  showPicked();
+  ownFolders.askNew();
 }
 
 // undo: stellt den Stand davor wieder her, fehlt = nur diese Sounds zurücklegen.
@@ -2240,10 +2239,21 @@ ownToastBox.querySelector('button').addEventListener('click', () => {
   keepScroll(soundsChanged);
 });
 
+// Markierte Sounds: Statt der Leiste steht dort, was man mit ihnen tun kann.
+const pickedBox = document.getElementById('own-picked');
+const pickedTo = pickedBox.querySelector('select');
 function showPicked() {
   for (const card of ownCards()) card.classList.toggle('picked', picked.has(card.dataset.id));
-  ownFolders.renderTargets();
+  pickedBox.hidden = !picked.size;
+  ownBarBox.querySelector('.own-row').hidden = picked.size > 0;
+  pickedBox.firstElementChild.textContent = `${picked.size} markiert`;
+  pickedTo.replaceChildren(new Option('Verschieben nach…', ''), ...[UNSORTED, ...listFolders()].map((f) => coloredOption(f, f.id)), new Option('＋ Neuer Ordner', 'new'));
 }
+pickedTo.addEventListener('change', () => {
+  const to = pickedTo.value;
+  if (to === 'new') putInNew([...picked]); else if (to) putInFolder([...picked], to === LOOSE ? null : to);
+});
+pickedBox.querySelector('button').addEventListener('click', () => { picked.clear(); showPicked(); });
 
 const ownCards = () => [...soundList.querySelectorAll('.sound-card')];
 const ownColor = (meta) => meta.color || SYNTH_BY_ID[meta.base]?.color || (isSynth(meta.id) && kitSynth(meta.id, meta.kit).color) || OWN_COLOR;
@@ -2309,11 +2319,10 @@ function filterOwn() {
     if (!card.hidden) found++;
   }
   ownBar.showCount(found, own.size);
-  empty.hidden = found > 0 || ownBar.filtering || ownFolders.isHome;
+  empty.hidden = found > 0 || ownBar.filtering;
   empty.textContent = !own.size ? 'Noch keine eigenen Sounds. Nimm etwas auf oder zieh Klang-Dateien hierher.'
     : ownFolders.target ? 'Hier liegt noch nichts. Was du jetzt aufnimmst oder hochlädst, landet in diesem Ordner.' : 'Alles einsortiert.';
-  // Wo keine Karten zu sehen sind, gibt es nichts zu sortieren.
-  ownBarBox.querySelector('.own-sorts').hidden = !own.size || (ownFolders.isHome && !ownBar.filtering);
+  ownBarBox.querySelector('.own-sorts').hidden = !own.size;
   ownBarBox.querySelector('.own-search').hidden = !own.size;
   sortOwn();
   showPicked();
@@ -2335,21 +2344,16 @@ function renderSounds() {
     tab.classList.toggle('active', id === soundTab);
     tab.setAttribute('aria-pressed', String(id === soundTab));
     tab.textContent = `${name} ${count}`;
-    tab.addEventListener('click', () => {
-      if (id === OWN_TAB && soundTab === OWN_TAB) ownFolders.show(HOME); // noch ein Klick: zurück zu allen Ordnern
-      else setSoundTab(id);
-    });
+    tab.addEventListener('click', () => setSoundTab(id));
     soundTabs.appendChild(tab);
   }
   soundList.innerHTML = '';
   // Ein neuer Sound soll gleich zu sehen sein und nicht am Suchtext scheitern.
-  if (knownOwn && own.some((meta) => !knownOwn.has(meta.id))) {
-    ownBar.reset();
-    if (ownFolders.isHome) ownFolders.show(LOOSE);
-  }
+  if (knownOwn && own.some((meta) => !knownOwn.has(meta.id))) ownBar.reset();
   knownOwn = new Set(own.map((meta) => meta.id));
   ownBarBox.hidden = soundTab !== OWN_TAB;
   ownFolders.active = soundTab === OWN_TAB;
+  soundSection.querySelector('.sound-body').classList.toggle('split', soundTab === OWN_TAB);
   for (const id of picked) if (!knownOwn.has(id)) picked.delete(id);
   ownFolders.render();
   if (soundTab === OWN_TAB) {
@@ -2477,7 +2481,7 @@ function ownCard(meta) {
     wave: () => ownWave(meta),
     listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
   });
-  card.title = 'Klicken: anhören · In einen Ordner ziehen: verschieben · Strg + Klicken: mehrere markieren · Farbpunkt: Farbe ändern · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
+  card.title = 'Klicken: anhören · Links auf einen Ordner ziehen: verschieben · Strg + Klicken: mehrere markieren · Farbpunkt: Farbe ändern · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
   const source = DRUM_BY_ID[meta.base] || SYNTH_BY_ID[meta.base];
   if (meta.tune) {
     const tip = document.createElement('div');
