@@ -4852,6 +4852,7 @@ export const CHECKS = {
     // Nur in einem Baustein: Nimmt man dort seine Zeile heraus, ist er auch aus dem Song.
     await page.click('#library .card .card-curve');
     await page.waitForSelector('.ed-drums .cell');
+    await scrolled(page); // sonst geht der nächste Klick beim Scrollen daneben
     await press(page, 'in Baustein', '#sound-list');
     await scrolled(page);
     const cells = await page.$$('.ed-drums .cell');
