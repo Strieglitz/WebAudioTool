@@ -1,6 +1,9 @@
 // Rechen-Helfer für die Klänge der Baukästen (kick-synth.js, clap-synth.js, snare-synth.js, hat-synth.js, note-synth.js, bass-synth.js).
 // Gebaute Sounds in Songs hängen davon ab: hier nichts ändern, was den Klang verändert.
 
+// Lautstärke im Fade, x läuft von 0 (Rand) bis 1. Oben und unten rund, damit man keinen Knick hört.
+export const fadeCurve = (x) => 0.5 - 0.5 * Math.cos(Math.PI * x);
+
 export function peakOf(d) {
   let peak = 1e-6;
   for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));

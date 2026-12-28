@@ -2,7 +2,8 @@
 // Zwei Ansichten: bereit (großer Aufnahme-Knopf) und anhören (Welle, Effekte, Speichern).
 // Gespeicherte Aufnahmen und hochgeladene Klang-Dateien öffnen direkt die zweite. Die Aufnahme selbst wird nie verändert, nur ihre Effekte (fx.js).
 
-import { EFFECTS, FX_PRESETS, cleanFx, fadeCurve, fxCut, fxFades, randomFx, renderFx } from './fx.js';
+import { EFFECTS, FX_PRESETS, cleanFx, fxCut, fxFades, randomFx, renderFx } from './fx.js';
+import { fadeCurve } from './dsp.js';
 import { peakOf } from './dsp.js';
 import { drawWave } from './preview.js';
 import { encodeWav, findVoice, isSilent, listMics, normalizeTake, startRecording } from './recorder.js';

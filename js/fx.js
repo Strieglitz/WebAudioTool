@@ -12,7 +12,7 @@
 //
 // Gespeicherte Aufnahmen stehen mit ihren Werten in Songs: Kennungen und Schlüssel nie ändern.
 
-import { biquad, loudest, peakOf, seededNoise } from './dsp.js';
+import { biquad, fadeCurve, loudest, peakOf, seededNoise } from './dsp.js';
 
 const MIN_CUT = 30;        // ms, so viel bleibt mindestens übrig
 const MAX_SECONDS = 45;    // so lang darf es mit Echo, Hall und Stottern höchstens werden
@@ -119,9 +119,6 @@ export function fxFades({ fadeIn = 0, fadeOut = 0 }, seconds) {
   const out = Math.min(fadeOut / 1000, seconds);
   return { in: Math.min(fadeIn / 1000, seconds - out), out };
 }
-
-// Lautstärke im Fade, x läuft von 0 (Rand) bis 1. Oben und unten rund, damit man keinen Knick hört.
-export const fadeCurve = (x) => 0.5 - 0.5 * Math.cos(Math.PI * x);
 
 // Fertigen Klang ausrechnen. raw: AudioBuffer der Aufnahme. Gibt { buffer, body } zurück,
 // body = Länge in Sekunden ohne das, was Echo und Hall hinten anhängen.

@@ -1683,6 +1683,72 @@ export const CHECKS = {
     }
   },
 
+  'Abgeschnittenes Ende im Baukasten ausfaden, ohne Knacken': async (page) => {
+    const drag = async (sel, dx) => {
+      const r = await (await page.$(sel)).boundingBox();
+      const x = r.x + r.width / 2, y = r.y + 10; // oben, in der Mitte läge bei Kicks der Punkt „Länge“
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y, { steps: 5 });
+      await page.mouse.up();
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    };
+    const value = (sel) => page.$eval(sel, (el) => Number(el.getAttribute('aria-valuenow')));
+    const hidden = () => page.$eval('.kit-fade', (el) => getComputedStyle(el).display === 'none');
+    const END = '.kit-grip.end', FADE = '.kit-fade';
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths']) {
+      await press(page, tab, '#sound-tabs');
+      await press(page, 'selbst bauen', '#sound-list');
+      assert.ok(await hidden(), `${tab}: Punkt ohne Schnitt`);
+      const { left, right } = await page.evaluate(() => {
+        const x = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.x + r.width / 2; };
+        return { left: x('.kit-grip.start'), right: x('.kit-grip.end') };
+      });
+      await drag(END, (left - right) * 0.4);
+      assert.ok(!await hidden(), `${tab}: kein Punkt am Schnitt`);
+      assert.equal(await value(FADE), 0, `${tab}: der Schnitt soll erst einmal hart sein`);
+      await drag(FADE, -30);
+      const fade = await value(FADE);
+      assert.ok(fade > 3, `${tab}: Fade ${fade} ms`);
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction((v) => Number(document.querySelector('.kit-fade').getAttribute('aria-valuenow')) === v, {}, fade + 1);
+      await hears(page, `Fade ${tab}`, () => page.click('.kit-once'));
+      await page.click('#kit .kit-store');
+      await page.waitForFunction(() => !document.querySelector('#kit').open);
+      const lib = await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')));
+      assert.ok(lib.some((s) => s.params?.fadeOut === fade + 1), `${tab}: Fade nicht gespeichert`);
+    }
+    // Umbauen zeigt den Fade wieder. Ein Doppelklick nimmt ihn weg, „Ganzer Sound“ auch den Schnitt.
+    await press(page, 'Edit', '#sound-list');
+    assert.ok(await value(FADE) > 3);
+    await page.click(FADE, { count: 2 });
+    await page.waitForFunction(() => document.querySelector('.kit-fade').getAttribute('aria-valuenow') === '0');
+    await page.click('.kit-uncut');
+    await page.waitForFunction(() => document.querySelector('.kit-fade').hidden);
+    await page.click('.kit-close');
+
+    // Gabors Kick: mitten in der lauten Welle geschnitten. Gemessen werden die Höhen direkt am Schnitt, das ist der Knack.
+    const { hard, soft, same } = await page.evaluate(async () => {
+      const { cleanParams, renderKit, renderWhole } = await import('./js/kits.js');
+      const { biquad } = await import('./js/dsp.js');
+      const rate = 44100, base = { start: 1222, fall: 205, tone: 66, len: 590, click: 40, drive: 38, bite: 32, bright: 60, rumble: 39, to: 264 };
+      const make = (more) => renderKit('kick', cleanParams('kick', { ...base, ...more }), rate).data;
+      const snap = (d) => {
+        const hp = [0, 1].map(() => biquad('highpass', 1000, 0.7, rate));
+        let max = 0;
+        for (let i = 0; i < d.length + 900; i++) { const v = hp[1](hp[0](d[i] || 0)); if (i >= d.length - 20) max = Math.max(max, Math.abs(v)); }
+        return max;
+      };
+      // Ohne Fade bleibt jeder gespeicherte Sound, wie er war: 5 ms gerade heruntergezogen.
+      const old = renderWhole('kick', cleanParams('kick', base), rate).data.slice(0, Math.round(0.264 * rate)), now = make();
+      const n = Math.round(0.005 * rate);
+      for (let i = 0; i < n; i++) old[old.length - 1 - i] *= i / n;
+      return { hard: snap(now), soft: snap(make({ fadeOut: 20 })), same: old.length === now.length && old.every((v, i) => v === now[i]) };
+    });
+    assert.ok(same, 'Schnitt ohne Fade klingt anders als früher');
+    assert.ok(soft < hard / 10, `Knack mit Fade ${soft}, ohne ${hard}`);
+  },
+
   'Jeder Startpunkt im Baukasten ist zu hören': async (page) => {
     const silent = [];
     for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths']) {

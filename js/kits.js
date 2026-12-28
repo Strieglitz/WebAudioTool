@@ -11,12 +11,14 @@
 
 import { renderBass } from './bass-synth.js';
 import { renderClap } from './clap-synth.js';
+import { fadeCurve } from './dsp.js';
 import { renderHat } from './hat-synth.js';
 import { renderKick } from './kick-synth.js';
 import { renderNote } from './note-synth.js';
 import { renderSnare } from './snare-synth.js';
 
 // Zuschnitt: nur der Bereich von from bis to (in ms) erklingt. Fehlt einer der Werte, gilt dort der ganze Sound.
+// fadeOut: so viele ms vor dem Schnitt am Ende wird der Sound leiser. Ohne abgeschnittenes Ende tut der Wert nichts.
 const MIN_CUT = 10;       // so viel bleibt mindestens übrig
 const FADE_IN = 0.001;    // Sekunden. Ganz kurz, damit es an der Schnittkante nicht knackst, der Anschlag aber hart bleibt
 const FADE_OUT = 0.005;
@@ -338,6 +340,7 @@ export function cleanParams(kitId, params) {
   const from = Number.isFinite(params?.from) ? Math.max(0, params.from) : 0;
   if (from) out.from = from;
   if (Number.isFinite(params?.to)) out.to = Math.max(from + MIN_CUT, params.to);
+  if (params?.fadeOut > 0 && Number.isFinite(params.fadeOut)) out.fadeOut = params.fadeOut;
   return out;
 }
 
@@ -355,14 +358,22 @@ export function renderKit(kitId, params, rate, pitch = 1, len = 1, dur = undefin
   };
   if (cut.from) ramp(FADE_IN, (i) => i);
   if (cut.to < seconds) ramp(FADE_OUT, (i) => out.length - 1 - i);
+  fadeEnd(out, cut.fade * rate, out.length);
   return { data: out, seconds: cut.to - cut.from };
 }
 
-// Zuschnitt in Sekunden für einen Sound, der ganz `seconds` lang ist. Wird er kürzer oder länger gestellt (len), wandert das Ende mit.
-export function cutOf({ from = 0, to = Infinity }, seconds, len = 1) {
+// Die n Werte vor der Stelle end ausfaden.
+export function fadeEnd(d, n, end) {
+  for (let i = Math.max(0, Math.ceil(end - n)); i < Math.min(end, d.length); i++) d[i] *= fadeCurve((end - i) / n);
+}
+
+// Zuschnitt { from, to, fade } in Sekunden für einen Sound, der ganz `seconds` lang ist. Wird er kürzer oder länger gestellt (len),
+// wandern Ende und Fade mit.
+export function cutOf({ from = 0, to = Infinity, fadeOut = 0 }, seconds, len = 1) {
   const min = MIN_CUT / 1000;
   const start = Math.max(0, Math.min(from / 1000, seconds - min));
-  return { from: start, to: Math.min(seconds, Math.max(start + min, (to / 1000) * len)) };
+  const end = Math.min(seconds, Math.max(start + min, (to / 1000) * len));
+  return { from: start, to: end, fade: end < seconds ? Math.min(end - start, (fadeOut / 1000) * len) : 0 };
 }
 
 // Ohne Zuschnitt: { data: der ganze Sound, parts: einzelne Zutaten daraus fürs Bild, seconds }.
