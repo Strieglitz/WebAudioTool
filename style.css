@@ -126,7 +126,9 @@ body {
 }
 .section-names { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .section-info { font-size: 12px; }
-.section-actions { display: flex; justify-content: space-between; gap: 0.5rem; }
+.section-actions { display: flex; gap: 0.5rem; }
+.section-actions .danger { margin-left: auto; }
+.section-actions .active { border-color: #7ee0a1; }
 #timeline {
   display: block;
   width: 100%;
@@ -254,6 +256,9 @@ body {
 .undo-group .btn { padding-inline: 0.55rem; font-size: 16px; line-height: 1; }
 @media (max-width: 1360px) { .transport { gap: 0.55rem; } }
 .btn.play { min-width: 8.5rem; font-weight: 600; background: #1f6f4a; border-color: #2e9a68; }
+.loop-btn { max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loop-btn.active, .loop-btn.active:hover { border-color: var(--sc); background: color-mix(in srgb, var(--sc) 40%, #1c2029); color: #ffffff; }
+.loop-btn.idle, .loop-btn.idle:hover { border-color: #6f788d; background: none; color: #9aa3b8; }
 .btn.play:hover { background: #24805a; }
 .btn.play.active { background: #e6e9f0; color: #10121a; border-color: #e6e9f0; }
 .position { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 9rem; color: #c7cddb; }
@@ -370,7 +375,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .swatch.on { border-color: #ffffff; }
 .swatch-picker { width: 1.8rem; height: 1.5rem; padding: 0; border: none; background: none; cursor: pointer; }
 
-.editor { --ed-label-w: 10.6rem; }
+.editor { --ed-label-w: 12.6rem; }
 .ed-grid-wrap { overflow-x: auto; padding-bottom: 0.3rem; }
 .ed-grid { display: grid; gap: 4px; min-width: max-content; }
 .ed-row {
@@ -802,8 +807,22 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-sec-drums, .ed-sec-notes { cursor: crosshair; }
 .ed-sec-drums .level, .ed-sec-notes .level { cursor: ns-resize; }
 .note-box { position: fixed; z-index: 15; border: 1px solid #ffffff; border-radius: 3px; background: rgba(255, 255, 255, 0.14); pointer-events: none; }
-/* Lautstärke pro Ton: Balken unter dem Ton-Raster */
-.ed-levels { margin-top: 6px; }
+/* Leisere Schläge sind dunkler, wie bei den Tönen */
+.ed-drums .cell.on { --fill: color-mix(in srgb, var(--c) calc(30% + 70% * var(--level, 1)), #1f2330); background: var(--fill); border-color: var(--fill); }
+.ed-drums .sound-block svg { opacity: calc(0.35 + 0.65 * var(--level, 1)); }
+/* Tonleiter unter einer Drum-Zeile */
+.ed-scale { margin-bottom: -2px; }
+.ed-scale .cell { height: 20px; }
+.ed-scale .ed-label { padding: 0.05rem 0.4rem 0.05rem 1rem; font-size: 12px; color: #8a93a8; }
+.ed-scale.root .ed-label { color: #e6e9f0; font-weight: 600; }
+.ed-scale.root .cell:not(.on) { background: #2a3040; }
+.ed-scale.root .cell.alt:not(.on) { background: #303748; }
+.ed-scale .cell.on { cursor: grab; }
+.ed-scale .cell.chosen { border-color: #ffffff; box-shadow: inset 0 0 0 2px #10121a; }
+.ed-good[hidden] { display: none; }
+/* Lautstärke pro Schlag oder Ton: Balken unter dem Raster */
+.level-row { margin-top: 6px; }
+.ed-hit-levels .level { height: 42px; }
 .ed-levels-label { cursor: help; }
 .level {
   position: relative;
@@ -971,8 +990,8 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-row.tuning .ed-label { color: #ffffff; font-weight: 600; }
 .cell.picked { outline: 2px solid #ffffff; outline-offset: -1px; }
 .tune-scroll { overflow: hidden; margin-bottom: 0.6rem; padding: 2px 0; }
-.ed-tune { flex: none; width: auto; height: 20px; padding: 0 0.35rem; color: #e6e9f0; border-color: #6f788d; }
-.ed-tune:hover, .ed-tune[aria-expanded="true"] { border-color: #e6e9f0; background: #2c3242; }
+.ed-tune, .ed-scale-btn { flex: none; width: auto; height: 20px; padding: 0 0.35rem; color: #e6e9f0; border-color: #6f788d; }
+.ed-tune:hover, .ed-scale-btn:hover, .ed-tune[aria-expanded="true"], .ed-scale-btn[aria-expanded="true"] { border-color: #e6e9f0; background: #2c3242; }
 .ed-tune.changed { border-color: var(--sc, var(--c)); background: color-mix(in srgb, var(--sc, var(--c)) 35%, transparent); }
 .cell.tuned { position: relative; }
 .cell.tuned::after, .tune-hit.tuned::after {
@@ -1265,7 +1284,7 @@ label.kit-group-head { cursor: pointer; }
 
 /* ---------- Mithören: Bausteine, die beim Anhören mitlaufen ---------- */
 /* Ränder und Breite der Namen wie beim Editor darunter, damit die Steps genau übereinander liegen. */
-.along { --ed-label-w: 10.6rem; margin: 1rem 1rem -0.4rem; padding: 0.45rem 1rem; border: 1px dashed #3a4152; border-radius: 10px; background: #12151c; }
+.along { --ed-label-w: 12.6rem; margin: 1rem 1rem -0.4rem; padding: 0.45rem 1rem; border: 1px dashed #3a4152; border-radius: 10px; background: #12151c; }
 .along.over { border-color: #7ee0a1; background: #16241d; }
 .along-head { display: flex; align-items: center; gap: 0.7rem; }
 .along-msg { flex: 1; min-width: 0; font-size: 12px; }

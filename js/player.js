@@ -1,5 +1,5 @@
 // Abspielen: plant die Schläge ein kleines Stück im Voraus, damit das Timing exakt bleibt.
-// Vier Arten: den ganzen Song ab einer Stelle, einen einzelnen Baustein in Schleife, ausgewählte Clips in Schleife,
+// Vier Arten: den ganzen Song ab einer Stelle (auch einen Abschnitt davon im Loop), einen einzelnen Baustein in Schleife, ausgewählte Clips in Schleife,
 // oder eine freie Schleife (Baukasten).
 
 import { INSTRUMENTS } from './instruments.js';
@@ -24,6 +24,7 @@ export class Player {
     this.bausteinId = null;
     this.solo = null;       // id der Ebene, wenn nur sie allein läuft (mode ist dann 'song')
     this.queue = [];        // geplante Schritte { step, time }
+    this.repeat = () => null; // Abschnitt, der beim Abspielen vom Song immer wieder läuft: { from, to } in Takten, null = keiner
     this.along = () => [];  // Bausteine, die beim Anhören von diesem mitlaufen (siehe along.js)
     this.onStart = () => {};
     this.onStop = () => {};
@@ -33,7 +34,28 @@ export class Player {
   get secPerStep() { return 60 / this.song.tempo / STEPS_PER_BEAT; }
 
   playSong(fromBeat = 0) {
-    this._start('song', Math.round(fromBeat * STEPS_PER_BEAT));
+    this._start('song', this._into(this._range(null), Math.round(fromBeat * STEPS_PER_BEAT)));
+  }
+
+  // Der Abschnitt im Loop in Steps, { from, to } oder null. Läuft nur eine Ebene (solo) und liegt darin nichts von ihr, wäre es still: dann gilt er nicht.
+  _range(solo = this.solo) {
+    const s = this.repeat();
+    if (!s) return null;
+    const steps = this.song.BEATS_PER_BAR * STEPS_PER_BEAT, range = { from: s.from * steps, to: s.to * steps };
+    return !solo || this.song.clips.some((c) => c.track === solo && this._within(c, range)) ? range : null;
+  }
+
+  _into(range, step) { return range && (step < range.from || step >= range.to) ? range.from : step; }
+
+  // Was von einem Clip gespielt wird: { clip, cut }. Im Loop nur das, was im Abschnitt liegt, null = nichts.
+  // Ragt er über den Rand, ist er dort gekürzt. So klingt nichts vom nächsten Abschnitt in die neue Runde hinein.
+  _within(clip, range) {
+    const { from, to } = cutOf(this.song, clip);
+    if (!range) return { clip, cut: { from, to } };
+    const start = clip.start * STEPS_PER_BEAT, end = this._endOf(clip), speed = speedOf(clip);
+    if (end <= range.from + 1e-5 || start >= range.to - 1e-5) return null;
+    const early = Math.max(0, range.from - start), late = Math.max(0, end - range.to);
+    return { clip: early ? { ...clip, start: range.from / STEPS_PER_BEAT } : clip, cut: { from: from + early * speed, to: to - late * speed } };
   }
 
   // Nur diese Ebene, einmal bis zu ihrem letzten Baustein, auch wenn sie stumm ist. Pausen am Anfang fallen weg:
@@ -43,7 +65,8 @@ export class Player {
     if (!clips.length) { this.stop(); return; }
     // Was vom ganzen Song noch lange klingt, soll nicht in die Ebene hineinklingen.
     if (this.mode === 'song') for (const t of this.song.tracks) this.sound.silence(trackOwner(t.id));
-    const from = fromBeat * STEPS_PER_BEAT;
+    const from = fromBeat * STEPS_PER_BEAT, range = this._range(id);
+    if (range) { this._start('song', this._into(range, Math.round(from)), id); return; }
     const starts = (list) => Math.min(...list.map((c) => c.start * STEPS_PER_BEAT));
     const rest = clips.filter((c) => this._endOf(c) > from + 1e-5);
     this._start('song', Math.floor((rest.length ? Math.max(from, starts(rest)) : starts(clips)) + 1e-5), id);
@@ -127,15 +150,18 @@ export class Player {
     this.onStart();
   }
 
-  _prepare() {
+  _prepare(range = this.mode === 'song' ? this._range() : null) {
+    this.prepared = range && `${range.from}-${range.to}`;
     const { bausteine, clips } = this.song;
     const prepare = (n, gone, speed) => {
       const { len, fit, skip } = this._restOf(n, gone, speed);
       if (skip) this.sound.prepareNote(n.sound, n.p, len * this.secPerStep, n.tune, fit, skip);
     };
     for (const b of Object.values(bausteine ?? {})) for (const n of b.resolvedNotes) prepare(n, 0, 1);
-    for (const clip of clips ?? []) {
-      const { from } = cutOf(this.song, clip);
+    for (const c of clips ?? []) {
+      const played = this._within(c, range);
+      if (!played) continue;
+      const { clip, cut: { from } } = played;
       if (from) for (const n of bausteine[clip.baustein].resolvedNotes) if (n.s < from && n.s + n.len > from) prepare(n, from - n.s, speedOf(clip));
     }
   }
@@ -150,7 +176,12 @@ export class Player {
     const ctx = this.sound.ctx;
     if (ctx.currentTime >= this.endTime) { this.stop(true); return; }
     while (this.nextTime < ctx.currentTime + LOOKAHEAD && this.endTime === Infinity) {
-      if (this.mode === 'song' && this.step >= this.lastStep) {
+      const range = this.mode === 'song' ? this._range() : null;
+      if (range) {
+        // Abschnitt zu Ende: nahtlos wieder von vorn. Wurde er gerade erst gewählt oder verschoben, geht es ab hier in ihm weiter.
+        this.step = this._into(range, this.step);
+        if (this.prepared !== `${range.from}-${range.to}`) this._prepare(range);
+      } else if (this.mode === 'song' && this.step >= this.lastStep) {
         this.endTime = this.nextTime; // Song zu Ende
         break;
       }
@@ -230,11 +261,14 @@ export class Player {
         for (const c of items) if (bausteine[c.baustein]) add(bausteine[c.baustein], at - c.at, speedOf(c), volumeOf(c), cutOf(this.song, c), c);
       }
     } else {
-      const muted = new Set(this.song.tracks.filter((t) => t.muted).map((t) => t.id));
-      for (const clip of clips) {
+      const range = this._range(), muted = new Set(this.song.tracks.filter((t) => t.muted).map((t) => t.id));
+      for (const c of clips) {
+        const played = this._within(c, range);
+        if (!played) continue;
+        const { clip, cut } = played;
         if (this.solo ? clip.track !== this.solo : muted.has(clip.track)) continue;
         owner = trackOwner(clip.track);
-        add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cutOf(this.song, clip), clip);
+        add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cut, clip);
       }
       owner = null;
       // Sound-Ebene: einzelne Schläge direkt im Song.

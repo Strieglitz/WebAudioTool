@@ -96,7 +96,14 @@ export class Sound {
     comp.ratio.value = 10;
     comp.attack.value = 0.002;
     comp.release.value = 0.12;
+    comp.channelCountMode = 'explicit'; // immer stereo: Wechselt es, fängt der Kompressor in Firefox von vorn an
     from.connect(comp).connect(this.master).connect(ctx.destination);
+    // Firefox hält den Kompressor an, solange nichts hineinläuft, auch bei einem Klang aus lauter Nullen. Dann ist er beim ersten
+    // Schlag noch nicht eingeschwungen und macht ihn viel zu leise. Diese Quelle schickt immer Stille hinein und hält ihn wach.
+    const awake = ctx.createConstantSource();
+    awake.offset.value = 0;
+    awake.connect(comp);
+    awake.start();
   }
 
   // Alles bis zur Summe (this.out), noch ohne Kompressor und Gesamtlautstärke. Allein nur für den Export (siehe bounce.js).

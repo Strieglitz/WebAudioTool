@@ -74,7 +74,7 @@ function bausteinText(song, id, name) {
     if (!row?.some((v) => v)) continue;
     lines.push(`- ${name.sound(sound)}${setting(sound) && ` (${setting(sound)})`}: \`${gridText(row)}\``);
     row.forEach((on, s) => {
-      const own = on && list([tuneText(b.hitTunes[sound]?.[s]), fxText(b.hitFx[sound]?.[s]), sizeText(b.hitSizes[sound]?.[s])]);
+      const own = on && list([b.hitVolumes[sound]?.[s] !== undefined && `Volume ${pct(b.hitVolumes[sound][s])}`, tuneText(b.hitTunes[sound]?.[s]), fxText(b.hitFx[sound]?.[s]), sizeText(b.hitSizes[sound]?.[s])]);
       if (own) lines.push(`  - Schlag ${stepPos(s)}: ${own}`);
     });
   }
