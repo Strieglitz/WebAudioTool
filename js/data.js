@@ -615,20 +615,27 @@ export function deleteSong(id) {
 // ---------- Export und Import als Datei ----------
 
 // sampleData: { id: Base64 } mit den Klang-Dateien der eigenen Samples, damit die Datei vollständig ist.
-export function exportSong(song, sampleData = {}) {
-  const file = {
+export const exportSong = (song, sampleData) => JSON.stringify(songFile(song, sampleData), null, 1);
+
+export function songFile(song, sampleData = {}) {
+  return {
     format: FILE_FORMAT, version: 1, app: 'WebAudioTool',
     name: song.name, exported: new Date().toISOString(),
     song: serialize(song),
     sampleData,
   };
-  return JSON.stringify(file, null, 1);
+}
+
+// Inhalt einer Song-Datei lesen. Auch aus einem Feedback-Export (feedback.js), dort steckt der Song in einem JSON-Block.
+export function parseSongFile(text) {
+  const block = text.match(/^```json\r?\n(.*)\r?\n```/m);
+  return JSON.parse(block ? block[1] : text);
 }
 
 // Datei-Inhalt prüfen und als neuen Song anlegen. Wirft einen Fehler mit verständlicher Meldung.
 export function importSong(text, fallbackName = 'Import') {
   let file;
-  try { file = JSON.parse(text); } catch { throw new Error('Die Datei ist kein gültiger Song (kein JSON).'); }
+  try { file = parseSongFile(text); } catch { throw new Error('Die Datei ist kein gültiger Song (kein JSON).'); }
   // Auch einen "nackten" Song ohne Hülle akzeptieren.
   const data = file && file.format === FILE_FORMAT ? file.song : file;
   if (!validData(data)) throw new Error('In der Datei steckt kein Song von diesem Tool.');

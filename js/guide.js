@@ -59,6 +59,11 @@ const SECTIONS = [
       ['Oben auf den Songnamen, dann „Export WAV“', 'Lädt den ganzen Song als Audiodatei herunter, so wie er beim Abspielen klingt, vom Anfang bis der letzte Ton ausgeklungen ist'],
       ['Nur einen Teil', 'Stumme Ebenen und Sounds fehlen in der Datei. So bekommst du zum Beispiel nur die Drums'],
     ] },
+    { name: 'Feedback von Claude holen', rows: [
+      ['Oben auf den Songnamen, dann „Für Claude“', 'Der ganze Song als Text: was wo liegt, alle Sounds mit ihren Reglern und wie laut, tief und hell er klingt. Kopieren oder als Datei speichern und mit deiner Frage in den Chat schicken'],
+      ['„Für Claude“ oben im Baustein', 'Dasselbe nur für diesen Baustein'],
+      ['„Für Claude“ unten im Baukasten oder bei einer Aufnahme', 'Dasselbe nur für diesen Sound, auch wenn er noch nicht gespeichert ist'],
+    ] },
     { name: 'Abschnitte (Intro, Aufbau, Drop …)', rows: [
       ['Im Streifen über dem Lineal ziehen', 'Neuen Abschnitt anlegen, dann Namen tippen oder anklicken'],
       ['„+ Abschnitt“', 'Dasselbe ab dem grünen Startpunkt. Liegt dort schon einer, wird er geteilt'],

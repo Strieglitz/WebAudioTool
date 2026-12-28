@@ -23,8 +23,8 @@ const CUT_COLOR = '#7ee0a1';
 const TEXT_KEYS = 'input:not([type=range]), select, textarea'; // hier gehört die Leertaste dem Feld
 
 export class KitPanel {
-  constructor({ dialog, sound, player, getTempo, getBaustein, onSave }) {
-    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, onSave });
+  constructor({ dialog, sound, player, getTempo, getBaustein, onSave, onShare }) {
+    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, onSave, onShare });
     this.showVariants = false;
     this.spread = 'mid';   // wie verschieden die Varianten sein sollen
     this.withBeat = false; // welche Schleife die Leertaste startet: die zuletzt benutzte
@@ -124,6 +124,7 @@ export class KitPanel {
         <label class="kit-use"><input type="checkbox" checked><span></span></label>
         <button class="btn kit-store" type="submit"></button>
         <button class="btn ghost kit-copy" type="button">Als neuen Sound speichern</button>
+        <button class="btn ghost kit-share" type="button" title="Alle Werte dieses Sounds als Text, um Claude im Chat danach zu fragen">Für Claude</button>
       </form>`;
     const $ = (sel) => dialog.querySelector(sel);
     $('h2').textContent = this.meta ? `„${this.meta.name}“ umbauen` : `${kit.name} selbst bauen`;
@@ -184,6 +185,8 @@ export class KitPanel {
     $('.kit-copy').title = `„${this.meta?.name}“ bleibt, wie er ist`;
     $('.kit-save').addEventListener('submit', (e) => { e.preventDefault(); this._save(this.meta?.id, use()); });
     $('.kit-copy').addEventListener('click', () => this._save(undefined, use()));
+    this.opened = JSON.stringify(this.params);
+    $('.kit-share').addEventListener('click', () => this._share());
   }
 
   _groupCard(g) {
@@ -680,7 +683,13 @@ export class KitPanel {
     ];
   }
 
-  // ---------- Speichern ----------
+  // ---------- Für Claude und Speichern ----------
+
+  _share() {
+    const { meta, params, tune, kitId } = this;
+    this.onShare({ id: meta?.id, name: this.nameInput.value.trim() || this.kit.myName, kit: kitId, params, tune },
+      { playId: DRAFT, unsaved: !meta || JSON.stringify(params) !== this.opened });
+  }
 
   _save(id, use) {
     let name = this.nameInput.value.trim() || (this.meta ? this.meta.name : this.kit.myName);

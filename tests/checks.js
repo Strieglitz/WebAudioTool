@@ -131,6 +131,15 @@ async function saved(page) {
 }
 const savedBaustein = async (page) => Object.values((await saved(page)).bausteine).at(-1);
 
+// „Für Claude“: öffnen und warten, bis alles vermessen ist.
+async function openFeedback(page, open) {
+  await open();
+  await page.waitForFunction(() => !document.querySelector('#feedback textarea').hidden, { timeout: 45000 });
+}
+const feedbackText = (page) => page.$eval('#feedback textarea', (el) => el.value);
+// Zeilen einer Tabelle im Text, als Zahlen.
+const tableRows = (out, head) => out.slice(out.indexOf(head)).split('\n\n')[0].split('\n').slice(2).map((row) => row.split('|').slice(1, -1).map(Number));
+
 const REFERENCE_STYLES = ['Techno', 'Hardtech', 'Gabber', 'Happy Hardcore', 'Frenchcore', 'Psytrance', 'Industrial'];
 
 export const CHECKS = {
@@ -5495,6 +5504,105 @@ export const CHECKS = {
     assert.equal(await page.evaluate(() => window.exported), undefined);
     // Danach geht es wie gewohnt weiter.
     await hears(page, 'Abspielen nach dem Abbrechen', () => page.click('#play'));
+  },
+
+  'Für Claude: der ganze Song als Text, der sich wieder importieren lässt': async (page) => {
+    const before = await savedOnce(page);
+    await openFeedback(page, async () => { await page.click('#song-btn'); await page.click('#song-feedback'); });
+    const out = await feedbackText(page);
+    for (const part of ['# Song „Beispiel-Song“', '150 BPM', 'Drop 33 → 65', '### Ebene 1', '- 1 → 17: Bumm ×16', 'x... x... x... x...', '1.1.3: +12, 1', 'Baustein „Gabber“', '## So klingt der ganze Song']) {
+      assert.ok(out.includes(part), `„${part}“ fehlt im Text`);
+    }
+    const rows = tableRows(out, '| Stelle');
+    assert.ok(rows.length > 30, `nur ${rows.length} Zeilen gemessen`);
+    assert.ok(rows[0][1] > -40 && rows[0][1] < 0, `Lautstärke am Anfang: ${rows[0][1]} dB`);
+    // Tasten gehen nicht ans Tool dahinter.
+    await page.keyboard.press('m');
+    assert.ok(await page.$eval('#mixer-panel', (el) => el.hidden), 'M öffnet den Mixer hinter dem Fenster');
+    await page.keyboard.press('Escape');
+    assert.ok(!await page.$eval('#feedback', (el) => el.open), 'Esc schließt nicht');
+
+    const dir = await mkdtemp(join(tmpdir(), 'wat-fb-')), file = join(dir, 'Test.feedback.txt');
+    try {
+      await writeFile(file, out);
+      await (await page.$('#song-file')).uploadFile(file);
+      await page.waitForFunction(() => document.querySelector('#song-btn').textContent.includes('Beispiel-Song 2'));
+      assert.deepEqual((await saved(page)).bausteine, before.bausteine);
+      assert.deepEqual((await saved(page)).clips, before.clips);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  },
+
+  'Für Claude: ein einzelner Baustein mit seinen Teilen': async (page) => {
+    await page.click('#library .card[data-id="drop"]');
+    await scrolled(page);
+    await openFeedback(page, () => page.click('.ed-share'));
+    const out = await feedbackText(page);
+    for (const part of ['# Baustein „Drop-Paket“', 'Ebene 1', '81 → 113: Drop-Paket ×8', '### Gabber [gabber]', '### Groove [groove]', '1 → 2']) assert.ok(out.includes(part), `„${part}“ fehlt im Text`);
+    assert.ok(!out.includes('[acid]'), 'Acid gehört nicht dazu');
+    assert.equal(tableRows(out, '| Stelle').length >= 16, true, 'der Klang ist nicht pro Beat vermessen');
+    const data = JSON.parse(out.match(/```json\n(.*)\n```/)[1]);
+    assert.deepEqual(Object.keys(data.song.bausteine).sort(), ['drop', 'gabber', 'groove']);
+  },
+
+  'Für Claude: eine Kick aus dem Baukasten, auch ungespeichert': async (page) => {
+    await press(page, 'Kicks', '#sound-tabs');
+    await press(page, 'Kick selbst bauen', '#sound-list');
+    await press(page, 'Rumble', '.kit-soft');
+    await page.focus('.kit-grip.end');
+    for (let i = 0; i < 20; i++) { await page.keyboard.down('Shift'); await page.keyboard.press('ArrowLeft'); await page.keyboard.up('Shift'); }
+    await openFeedback(page, () => page.click('#kit .kit-share'));
+    const out = await feedbackText(page);
+    for (const part of ['# Sound „Meine Kick“', 'noch nicht gespeichert', 'Tiefe 48 Hz (35–120)', 'Nachgrollen: Stärke 70 %', 'Zugeschnitten', 'bricht ab', 'noch nicht benutzt']) assert.ok(out.includes(part), `„${part}“ fehlt im Text`);
+    const rows = tableRows(out, '| ab ms');
+    assert.equal(rows.length, 12);
+    assert.ok(rows[8][5] > 30 && rows[8][5] < 80, `hinten liegt der Ton bei ${rows[8][5]} Hz statt um die 48`);
+    // Die Leertaste startet nicht die Schleife dahinter.
+    await page.keyboard.press('Space');
+    await page.focus('.fb-file');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.fb-msg').textContent.includes('Meine Kick.feedback.txt'));
+    assert.ok(!(await text(page, '.kit-loop')).includes('Stopp'), 'die Schleife läuft los');
+    await page.click('.fb-copy');
+    await page.waitForFunction(() => document.querySelector('.fb-msg').textContent.startsWith('Kopiert'));
+    await page.keyboard.press('Escape');
+    assert.ok(await page.$eval('#kit', (el) => el.open), 'der Baukasten bleibt offen');
+  },
+
+  'Für Claude: eine Aufnahme mit Effekten': async (page) => {
+    await record(page);
+    await press(page, 'Monster', '#rec .kit-starts');
+    await openFeedback(page, () => page.click('#rec .kit-share'));
+    const out = await feedbackText(page);
+    for (const part of ['Eigene Aufnahme', 'Höhe und Tempo: Stimme −9', 'Allein gemessen']) assert.ok(out.includes(part), `„${part}“ fehlt im Text`);
+  },
+
+  'Für Claude: was an einzelnen Stellen eingestellt ist, steht im Text': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const kick = { kit: 'kick', params: { start: 1222, fall: 205, tone: 66, len: 590, click: 40, drive: 38, bite: 32, bright: 60, rumble: 39, to: 264, off: ['click'] }, peak: 1, decay: 9, edited: 1 };
+      localStorage.setItem(`webaudiotool.song.${current}`, JSON.stringify({
+        tempo: 150, songBars: 64, nextId: 9, sections: [], sounds: [], volumes: { smp_a: 0.8, master: 0.9 }, muted: { hat: true },
+        samples: [{ ...kick, id: 'smp_a', name: 'Meine Kick' }, { ...kick, id: 'smp_b', name: 'Meine Kick' }, { id: 'smp_weg', name: 'Gesang', peak: 0.8, decay: 9 }],
+        tracks: [{ id: 'e1', name: 'Ebene 1', fxCurves: { gate: [[0, 0], [144, 1]] }, fxLane: 'gate' }, { id: 'e2', name: 'Ebene 2', muted: true, fx: { room: 0.4 } }],
+        bausteine: {
+          b1: { name: 'Baustein', color: '#ff4d6d', steps: 16, volume: 0.7, fx: { drive: 0.3 }, pattern: { smp_a: [1, 0, 0, 0, 1], smp_b: [0, 0, 1], hat: [1], smp_weg: [1] },
+            tunes: { smp_a: { pitch: 3 } }, hitFx: { smp_a: { 4: { echo: 0.5 } } }, hitSizes: { smp_weg: { 0: { len: 6, fit: 1 } } } },
+          b2: { name: 'Baustein', color: '#4895ef', steps: 16, notes: [{ s: 6, p: -5, len: 2.5, sound: 'acid', v: 0.5 }], children: [{ baustein: 'b1', start: 1, lane: 0, speed: 2 }] },
+        },
+        clips: [{ track: 'e1', baustein: 'b1', start: 0 }, { track: 'e1', baustein: 'b1', start: 4 }, { track: 'e1', baustein: 'b2', start: 6, volume: 0.5 }, { track: 'e2', baustein: 'b1', start: 9, from: 4, to: 12 }],
+        free: { kick: [0, 5] },
+      }));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await openFeedback(page, async () => { await page.click('#song-btn'); await page.click('#song-feedback'); });
+    const out = await feedbackText(page);
+    for (const part of [
+      'Zerhacken-Kurve: 1 = aus, 10 = 100 %', '- 1 → 3: Baustein [b1] ×2', '- 2.3 → 3.3: Baustein [b2] · 50 % (überlappt mit dem davor)', '### Ebene 2 (stumm)', 'Effekte: Hall 40 %',
+      '- 3.2 → 3.4: Baustein [b1] · gekürzt: nur Steps 5 bis 12 von 16', 'Kick: 1, 1.2.2', 'Volume 70 % · Effekte: Verzerrung 30 %', '- Meine Kick [smp_a] (höher +3): `x... x...', 'Schlag 1.2: Echo 50 %',
+      'Schlag 1: Länge 6 Steps gestaucht', '1.2.3: -5, 2.5 · Volume 50 %', '„Baustein [b1]“: 1.2 → 1.4 · 2×', 'im Mixer auf 80 %', 'stumm im Mixer', 'Gesamtlautstärke: im Mixer auf 90 %',
+      'Klick (ausgeschaltet)', 'Starthöhe 1222 Hz', 'von 0 ms bis 264 ms', 'die Klang-Datei fehlt', '| 1 |',
+    ]) assert.ok(out.includes(part), `„${part}“ fehlt im Text:\n${out.slice(0, out.indexOf('## Daten'))}`);
   },
 };
 
