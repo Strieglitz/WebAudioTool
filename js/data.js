@@ -34,6 +34,7 @@
 //   b.resolvedNotes: alle Töne, b.hitsAt und b.notesAt: dieselben, sortiert nach ganzem Step.
 // Durch das Tempo können Positionen zwischen zwei Steps liegen (z. B. s = 2.5).
 
+import { EXAMPLE_NAME, exampleSong } from './example-song.js';
 import { cleanSections } from './sections.js';
 import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
 import { blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
@@ -342,6 +343,12 @@ function hydrate(raw) {
   return song;
 }
 
+// Arbeits-Song neben dem offenen, z. B. zum Anhören. hydrate() stellt die Sounds auf ihn um, danach geht es zurück auf den offenen Song.
+export function hydrateAside(raw) {
+  const open = currentSongSounds();
+  try { return hydrate(raw); } finally { setSongSounds(...open); }
+}
+
 // Takt, an dem der letzte Baustein, Abschnitt oder Schlag der Sound-Ebene aufhört.
 export function contentBars(song) {
   let beats = 0;
@@ -588,12 +595,13 @@ function emptySong() {
   };
 }
 
-// Neuen Song anlegen: 'empty', 'demo' oder eine Kopie von `from` (Arbeits-Song). Gibt die id zurück.
+// Neuen Song anlegen: 'empty', 'demo', 'example' (der Beispiel-Track aus der Referenz) oder eine Kopie von `from` (Arbeits-Song). Gibt die id zurück.
 export function createSong(kind, from) {
   const idx = ensureIndex();
   let data, name;
   if (kind === 'copy') { data = serialize(from); name = uniqueName(from.name + ' Kopie'); }
   else if (kind === 'demo') { data = demoSong(); name = uniqueName('Beispiel-Song'); }
+  else if (kind === 'example') { data = exampleSong(); name = uniqueName(EXAMPLE_NAME); }
   else { data = emptySong(); name = uniqueName('Neuer Song'); }
   const id = addToIndex(idx, name, data);
   writeIndex(idx);
@@ -642,10 +650,7 @@ export function importSong(text, fallbackName = 'Import') {
   // Auch einen "nackten" Song ohne Hülle akzeptieren.
   const data = file && file.format === FILE_FORMAT ? file.song : file;
   if (!validData(data)) throw new Error('In der Datei steckt kein Song von diesem Tool.');
-  // hydrate() stellt die Sounds auf den importierten Song um, danach wieder zurück auf den offenen Song.
-  const open = currentSongSounds();
-  try { hydrate(data); } catch { throw new Error('Der Song in der Datei ist beschädigt.'); }
-  finally { setSongSounds(...open); }
+  try { hydrateAside(data); } catch { throw new Error('Der Song in der Datei ist beschädigt.'); }
   const name = uniqueName(String((file && file.format === FILE_FORMAT && file.name) || fallbackName).trim().slice(0, 80) || 'Import');
   const idx = ensureIndex();
   const id = addToIndex(idx, name, data);

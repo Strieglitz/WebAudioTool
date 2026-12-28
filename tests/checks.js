@@ -4809,6 +4809,46 @@ export const CHECKS = {
     assert.ok(await page.$('.ref-row[data-id].off'), 'in der Pause spielt noch alles');
   }])),
 
+  'Referenz: Beispiel-Track ist zu hören, erklärt und als eigener Song zu öffnen': async (page) => {
+    const songs = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => k.startsWith('webaudiotool.song.'))));
+    const before = await savedOnce(page).then(songs);
+    const bad = await page.evaluate(async () => {
+      const { LESSONS, exampleSong } = await import('./js/example-song.js');
+      const { DRUM_BY_ID, SYNTH_BY_ID } = await import('./js/instruments.js');
+      const song = exampleSong(), out = [];
+      if (LESSONS.length !== song.sections.length) out.push('nicht jeder Abschnitt ist erklärt');
+      for (const [id, b] of Object.entries(song.bausteine)) {
+        for (const s of b.instruments) if (!DRUM_BY_ID[s] && !SYNTH_BY_ID[s]) out.push(`${id}: ${s} gibt es nicht`);
+        for (const n of b.notes || []) if (n.p < -12 || n.p > 12) out.push(`${id}: Ton ${n.p}`);
+      }
+      for (const text of LESSONS.map((l) => l.tryIt)) for (const [, name] of text.matchAll(/(?:Baustein|Ebene) „([^“]+)“/g)) {
+        if (![...Object.values(song.bausteine), ...song.tracks].some((x) => x.name === name)) out.push(`„${name}“ gibt es nicht`);
+      }
+      return out;
+    });
+    assert.deepEqual(bad, []);
+    await page.click('#ref-btn');
+    await page.click('.ref-example');
+    const now = () => page.$eval('.rs-sec.on', (b) => b.textContent);
+    assert.equal(await now(), 'Intro');
+    await hears(page, 'Intro mit der Leertaste', () => page.keyboard.press('Space'));
+    await page.keyboard.press('Space');
+    await hears(page, 'Abschnitt Finale', async () => { await (await page.$$('.rs-sec'))[9].click(); });
+    assert.equal(await now(), 'Finale');
+    assert.match(await text(page, '.rs-text'), /Takt 129 bis 144.*Was passiert.*Warum.*ausprobieren/s);
+    await press(page, 'Alle Stile', '#ref');
+    await quiet(page, 'zurück bei den Stilen');
+    assert.equal(await page.$$eval('.ref-tab', (all) => all.length), REFERENCE_STYLES.length);
+    await page.click('.ref-example');
+    await press(page, 'Als eigenen Song öffnen', '#ref');
+    await page.waitForFunction(() => !document.querySelector('#ref').open);
+    assert.match(await text(page, '#song-btn'), /Beispiel-Track zum Lernen/);
+    const after = await songs();
+    for (const [k, v] of Object.entries(before)) assert.equal(after[k], v, 'ein vorhandener Song hat sich geändert');
+    assert.equal(Object.keys(after).length, Object.keys(before).length + 1);
+    await hears(page, 'der Beispiel-Track als eigener Song', () => page.click('#play'));
+  },
+
   'Referenz: Schnelldurchlauf geht durch den ganzen Aufbau': async (page) => {
     const bad = await page.evaluate(async () => {
       const { STYLES } = await import('./js/reference-data.js');
