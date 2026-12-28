@@ -1344,7 +1344,7 @@ export const CHECKS = {
     const aligned = await page.evaluate(() => {
       const canvas = document.querySelector('.along-row canvas'), r = canvas.getBoundingClientRect(), k = canvas.width / r.width;
       const ctx = canvas.getContext('2d');
-      return [...document.querySelectorAll('.ed-drums .ed-row:last-child .cell')].map((c) => {
+      return [...document.querySelectorAll('.ed-drums .ed-row:nth-last-child(2) .cell')].map((c) => {
         const b = c.getBoundingClientRect();
         const at = (x) => { const [red, green] = ctx.getImageData(Math.round((x - r.left) * k), canvas.height / 2, 1, 1).data; return red > 200 && green < 120; };
         return at(b.left + 3) && at(b.right - 3);
@@ -1496,7 +1496,7 @@ export const CHECKS = {
     // Jede Zeile mit Steps: gleich breite Spalten, zwischen den Takten etwas mehr Luft, und alles genau unter dem Drum-Raster.
     const check = async (sel, length) => {
       const boxes = (q) => page.$$eval(q, (all) => all.map((c) => { const r = c.getBoundingClientRect(); return [r.left, r.width]; }));
-      const cells = await boxes(sel), drums = await boxes('.ed-drums .ed-row:last-child .cell');
+      const cells = await boxes(sel), drums = await boxes('.ed-drums .ed-row:nth-last-child(2) .cell');
       assert.equal(cells.length, length, `${sel}: falsche Anzahl`);
       const wrong = cells.flatMap(([, w], s) => (Math.abs(w - cells[1][1]) > 0.1 ? [`${s + 1}: ${w} statt ${cells[1][1]}`] : []));
       assert.deepEqual(wrong, [], `${sel}: Kästchen sind verschieden breit`);
@@ -1509,7 +1509,7 @@ export const CHECKS = {
     };
     for (const steps of [32, 64, 128]) {
       await page.select('.ed-len select', String(steps));
-      for (const sel of ['.ed-drums .ed-row:last-child .cell', '.ed-notes .ed-row:nth-child(2) .cell', '.ed-notes .level', '.ed-drums .ed-num']) await check(sel, steps);
+      for (const sel of ['.ed-drums .ed-row:nth-last-child(2) .cell', '.ed-notes .ed-row:nth-child(2) .cell', '.ed-notes .level', '.ed-drums .ed-num']) await check(sel, steps);
     }
     await page.click('.ed-tune[data-sound="kick"]');
     await check('.tune-hit:not(.tune-whole)', 128);
@@ -1526,7 +1526,7 @@ export const CHECKS = {
       const canvas = document.querySelector('.along-row canvas'), r = canvas.getBoundingClientRect(), k = canvas.width / r.width;
       const ctx = canvas.getContext('2d');
       const red = (x) => { const [a, b] = ctx.getImageData(Math.round((x - r.left) * k), canvas.height / 2, 1, 1).data; return a > 200 && b < 120; };
-      return [...document.querySelectorAll('.ed-drums .ed-row:last-child .cell')].flatMap((c, s) => {
+      return [...document.querySelectorAll('.ed-drums .ed-row:nth-last-child(2) .cell')].flatMap((c, s) => {
         const b = c.getBoundingClientRect();
         return [b.left + 2, b.right - 2].every((x) => red(x) === (s % 4 === 0)) ? [] : [s + 1];
       });
@@ -2611,9 +2611,10 @@ export const CHECKS = {
       'Schläge malen': [hit(6), hit(12)],
       'Schläge löschen': [hit(0), hit(3), { button: 'right' }],
       Volume: ['.ed-levels .level:nth-child(2)', '.ed-levels .level:nth-child(6)'],
+      'Volume der Schläge': ['.ed-hit-levels .level:nth-child(2)', '.ed-hit-levels .level:nth-child(6)'],
     };
     for (const [what, [from, to, { key, fx, button } = {}]] of Object.entries(drags)) {
-      if (what === 'Volume') await page.$eval('.ed-levels', (el) => el.scrollIntoView({ block: 'center' }));
+      if (what.startsWith('Volume')) await page.$eval(from.split(' ')[0], (el) => el.scrollIntoView({ block: 'center' }));
       if (key) await page.keyboard.down(key);
       await grab(from, fx, button);
       await move(to);
@@ -2633,6 +2634,145 @@ export const CHECKS = {
     await move(note(6, 9));
     await page.mouse.up();
     assert.deepEqual(await spots(), [0, 9]);
+  },
+
+  'Lautstärke pro Drum-Schlag': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    for (const name of ['Kick', 'Clap']) { await page.click('.ed-add-btn'); await press(page, name, '.ed-adds'); }
+    await scrolled(page);
+    const cell = (row, s) => `.ed-drums .ed-row:nth-child(${row + 2}) .cell:nth-child(${s + 2})`;
+    const level = async (s, v) => { const r = await (await page.$(`.ed-hit-levels .level:nth-child(${s + 2})`)).boundingBox(); return [r.x + r.width / 2, r.y + r.height * (1 - v / 1.5)]; };
+    for (const s of [0, 4, 8]) await page.click(cell(0, s));
+    assert.equal(await text(page, '.ed-hit-levels .ed-label'), 'Volume: Kick');
+    // Ziehen von links nach rechts malt über mehrere Schläge.
+    await page.mouse.move(...await level(4, 0.5));
+    await page.mouse.down();
+    await page.mouse.move(...await level(8, 0.5), { steps: 8 });
+    await page.mouse.up();
+    let b = await savedBaustein(page);
+    assert.deepEqual(b.hitVolumes, { kick: { 4: 0.5, 8: 0.5 } });
+    // Ganz leise bleibt gespeichert, Doppelklick macht wieder 100 %.
+    await page.mouse.click(...await level(4, 0.02));
+    await page.mouse.click(...await level(8, 0.5), { count: 2 });
+    b = await savedBaustein(page);
+    assert.deepEqual(b.hitVolumes, { kick: { 4: 0 } });
+    await ctrl(page, 'z');
+    b = await savedBaustein(page);
+    assert.equal(b.hitVolumes.kick[8], 0.5, 'Rückgängig');
+    // Beim Verlängern und beim Verschieben kommt sie mit, beim Löschen geht sie weg.
+    await page.select('.ed-len select', '32');
+    assert.deepEqual((await savedBaustein(page)).hitVolumes, { kick: { 4: 0, 8: 0.5, 20: 0, 24: 0.5 } });
+    const mid = async (sel) => { const r = await (await page.$(sel)).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    await page.mouse.move(...await mid(cell(0, 8)));
+    await page.mouse.down();
+    await page.mouse.move(...await mid(cell(1, 10)), { steps: 8 });
+    await page.mouse.up();
+    await page.click(cell(0, 4), { button: 'right' });
+    assert.deepEqual((await savedBaustein(page)).hitVolumes, { kick: { 20: 0, 24: 0.5 }, clap: { 10: 0.5 } });
+    // Die Balken folgen der Drum, die man anklickt. Nach dem Neuladen ist alles noch da.
+    await page.click(cell(1, 2));
+    assert.equal(await text(page, '.ed-hit-levels .ed-label'), 'Volume: Clap');
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual((await savedBaustein(page)).hitVolumes, { kick: { 20: 0, 24: 0.5 }, clap: { 10: 0.5 } });
+  },
+
+  'Tonleiter: Drums und eigene Klang-Dateien auf verschiedenen Höhen': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.$eval('#editor input[type=file]', (el, wav) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Sinus.wav', { type: 'audio/wav' }));
+      el.files = data.files;
+      el.dispatchEvent(new Event('change'));
+    }, sineWav(44100, 0.3).toString('base64'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Sinus')));
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    const on = () => page.$$eval('.ed-scale', (rows) => rows.flatMap((row) => [...row.querySelectorAll('.cell')].flatMap((c, s) => (c.classList.contains('on') ? [`${s}: ${row.querySelector('.ed-label').textContent}`] : []))).sort());
+    const spot = async (label, s) => {
+      const r = await page.evaluate((label, s) => {
+        const row = [...document.querySelectorAll('.ed-scale')].find((x) => x.querySelector('.ed-label').textContent.includes(label));
+        const c = row.querySelectorAll('.cell')[s].getBoundingClientRect();
+        return [c.left + c.width / 2, c.top + c.height / 2];
+      }, label, s);
+      return r;
+    };
+    const drag = async (from, to) => { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(...to, { steps: 10 }); await page.mouse.up(); };
+    for (const name of ['Kick', 'Sinus']) {
+      const kick = name === 'Kick';
+      await page.evaluate((name) => [...document.querySelectorAll('.ed-row')].find((r) => r.querySelector('.ed-label')?.textContent.includes(name)).querySelector('.ed-scale-btn').click(), name);
+      await page.waitForSelector('.ed-scale .cell');
+      await page.$eval('.ed-drums', (el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      await hears(page, `${name} auf +7`, async () => page.mouse.click(...await spot('+7', 2)));
+      assert.deepEqual(await on(), ['2: +7'], name);
+      // Anderes Feld auf demselben Step: der Schlag wandert. Ziehen bewegt ihn, ein belegter Step bleibt.
+      await page.mouse.click(...await spot('−5', 2));
+      assert.deepEqual(await on(), ['2: −5']);
+      await page.mouse.click(...await spot('+3', 6));
+      await drag(await spot('−5', 2), await spot('+12', 4));
+      assert.deepEqual(await on(), ['4: +12 Grundton ↑', '6: +3']);
+      // Von einem freien Feld aus malt es.
+      await drag(await spot('● Grundton', 10), await spot('● Grundton', 12));
+      assert.deepEqual(await on(), ['10: ● Grundton', '11: ● Grundton', '12: ● Grundton', '4: +12 Grundton ↑', '6: +3']);
+      await page.mouse.click(...await spot('● Grundton', 11), { button: 'right' });
+      const b = await savedBaustein(page), id = kick ? 'kick' : Object.keys(b.pattern).find((k) => k.startsWith('smp_'));
+      assert.deepEqual(b.pattern[id].flatMap((v, s) => (v ? [s] : [])), [4, 6, 10, 12]);
+      assert.deepEqual(b.hitTunes[id], { 4: { pitch: 12 }, 6: { pitch: 3 } });
+      // Klick wählt aus, der Regler unten zeigt dieselbe Höhe. Dreht man dort, bekommt die Tonleiter die Zeile dazu.
+      await page.mouse.click(...await spot('+3', 6));
+      const knob = '.tune-knobs input[data-key="pitch"]';
+      assert.equal(await page.$eval(knob, (el) => el.value), '3');
+      await page.$eval(knob, (el) => { el.value = '4'; el.dispatchEvent(new Event('input')); });
+      await wait(100);
+      assert.ok((await on()).includes('6: +4'), `${await on()}`);
+      // Esc mitten im Ziehen: alles wie vorher.
+      const before = await on();
+      await page.mouse.move(...await spot('+4', 6));
+      await page.mouse.down();
+      await page.mouse.move(...await spot('−7', 8), { steps: 6 });
+      assert.notDeepEqual(await on(), before);
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      assert.deepEqual(await on(), before, 'Esc bricht nicht ab');
+      await page.keyboard.press('Escape');
+      assert.ok(await page.$eval('#editor', (el) => !el.hidden));
+    }
+
+    // Und so klingt es: Eine Klang-Datei auf +12 ist doppelt so hoch, auch gestaucht, und ein Schlag auf 50 % halb so laut.
+    const heard = await page.evaluate(async (wav) => {
+      const [{ Sound }, data, { bounceSong }] = await Promise.all(['sounds', 'data', 'bounce'].map((name) => import(`/js/${name}.js`)));
+      const song = data.loadSong(), { id } = song.samples[0];
+      const bytes = Uint8Array.from(atob(wav), (c) => c.charCodeAt(0)).buffer;
+      const row = Array.from({ length: 16 }, (_, s) => (s % 4 ? 0 : 1));
+      const b = data.normalize({ name: 'x', color: '#fff', steps: 16, instruments: [id], pattern: { [id]: row }, hitSizes: { [id]: { 8: { len: 3, fit: 1 }, 12: { len: 3, fit: 1 } } }, hitVolumes: { [id]: { 0: 0.5 } } });
+      const flat = b.hitSizes[id][8].len;
+      data.setHitTune(b, id, 4, { pitch: 12 });
+      data.setHitTune(b, id, 12, { pitch: 12 });
+      const sized = b.hitSizes[id][12].len;
+      data.normalize(b);
+      song.bausteine = { x: b };
+      data.resolveAll(song);
+      const from = new Sound();
+      await from.loadSample(id, bytes);
+      song.tracks.length = 1;
+      song.tempo = 120;
+      song.clips = [{ track: song.tracks[0].id, baustein: 'x', start: 0 }];
+      const { dry: [d], rate } = await bounceSong(song, from);
+      const at = [0, 1, 2, 3].map((beat) => {
+        const start = Math.round((beat * 0.5 + 0.02) * rate), n = Math.round(0.1 * rate);
+        let cross = 0, top = 0;
+        for (let i = start; i < start + n; i++) { if (d[i] < 0 && d[i + 1] >= 0) cross++; top = Math.max(top, Math.abs(d[i])); }
+        return { hz: cross / 0.1, top };
+      });
+      return { at, flat, sized };
+    }, sineWav(44100, 0.3).toString('base64'));
+    const [low, high, squeezed, both] = heard.at;
+    assert.ok(Math.abs(high.hz / low.hz - 2) < 0.1, `+12: ${JSON.stringify(heard)}`);
+    assert.ok(Math.abs(both.hz / squeezed.hz - 2) < 0.1, `+12 gestaucht: ${JSON.stringify(heard)}`);
+    assert.ok(Math.abs(low.top / high.top - 0.5) < 0.05, `50 %: ${JSON.stringify(heard)}`);
+    assert.ok(Math.abs(heard.sized - heard.flat / 2) < 0.01);
   },
 
   'Schläge mit dem Kasten markieren, ziehen und mit Strg kopieren': async (page) => {
@@ -4110,7 +4250,7 @@ export const CHECKS = {
     const kick = Object.keys(b.pattern).find((k) => k !== id && b.pattern[k].some((v) => v));
     assert.deepEqual(hits(b.pattern[kick]), Array.from({ length: Math.ceil(steps / old.steps) }, (_, i) => i * old.steps));
     assert.equal(b.fxCurves.filter.at(-1)[0], steps, 'die Kurve geht nicht über das ganze Audio');
-    const [grid, curve] = await page.evaluate(() => ['.ed-drums .ed-row:last-child .cell', '.fx-curve-cell'].map((sel) => [...document.querySelectorAll(sel)].at(-1).getBoundingClientRect().right));
+    const [grid, curve] = await page.evaluate(() => ['.ed-drums .ed-row:nth-last-child(2) .cell', '.fx-curve-cell'].map((sel) => [...document.querySelectorAll(sel)].at(-1).getBoundingClientRect().right));
     assert.ok(Math.abs(grid - curve) < 2, `die Kurve endet nicht unter dem Raster: ${curve} statt ${grid}`);
     const chosen = () => page.$eval('.ed-len select', (el) => el.selectedOptions[0].text);
     assert.equal(await chosen(), label);
@@ -5520,6 +5660,99 @@ export const CHECKS = {
     for (const [id, [first, ...rest]] of Object.entries(loud)) assert.ok(rest.every((v) => Math.abs(v - first) < 0.6), `${id} in dB: ${[first, ...rest]}`);
   },
 
+  'Loop: nur was im Abschnitt liegt, Runde für Runde': async (page) => {
+    // Ohne Ton, dafür genau: welche Schläge und Töne plant der Player?
+    const got = await page.evaluate(async () => {
+      const [{ Player }, { loadSong, normalize, resolveAll }] = await Promise.all(['player', 'data'].map((name) => import(`/js/${name}.js`)));
+      const song = loadSong();
+      const row = (...on) => Array.from({ length: 16 }, (_, s) => (on.includes(s) ? 1 : 0));
+      song.tempo = 150;
+      song.tracks.length = 2;
+      song.bausteine = {
+        a: { name: 'A', color: '#fff', steps: 16, pattern: { kick: row(0) } },
+        lang: { name: 'Lang', color: '#fff', steps: 64, notes: [{ sound: 'sub', p: 0, s: 0, len: 64 }] },
+      };
+      Object.values(song.bausteine).forEach(normalize);
+      resolveAll(song);
+      // Kick auf jedem Takt. Der lange Ton geht von Takt 1 bis 4, im Loop laufen nur Takt 2 und 3.
+      song.clips = [0, 4, 8, 12].map((start) => ({ track: song.tracks[0].id, baustein: 'a', start })).concat({ track: song.tracks[1].id, baustein: 'lang', start: 0 });
+      const plan = (from, solo, repeat, steps = 80) => {
+        const log = [], ctx = { currentTime: 0 };
+        const sound = {
+          ctx, ensure: () => ctx, silence() {}, async prepareNote() {},
+          play: (id, time) => log.push(['kick', time]),
+          playNote: (id, p, dur, time, gain, tune, fx, until, fit, skip = 0) => log.push(['ton', time, until === Infinity ? null : until - time, skip]),
+        };
+        const player = new Player(sound, song), sec = player.secPerStep;
+        player.repeat = repeat;
+        if (solo) player.playTrack(solo, from); else player.playSong(from);
+        for (let i = 0; i < steps * 2; i++) { ctx.currentTime += sec / 2; if (player.playing) player._tick(); }
+        const playing = player.playing;
+        player.stop();
+        const inSteps = (v) => v == null ? null : Math.round(v / sec * 10) / 10;
+        return { playing, log: log.map(([what, time, ...more]) => [what, inSteps(time - 0.05), ...more.map(inSteps)]) };
+      };
+      const part = { from: 1, to: 3 };
+      return {
+        loop: plan(0, null, () => part), middle: plan(8, null, () => part, 40),
+        solo: plan(0, song.tracks[0].id, () => part), nothing: plan(0, song.tracks[1].id, () => ({ from: 10, to: 12 })),
+      };
+    });
+    const only = (log, what) => log.filter(([w]) => w === what).map(([, at]) => at);
+    assert.ok(got.loop.playing, 'der Loop hört auf');
+    assert.deepEqual(only(got.loop.log, 'kick').slice(0, 5), [0, 16, 32, 48, 64], 'Kicks im Loop');
+    assert.deepEqual(got.loop.log.filter(([w]) => w === 'ton').slice(0, 2), [['ton', 0, 32, 16], ['ton', 32, 32, 16]], 'der lange Ton klingt vom Anfang bis zum Ende des Abschnitts');
+    assert.deepEqual(only(got.middle.log, 'kick').slice(0, 3), [0, 16, 32], 'ab der Mitte gestartet geht es danach von vorn los');
+    assert.ok(got.solo.playing && !only(got.solo.log, 'ton').length, 'eine Ebene allein im Loop');
+    assert.deepEqual([got.nothing.playing, only(got.nothing.log, 'ton')], [false, [0]], 'eine Ebene, die im Abschnitt nichts hat, spielt normal');
+  },
+
+  'Loop: einen Abschnitt vom Song wiederholen': async (page) => {
+    const label = () => text(page, '#loop');
+    const bar = async () => Number((await text(page, '#position')).match(/Takt (\d+)/)[1]);
+    // Kurzer Abschnitt, damit eine Runde nicht lange dauert: Takt 3 und 4 bei 240 BPM.
+    await savedOnce(page);
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1')), key = `webaudiotool.song.${current}`;
+      const song = JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify({ ...song, tempo: 240, sections: [{ name: 'Intro', from: 0, to: 2 }, { name: 'Drop', from: 2, to: 4 }, { name: 'Outro', from: 8, to: 9 }] }));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const at = async (bars) => {
+      const box = await (await page.$('#timeline')).boundingBox();
+      const x = await page.evaluate(async (b) => { const c = document.querySelector('#timeline'); return b / 128 * c.clientWidth; }, bars);
+      return [box.x + x, box.y];
+    };
+    // Über das Fenster vom Abschnitt.
+    const [x, y] = await at(3);
+    await page.mouse.click(x, y + 12);
+    await page.waitForSelector('#section-panel:not([hidden])');
+    assert.equal(await page.$eval('#section-panel input', (el) => el.value), 'Drop');
+    await hears(page, 'Loop', () => press(page, '⟳ Loop', '#section-panel'));
+    assert.equal(await label(), '⟳ Loop: Drop');
+    const seen = [];
+    for (let i = 0; i < 50; i++) { seen.push(await bar()); await wait(100); }
+    assert.deepEqual([...new Set(seen)].sort(), [3, 4], 'es läuft nur der Abschnitt');
+    const back = seen.filter((b, i) => i && b < seen[i - 1]).length;
+    assert.ok(back >= 1, `keine zweite Runde: ${seen}`);
+    // Ausschalten: der Song läuft weiter.
+    await page.keyboard.press('l');
+    assert.equal(await label(), '⟳ Loop');
+    await page.waitForFunction(() => /Takt [5-9] /.test(document.querySelector('#position').textContent), { timeout: 8000 });
+    assert.ok((await text(page, '#play')).includes('Stopp'));
+    await page.keyboard.press(' ');
+    // Ohne Abschnitt am Startpunkt sagt der Knopf das.
+    const [x5, y5] = await at(6);
+    await page.mouse.click(x5, y5 + 36);
+    await page.click('#loop');
+    assert.ok((await label()).includes('kein Abschnitt'), await label());
+    // Startpunkt in einen anderen Abschnitt: der ist jetzt dran.
+    await page.keyboard.press('Home');
+    assert.equal(await label(), '⟳ Loop: Intro');
+    assert.ok(!('loop' in await saved(page)), 'der Loop steht im Song');
+  },
+
   'Export als WAV abbrechen': async (page) => {
     await page.evaluate(() => { const make = URL.createObjectURL; URL.createObjectURL = (b) => { window.exported = b; return make.call(URL, b); }; });
     await page.click('#song-btn');
@@ -5611,7 +5844,7 @@ export const CHECKS = {
         tracks: [{ id: 'e1', name: 'Ebene 1', fxCurves: { gate: [[0, 0], [144, 1]] }, fxLane: 'gate' }, { id: 'e2', name: 'Ebene 2', muted: true, fx: { room: 0.4 } }],
         bausteine: {
           b1: { name: 'Baustein', color: '#ff4d6d', steps: 16, volume: 0.7, fx: { drive: 0.3 }, pattern: { smp_a: [1, 0, 0, 0, 1], smp_b: [0, 0, 1], hat: [1], smp_weg: [1] },
-            tunes: { smp_a: { pitch: 3 } }, hitFx: { smp_a: { 4: { echo: 0.5 } } }, hitSizes: { smp_weg: { 0: { len: 6, fit: 1 } } } },
+            tunes: { smp_a: { pitch: 3 } }, hitFx: { smp_a: { 4: { echo: 0.5 } } }, hitVolumes: { smp_a: { 4: 0.6 }, hat: { 0: 1, 3: 0.5 } }, hitTunes: { smp_b: { 2: { pitch: -5 } } }, hitSizes: { smp_weg: { 0: { len: 6, fit: 1 } } } },
           b2: { name: 'Baustein', color: '#4895ef', steps: 16, notes: [{ s: 6, p: -5, len: 2.5, sound: 'acid', v: 0.5 }], children: [{ baustein: 'b1', start: 1, lane: 0, speed: 2 }] },
         },
         clips: [{ track: 'e1', baustein: 'b1', start: 0 }, { track: 'e1', baustein: 'b1', start: 4 }, { track: 'e1', baustein: 'b2', start: 6, volume: 0.5 }, { track: 'e2', baustein: 'b1', start: 9, from: 4, to: 12 }],
@@ -5624,7 +5857,7 @@ export const CHECKS = {
     const out = await feedbackText(page);
     for (const part of [
       'Zerhacken-Kurve: 1 = aus, 10 = 100 %', '- 1 → 3: Baustein [b1] ×2', '- 2.3 → 3.3: Baustein [b2] · 50 % (überlappt mit dem davor)', '### Ebene 2 (stumm)', 'Effekte: Hall 40 %',
-      '- 3.2 → 3.4: Baustein [b1] · gekürzt: nur Steps 5 bis 12 von 16', 'Kick: 1, 1.2.2', 'Volume 70 % · Effekte: Verzerrung 30 %', '- Meine Kick [smp_a] (höher +3): `x... x...', 'Schlag 1.2: Echo 50 %',
+      '- 3.2 → 3.4: Baustein [b1] · gekürzt: nur Steps 5 bis 12 von 16', 'Kick: 1, 1.2.2', 'Volume 70 % · Effekte: Verzerrung 30 %', '- Meine Kick [smp_a] (höher +3): `x... x...', 'Schlag 1.2: Volume 60 % · Echo 50 %', 'Schlag 1.1.3: tiefer −5',
       'Schlag 1: Länge 6 Steps gestaucht', '1.2.3: -5, 2.5 · Volume 50 %', '„Baustein [b1]“: 1.2 → 1.4 · 2×', 'im Mixer auf 80 %', 'stumm im Mixer', 'Gesamtlautstärke: im Mixer auf 90 %',
       'Klick (ausgeschaltet)', 'Starthöhe 1222 Hz', 'von 0 ms bis 264 ms', 'die Klang-Datei fehlt', '| 1 |',
     ]) assert.ok(out.includes(part), `„${part}“ fehlt im Text:\n${out.slice(0, out.indexOf('## Daten'))}`);

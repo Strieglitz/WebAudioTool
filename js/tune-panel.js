@@ -166,6 +166,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
     saveName.blur();
   });
   update();
+  el.refresh = update; // dieselben Werte ändert auch die Tonleiter im Raster
   return el;
 }
 

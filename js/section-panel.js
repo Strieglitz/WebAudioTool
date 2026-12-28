@@ -1,15 +1,16 @@
-// Kleines Fenster unter einem Abschnitt: Name, Farbe, von hier abspielen, löschen.
+// Kleines Fenster unter einem Abschnitt: Name, Farbe, von hier abspielen, loopen, löschen.
 // Jede Änderung gilt sofort.
 
 import { COLORS } from './data.js';
 import { MAX_NAME, PRESETS, sectionColor, sectionText } from './sections.js';
 
 export class SectionPanel {
-  constructor({ root, getSong, getX, onChange, onPlay, onRemove }) {
+  constructor({ root, getSong, getX, onChange, onPlay, onLoop, isLooping, onRemove }) {
     this.root = root;
     this.getSong = getSong;
     this.getX = getX; // Takt -> Pixel in der Zeitleiste
     this.onChange = onChange;
+    this.isLooping = isLooping;
     this.section = null;
 
     const button = (className, text, title, fn) => {
@@ -45,6 +46,8 @@ export class SectionPanel {
       return b;
     });
 
+    this.loopBtn = button('btn small', '', '', () => { const s = this.section; this.close(); onLoop(s); });
+
     root.append(
       this.input,
       row('section-names', ...PRESETS.map(([name]) => button('btn small', name, `„${name}“ nennen`, () => {
@@ -58,6 +61,7 @@ export class SectionPanel {
       this.info,
       row('section-actions',
         button('btn small', '► Ab hier', 'Startpunkt hierher setzen und abspielen', () => { const s = this.section; this.close(); onPlay(s); }),
+        this.loopBtn,
         button('btn small danger', 'Löschen', 'Nur die Beschriftung löschen. Die Bausteine bleiben.', () => { const s = this.section; this.close(); onRemove(s); })),
     );
     root.addEventListener('keydown', (e) => {
@@ -96,6 +100,10 @@ export class SectionPanel {
   _show() {
     const color = sectionColor(this.section);
     for (const b of this.swatches) b.classList.toggle('on', b.dataset.color === color);
+    const on = this.isLooping(this.section);
+    this.loopBtn.textContent = on ? '⟳ Loop aus' : '⟳ Loop';
+    this.loopBtn.title = on ? 'Nicht mehr wiederholen (Taste L)' : 'Diesen Abschnitt immer wieder abspielen, bis du den Loop ausschaltest (Taste L)';
+    this.loopBtn.classList.toggle('active', on);
     this.info.textContent = sectionText(this.section, this.getSong().tempo);
   }
 

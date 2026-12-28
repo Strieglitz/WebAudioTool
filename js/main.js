@@ -20,7 +20,7 @@ import { Timeline, ADD_ROW_H, CLOSED_ROW_H, SOUND_FOOT } from './timeline.js';
 import { Sound, NOTE_SEC } from './sounds.js';
 import { lengthFactor, tuneText } from './tune.js';
 import { SectionPanel } from './section-panel.js';
-import { addSectionAt, removeSection, sectionColor, sectionText } from './sections.js';
+import { addSectionAt, removeSection, sectionAt, sectionColor, sectionText } from './sections.js';
 import { Player, trackOwner } from './player.js';
 import { laneHead, laneOpen, setTrackCurve, trackStripes, usedFx } from './track-fx.js';
 import { Guide } from './guide.js';
@@ -93,6 +93,7 @@ function changed() {
   if (timeline.updateSounds()) { timeline.resize(); renderHeads(); }
   timeline.requestDraw();
   if (editor.id) editor.refresh();
+  updateStart(); // ein Abschnitt im Loop kann anders heißen oder weg sein
   along.render();
   updateTrackPlays();
   renderLibrary();
@@ -536,6 +537,7 @@ function jumpSong() {
   updateTransport();
 }
 
+let looping = false; // siehe loopSection()
 let sectionPanel = null; // kommt gleich nach der Zeitleiste
 const timeline = new Timeline({
   canvas: document.getElementById('timeline'),
@@ -614,8 +616,16 @@ sectionPanel = new SectionPanel({
     player.playSong(timeline.cursorBeat);
     updateTransport();
   },
+  isLooping: (s) => loopSection() === s,
+  onLoop: (s) => {
+    if (loopSection() === s) { setLoop(false); return; }
+    timeline.setStart(s.from * BEATS_PER_BAR);
+    setLoop(true);
+    if (player.mode !== 'song') player.playSong(timeline.cursorBeat);
+  },
   onRemove: (s) => { removeSection(song, s); changed(); },
 });
+timeline.loopSection = loopSection;
 renderHeads();
 
 // ---------- Ansicht: Kurve oder Raster ----------
@@ -1031,6 +1041,24 @@ function toggleSong() {
 }
 playBtn.addEventListener('click', toggleSong);
 
+// ---------- Loop: der Abschnitt am grünen Startpunkt läuft immer wieder ----------
+// Wandert der Startpunkt in einen anderen Abschnitt, läuft der. Gespeichert wird das nicht, am Song ändert es nichts.
+
+const loopBtn = document.getElementById('loop');
+function loopSection() { return looping ? sectionAt(song, Math.floor(timeline.cursorBeat / BEATS_PER_BAR)) || null : null; }
+player.repeat = loopSection;
+
+function setLoop(on) {
+  // Läuft der Song gerade, ist der Abschnitt gemeint, den man hört.
+  const heard = on && player.mode === 'song' && timeline.playBeat != null && sectionAt(song, Math.floor(timeline.playBeat / BEATS_PER_BAR));
+  if (heard && heard !== sectionAt(song, Math.floor(timeline.cursorBeat / BEATS_PER_BAR))) timeline.cursorBeat = heard.from * BEATS_PER_BAR;
+  looping = on;
+  updateStart();
+  timeline.requestDraw();
+}
+loopBtn.addEventListener('click', () => setLoop(!looping));
+updateStart();
+
 player.onStart = updateTransport;
 player.onStop = () => {
   timeline.playBeat = null;
@@ -1060,6 +1088,15 @@ function updateStart() {
   const beat = timeline.cursorBeat;
   playBtn.textContent = player.mode === 'song' ? '■ Stopp' : beat ? `► Ab Takt ${Math.floor(beat / BEATS_PER_BAR) + 1}` : '► Abspielen';
   rewindBtn.disabled = !beat;
+  const s = loopSection();
+  loopBtn.textContent = !looping ? '⟳ Loop' : s ? `⟳ Loop: ${s.name}` : '⟳ Loop: hier ist kein Abschnitt';
+  loopBtn.title = !looping ? 'Loop: den Abschnitt am grünen Startpunkt immer wieder abspielen. Läuft der Song, gilt der Abschnitt, den du gerade hörst (Taste L)'
+    : s ? `„${s.name}“ läuft im Loop. Klick auf einen anderen Abschnitt im Lineal: der läuft im Loop. Noch einmal hier klicken: Loop aus (Taste L)`
+      : 'Am grünen Startpunkt liegt kein Abschnitt, deshalb läuft der Song normal weiter. Abschnitte legst du im Streifen über dem Lineal an.';
+  loopBtn.classList.toggle('active', looping);
+  loopBtn.classList.toggle('idle', looping && !s);
+  loopBtn.setAttribute('aria-pressed', String(looping));
+  loopBtn.style.setProperty('--sc', s ? sectionColor(s) : '');
 }
 
 function rewind() {
@@ -1141,6 +1178,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '?') guide.toggle();
   else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) reference.toggle();
+  else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) setLoop(!looping);
   else if (e.key === '0') timeline.fit();
   else if (e.key === 'Home') { e.preventDefault(); rewind(); }
   else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) setMixer(mixerPanel.hidden);
@@ -1684,6 +1722,7 @@ function openSong(id) {
   player.stop();
   along.close();
   editor.close();
+  looping = false;
   swapSong(loadSong(id));
   timeline.setStart(0);
   timeline.fit();
