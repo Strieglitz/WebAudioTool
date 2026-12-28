@@ -69,8 +69,6 @@ export function kitSynth(id, kit) {
   return { type: bass ? 'bass' : 'synth', color: KIT_COLORS[h % KIT_COLORS.length], root: bass ? 55 : 220, tip: 'Selbst gebaut.' };
 }
 
-export const PITCH_MIN = -12;
-export const PITCH_MAX = 12;
 // Töne, die immer gut zusammen klingen (eine dunkle Tonleiter, passt zu Techno).
 // Wird im Editor als "Nur passende Töne" angeboten, damit man nichts über Musiktheorie wissen muss.
 const GOOD = [0, 2, 3, 5, 7, 8, 10];

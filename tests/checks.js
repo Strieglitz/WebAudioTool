@@ -1619,7 +1619,7 @@ export const CHECKS = {
     };
     for (const steps of [32, 64, 128]) {
       await page.select('.ed-len select', String(steps));
-      for (const sel of ['.ed-drums .ed-row:nth-last-child(2) .cell', '.ed-notes .ed-row:nth-child(2) .cell', '.ed-notes .level', '.ed-drums .ed-num']) await check(sel, steps);
+      for (const sel of ['.ed-drums .ed-row:nth-last-child(2) .cell', '.ed-notes .ed-row:nth-child(3) .cell', '.ed-notes .level', '.ed-drums .ed-num']) await check(sel, steps);
     }
     await page.click('.ed-tune[data-sound="kick"]');
     await check('.tune-hit:not(.tune-whole)', 128);
@@ -2110,8 +2110,8 @@ export const CHECKS = {
     await hears(page, 'Pfeiltaste', () => page.keyboard.press('ArrowDown'));
     assert.deepEqual(await notes(), [[1, 5], [1, 7], [4, 6], [10, 6]]);
     for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowUp');
-    assert.deepEqual(await notes(), [[1, 2], [1, 4], [4, 3], [10, 6]], 'am Rand verändert sich der Akkord');
-    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+    assert.deepEqual(await notes(), [[1, 3], [1, 5], [4, 4], [10, 6]], 'am Rand verändert sich der Akkord');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
     assert.deepEqual(await notes(), start);
 
     // Rückgängig nimmt die Markierung mit.
@@ -3033,6 +3033,97 @@ export const CHECKS = {
     assert.ok(Math.abs(both.hz / squeezed.hz - 2) < 0.1, `+12 gestaucht: ${JSON.stringify(heard)}`);
     assert.ok(Math.abs(low.top / high.top - 0.5) < 0.05, `50 %: ${JSON.stringify(heard)}`);
     assert.ok(Math.abs(heard.sized - heard.flat / 2) < 0.01);
+  },
+
+  'Tonleiter erweitern: bis −24 und +48, nichts ist versteckt': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    if (!await page.$eval('.ed-adds', (el) => !!el.offsetParent)) await page.click('.ed-add-btn');
+    await press(page, 'Acid', '.ed-adds');
+    await scrolled(page);
+    await page.$eval('.ed-scale-btn', (el) => el.click());
+    // Kästchen einer Höhe in die Mitte holen.
+    const cell = async (row, label, s) => {
+      const h = await page.evaluateHandle((row, label, s) => [...document.querySelectorAll(row)].find((r) => r.querySelector('.ed-label').textContent === label).querySelectorAll('.cell')[s], row, label, s);
+      await h.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      return h;
+    };
+    for (const [grid, rows] of [['.ed-drums', '.ed-drums .ed-scale'], ['.ed-notes', '.ed-notes .ed-row:not(.ed-numbers, .ed-reach, .level-row)']]) {
+      const labels = () => page.$$eval(rows, (all) => all.map((r) => r.querySelector('.ed-label').textContent));
+      const buttons = () => page.$$eval(`${grid} .ed-reach .mini-btn`, (all) => all.map((b) => b.textContent));
+      const reach = async (label) => {
+        for (const b of await page.$$(`${grid} .ed-reach .mini-btn`)) {
+          if (await b.evaluate((el) => el.textContent) !== label) continue;
+          await b.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          await scrolled(page);
+          await b.click();
+          return;
+        }
+        assert.fail(`${grid}: kein Knopf „${label}“`);
+      };
+      const normal = await labels();
+      assert.equal(normal[0], '+12 Grundton ↑');
+      assert.equal(normal.at(-1), '−12 Grundton ↓');
+      assert.deepEqual(await buttons(), ['Höher bis +24', 'Tiefer bis −24']);
+      for (const to of ['Höher bis +24', 'Höher bis +36', 'Höher bis +48', 'Tiefer bis −24']) await reach(to);
+      const wide = await labels();
+      assert.equal(wide[0], '+48 Grundton ↑');
+      assert.equal(wide.at(-1), '−24 Grundton ↓');
+      assert.deepEqual(await buttons(), ['Einklappen', 'Einklappen'], 'am Ende geht es nicht weiter');
+      await hears(page, `${grid} auf +31`, async () => (await cell(rows, '+31', 2)).click());
+      await hears(page, `${grid} auf −24`, async () => (await cell(rows, '−24 Grundton ↓', 8)).click());
+      // Eingeklappt bleiben genau die Zeilen, auf denen etwas liegt, mit einer Lücke daneben.
+      await reach('Einklappen');
+      await reach('Einklappen');
+      assert.deepEqual(await labels(), ['+31', ...normal, '−24 Grundton ↓']);
+      assert.equal((await page.$$(`${grid} .ed-row.gap`)).length, 2);
+      assert.ok(await (await cell(rows, '+31', 2)).evaluate((el) => el.classList.contains('on')), 'der Ton auf +31 ist nicht zu sehen');
+    }
+    // Der Regler unter „Edit“ zeigt dieselbe Höhe.
+    await (await cell('.ed-scale', '+31', 2)).click();
+    assert.equal(await page.$eval('.tune-knobs input[data-key="pitch"]', (el) => el.value), '31');
+    // Nach dem Neuladen ist alles noch da.
+    const check = (b) => {
+      assert.deepEqual(Object.values(b.hitTunes), [{ 2: { pitch: 31 }, 8: { pitch: -24 } }]);
+      assert.deepEqual(b.notes.map((n) => [n.s, n.p]), [[2, 31], [8, -24]]);
+    };
+    check(await savedBaustein(page));
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const again = await page.evaluate(async () => {
+      const [data, tune] = await Promise.all(['data', 'tune'].map((name) => import(`/js/${name}.js`)));
+      const song = data.loadSong(), b = Object.values(song.bausteine).find((x) => x.notes.some((n) => n.p === 31));
+      const [drum] = Object.keys(b.hitTunes), { combineTunes, farTune } = tune;
+      const saved = JSON.parse(JSON.stringify({ hitTunes: b.hitTunes, notes: b.notes }));
+      b.tunes[drum] = { pitch: 12 };
+      return { saved, sum: tune.pitchFactor(data.hitTune(b, drum, 2)),
+        // Was es vorher schon gab, klingt wie vorher: zusammen höchstens zwei Runden.
+        old: combineTunes({ pitch: 12 }, combineTunes({ pitch: 12 }, farTune({ pitch: 12 }))).pitch };
+    });
+    check(again.saved);
+    assert.ok(Math.abs(again.sum / 2 ** (43 / 12) - 1) < 0.001);
+    assert.equal(again.old, 24);
+  },
+
+  'Jeder Sound klingt auf der ganzen Tonleiter': async (page) => {
+    const bad = await page.evaluate(async () => {
+      const [{ Sound }, { INSTRUMENTS, SYNTHS }] = await Promise.all(['sounds', 'instruments'].map((name) => import(`/js/${name}.js`)));
+      const out = [];
+      for (const x of [...INSTRUMENTS, ...SYNTHS]) for (const p of [-24, 24, 48]) {
+        const ctx = new OfflineAudioContext(1, 44100, 44100), s = new Sound();
+        s.setupDry(ctx);
+        s.out.connect(ctx.destination);
+        if (SYNTHS.includes(x)) s.playNote(x.id, p, 0.4, 0); else s.play(x.id, 0, 1, { pitch: p });
+        const d = (await ctx.startRendering()).getChannelData(0);
+        let top = 0, broken = false;
+        for (const v of d) { if (!Number.isFinite(v)) broken = true; top = Math.max(top, Math.abs(v)); }
+        if (broken || top < 0.02 || top > 2) out.push(`${x.id} ${p}: ${top.toFixed(3)}`);
+      }
+      return out;
+    });
+    assert.deepEqual(bad, []);
   },
 
   'Schläge mit dem Kasten markieren, ziehen und mit Strg kopieren': async (page) => {
