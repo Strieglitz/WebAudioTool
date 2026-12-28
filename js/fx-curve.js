@@ -48,8 +48,9 @@ function drawn(effect, line, left, right, zero) {
 
 // effect: Eintrag aus CURVE_FX. get(): Punkte oder null. start(): fester Wert, solange es keine Kurve gibt.
 // set(points): Kurve ändern, null = löschen. done(step): fertig gezogen, step = wo.
+// shapes: Knöpfe mit fertigen Kurven, Punkte darin auch als [Anteil der Länge, Wert]. plain: Spalten ohne Takte, für das Labor.
 // Gibt { el, cells, paint } zurück.
-export function curveLane({ effect, steps, vars, get, start, set, done }) {
+export function curveLane({ effect, steps, vars, get, start, set, done, shapes = SHAPES, plain = false }) {
   const { both, rest } = effect;
   const el = document.createElement('div');
   el.className = 'ed-row fx-curve';
@@ -69,9 +70,9 @@ export function curveLane({ effect, steps, vars, get, start, set, done }) {
     side.appendChild(btn);
     return btn;
   };
-  for (const [label, title, shape] of SHAPES) {
+  for (const [label, title, shape] of shapes) {
     // Beim Filter heißt „rauf“: aus dem Dumpfen heraus aufgehen.
-    const points = () => shape.map((v, i) => [(steps * i) / (shape.length - 1), both ? (v - 1) * 0.9 : rest ? v : v * 0.8]);
+    const points = () => shape.map((v, i) => (Array.isArray(v) ? [Math.round(steps * v[0]), v[1]] : [(steps * i) / (shape.length - 1), both ? (v - 1) * 0.9 : rest ? v : v * 0.8]));
     const names = rest ? { Rauf: 'Von still zu voll', Runter: 'Von voll zu still' } : null;
     button(label, names ? names[label] || title : both ? { Rauf: 'Von dumpf zu offen', Runter: 'Von offen zu dumpf' }[label] || 'Geht auf und wieder zu' : title, () => { set(points()); done(0); });
   }
@@ -83,7 +84,7 @@ export function curveLane({ effect, steps, vars, get, start, set, done }) {
     const cell = document.createElement('div');
     cell.className = 'fx-curve-cell';
     if (Math.floor(s / STEPS_PER_BEAT) % 2) cell.classList.add('alt');
-    placeStep(cell, s);
+    if (!plain) placeStep(cell, s);
     el.appendChild(cell);
     return cell;
   });

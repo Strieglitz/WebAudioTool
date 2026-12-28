@@ -63,7 +63,7 @@ const SECTIONS = [
     { name: 'Feedback von Claude holen', rows: [
       ['Oben auf den Songnamen, dann „Für Claude“', 'Der ganze Song als Text: was wo liegt, alle Sounds mit ihren Reglern und wie laut, tief und hell er klingt. Kopieren oder als Datei speichern und mit deiner Frage in den Chat schicken'],
       ['„Für Claude“ oben im Baustein', 'Dasselbe nur für diesen Baustein'],
-      ['„Für Claude“ unten im Baukasten oder bei einer Aufnahme', 'Dasselbe nur für diesen Sound, auch wenn er noch nicht gespeichert ist'],
+      ['„Für Claude“ unten im Baukasten, im Sound-Labor oder bei einer Aufnahme', 'Dasselbe nur für diesen Sound, auch wenn er noch nicht gespeichert ist'],
     ] },
     { name: 'Abschnitte (Intro, Aufbau, Drop …)', rows: [
       ['Im Streifen über dem Lineal ziehen', 'Neuen Abschnitt anlegen, dann Namen tippen oder anklicken'],
@@ -263,6 +263,18 @@ const SECTIONS = [
       ['„Verwerfen“', 'Weg damit. „↶ Letzte Aufnahme zurückholen“ holt sie wieder'],
       ['„In Bibliothek speichern“', 'Erst jetzt kommt die Aufnahme zu „Eigene Sounds“'],
       ['„Edit“ an der Aufnahme', 'Effekte später ändern. Die Aufnahme selbst bleibt immer erhalten'],
+    ] },
+    { name: 'Sound-Labor', rows: [
+      ['„Labor“ an einem Sound oder im offenen Baustein, oder „Sound-Labor“ über den Sounds', 'Effekte zu einer Kette stapeln und das Ergebnis als neuen Sound speichern. Das Original bleibt, wie es ist'],
+      ['„Rein“', 'Anderer Sound oder ganzer Baustein in dieselbe Kette. Bei Bässen und Synths stellst du daneben ein, wie lang der Ton ist'],
+      ['Effekte links', '► spielt nur zur Probe, ein Klick auf den Namen hängt den Effekt an die Kette. Auch zum Hineinziehen, und derselbe geht mehrmals'],
+      ['Effekt in der Kette', 'Am Namen ziehen: andere Reihenfolge. ⧉: noch einmal dahinter. Doppelklick auf einen Regler: zurück'],
+      ['„Wirkt: ganzer Sound“', 'Öffnet den Verlauf. Damit trifft ein Effekt zum Beispiel nur die erste Hälfte oder wird immer stärker. Malen und Punkte ziehen wie bei den Effekt-Kurven'],
+      ['Verlauf bei Tempo, Rückwärts, Stottern, Tape-Stop und Einfrieren', 'Die stellen den Sound um oder ändern seine Länge. Hier wählst du mit den grünen Griffen ein Stück aus, der Rest rückt nach'],
+      ['„Höher und tiefer vorhören“', 'Nur zum Reinhören. Im Baustein findest du die Tonleiter beim fertigen Sound unter „Töne“'],
+      ['„Speichern und noch mal rein“', 'Das Ergebnis wird zum neuen Ausgangs-Sound. So entstehen viele harte Kicks und Screeches'],
+      ['„Edit“ am Labor-Sound', 'Die ganze Kette ist wieder da und lässt sich ändern. Gilt überall, wo du ihn benutzt'],
+      ['`Leertaste`, `Strg` + `Z`', 'Loop an / aus, letzte Änderung zurück'],
     ] },
     { name: 'Sounds zuschneiden', rows: [
       ['„Edit“ am hochgeladenen Sound', 'Zeigt die ganze Kurve. Was du änderst, gilt überall, wo du den Sound benutzt. Das Original bleibt erhalten'],

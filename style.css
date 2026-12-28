@@ -800,9 +800,9 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .own-sorts, .own-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
 .own-search input { width: 13rem; font: inherit; font-size: 13px; color: inherit; background: #1c2029; border: 1px solid #3a4152; border-radius: 5px; padding: 0.25rem 0.5rem; }
 .sound-card .card-title { color: var(--c); }
-.sound-foot { display: flex; align-items: center; gap: 0.3rem; }
+.sound-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.3rem; }
 .sound-foot .card-meta { flex: 1; }
-.sound-use { width: auto; padding: 0 0.45rem; height: 22px; color: #e6e9f0; }
+.sound-use, .sound-lab { width: auto; white-space: nowrap; padding: 0 0.45rem; height: 22px; color: #e6e9f0; }
 .sound-del { height: 18px; }
 .sound-del.danger { width: auto; padding: 0 0.3rem; border-color: #ff4d6d; color: #ff8fa3; }
 .sound-msg { font-size: 12px; min-height: 1.2rem; margin-bottom: 0.4rem; }
@@ -1395,3 +1395,64 @@ label.kit-group-head { cursor: pointer; }
 .along-lane canvas { position: absolute; top: 0; left: 0; }
 .along-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffffff; pointer-events: none; }
 .along-row.muted-row :is(.along-lane, .along-name) { opacity: 0.35; }
+
+/* ---------- Sound-Labor ---------- */
+.lab { width: min(90rem, calc(100vw - 1.5rem)); }
+.lab-body { display: grid; grid-template-columns: 19rem minmax(0, 1fr); align-items: start; gap: 0 1.4rem; }
+.lab-main > * { margin-bottom: 0.8rem; }
+.lab-shelf h3 { margin: 0; font-size: 14px; }
+.lab-shelf h4 { margin: 0.6rem 0 0.15rem; font-size: 12px; font-weight: 600; color: #9aa3b8; }
+.lab-fx { display: grid; grid-template-columns: 24px minmax(0, 1fr) 72px; align-items: center; gap: 0.35rem; padding: 2px 4px 2px 0; border-radius: 6px; user-select: none; -webkit-user-select: none; }
+.lab-fx:hover, .lab-fx:focus-within { background: #232936; }
+/* Feste Größe: Sonst rutscht die Liste beim Öffnen unter der Maus weg, bis alle Bilder gemalt sind. */
+.lab-fx canvas { width: 72px; height: 30px; cursor: pointer; }
+.lab-try { height: 32px; padding: 0; font-size: 12px; color: var(--kc); background: none; border: none; border-radius: 4px; cursor: pointer; }
+.lab-try:hover { color: #10121a; background: var(--kc); }
+.lab-add { padding: 0; font: inherit; font-size: 13px; line-height: 1.25; text-align: left; color: inherit; background: none; border: none; cursor: pointer; }
+.lab-add strong { color: var(--kc); }
+.lab-add small { display: block; font-size: 11.5px; color: #9aa3b8; }
+.lab-new { margin-left: 0.35rem; padding: 0 0.3rem; font-size: 11px; font-weight: 600; color: #10121a; background: #e6e9f0; border-radius: 4px; }
+.lab-in { font-size: 13px; }
+.lab-src { max-width: 16rem; }
+.lab-wave { height: 130px; }
+.lab-wave .rec-label { left: 4px; }
+.lab-scale { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.2rem 0.7rem; font-size: 13px; }
+.lab-scale .kit-tip { grid-column: 2; margin: 0; }
+.lab-keys { display: flex; gap: 2px; }
+.lab-keys button { flex: 1; min-width: 0; height: 24px; padding: 0; font: inherit; font-size: 11px; color: #ffffff; background: #262b38; border: none; border-radius: 3px; cursor: pointer; }
+.lab-keys button.root { background: #434c63; }
+.lab-keys button:hover { background: #7ee0a1; color: #10121a; }
+.lab-chain { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 0.7rem; border-radius: 8px; }
+.lab-chain.over { outline: 2px dashed #6f788d; outline-offset: 3px; }
+.lab-empty { grid-column: 1 / -1; display: grid; min-height: 13rem; place-content: center; margin: 0; padding: 1rem; font-size: 13px; text-align: center; color: #9aa3b8; border: 1px dashed #3a4152; border-radius: 8px; }
+.lab-card { position: relative; align-self: start; padding-bottom: 0.5rem; }
+.lab-card.off > :not(.kit-group-head, .lab-tools) { opacity: 0.4; }
+.lab-card.picked { box-shadow: 0 0 0 2px var(--kc); }
+.lab-card.dragging { opacity: 0.35; }
+.lab-card.before::before, .lab-card.after::after { content: ''; position: absolute; top: 0; bottom: 0; width: 3px; background: #ffffff; border-radius: 2px; }
+.lab-card.before::before { left: -7px; }
+.lab-card.after::after { right: -7px; }
+.lab-card .kit-group-head { font-size: 14px; cursor: grab; user-select: none; -webkit-user-select: none; }
+.lab-card .kit-knob { margin-top: 0.4rem; }
+.lab-mini { --fc: #ffffff; position: relative; height: 32px; margin-top: 0.4rem; overflow: hidden; background: #0e1015; border-radius: 4px; }
+.lab-mini svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lab-mini .fx-curve-line { stroke-width: 1.5; }
+.lab-mini .fx-curve-fill { opacity: 0.12; }
+.lab-where { width: 100%; margin-top: 0.5rem; }
+.lab-where.some { border-color: var(--kc); background: color-mix(in srgb, var(--kc) 25%, transparent); }
+.lab-tools { display: flex; gap: 0.25rem; margin-top: 0.35rem; }
+.lab-tools .mini-btn { flex: 1; }
+.lab-lane { padding: 0.6rem 0.8rem; background: #1c2029; border-radius: 8px; border-top: 3px solid var(--kc); }
+.lab-lane strong { margin-right: 0.4rem; color: var(--kc); font-size: 14px; }
+.lab-lane-close { margin-left: auto; }
+.lab-lane-view { position: relative; height: 96px; margin: 0.5rem 0 0.3rem; background: #0e1015; border-radius: 4px; }
+.lab-lane-view > canvas { position: absolute; inset: 0; opacity: 0.6; }
+.lab-lane .fx-curve { position: absolute; inset: 0; display: flex; gap: 0; min-width: 0; padding: 0; }
+.lab-lane .fx-curve-cell { flex: 1; height: 96px; background: none; border-radius: 0; }
+.lab-part { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--kc) 25%, transparent); pointer-events: none; }
+@media (max-width: 60rem) { .lab-body { grid-template-columns: minmax(0, 1fr); } .lab-shelf { order: 1; } }
+@media (max-width: 40rem) {
+  .lab-scale { grid-template-columns: minmax(0, 1fr); }
+  .lab-scale .kit-tip { grid-column: 1; }
+  .lab-keys button { font-size: 9px; }
+}

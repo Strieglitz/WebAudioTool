@@ -3782,7 +3782,7 @@ export const CHECKS = {
     const id = await page.$eval('#sound-list .sound-card:not(.in-song)', (el) => el.dataset.id);
     await intoTimeline(page, id);
     await page.waitForFunction((id) => document.querySelector(`#sound-list [data-id="${id}"]`).classList.contains('in-song'), {}, id);
-    assert.equal(await text(page, `#sound-list [data-id="${id}"] .sound-foot`), '✓ 1× im Song');
+    assert.equal(await text(page, `#sound-list [data-id="${id}"] .sound-foot .card-meta`), '✓ 1× im Song');
     assert.equal(await text(page, `#sound-list [data-id="${id}"] .sound-uses`), '1×');
   },
 
@@ -6178,6 +6178,189 @@ export const CHECKS = {
     await page.waitForFunction(() => document.querySelector('.fb-msg').textContent.startsWith('Kopiert'));
     await page.keyboard.press('Escape');
     assert.ok(await page.$eval('#kit', (el) => el.open), 'der Baukasten bleibt offen');
+  },
+
+  'Sound-Labor: jeder Effekt verändert jeden Sound, bleibt gut laut und lässt sich an allen Reglern drehen': async (page) => {
+    const bad = await page.evaluate(async () => {
+      const [{ LAB_FX, LabRun, newLink }, { Sound }] = await Promise.all([import('./js/lab-fx.js'), import('./js/sounds.js')]);
+      const { loudest, peakOf } = await import('./js/dsp.js');
+      const sound = new Sound(), out = [];
+      for (const id of ['kick', 'snare', 'openhat', 'hoover']) {
+        const raw = await Sound.dry(id, sound, 0.4), run = new LabRun(raw, 150), dry = run.start.sides[0];
+        for (const e of LAB_FX) {
+          for (const [a, b] of [[e.a[1], e.b[1]], [0, 0], [1, 1], [0, 1], [1, 0]]) {
+            const { buffer } = run.finish((await run.stages([newLink(e.id, a, b)])).at(-1)), d = buffer.getChannelData(0), what = `${id} ${e.id} ${a}/${b}`;
+            if (!d.every(Number.isFinite) || peakOf(d) > 1.0001) { out.push(`${what}: übersteuert oder kaputt`); continue; }
+            const ratio = Math.max(loudest(d, run.rate), loudest(buffer.getChannelData(1), run.rate)) / run.loud;
+            if (ratio > 1.05 || ratio < 0.1) out.push(`${what}: ${ratio.toFixed(2)}-mal so laut wie vorher`);
+            if (a !== e.a[1] || b !== e.b[1]) continue;
+            const wet = run.known.values().toArray().at(-1).sides[0];
+            let diff = 0, all = 0;
+            for (let i = 0; i < Math.max(dry.length, wet.length); i++) { diff += Math.abs((wet[i] || 0) - (dry[i] || 0)); all += Math.abs(dry[i] || 0); }
+            if (diff / all < 0.05) out.push(`${what}: kaum verändert`);
+          }
+        }
+      }
+      return out;
+    });
+    assert.deepEqual(bad, []);
+  },
+
+  'Sound-Labor: ein Effekt trifft nur einen Teil vom Sound': async (page) => {
+    const out = await page.evaluate(async () => {
+      const { LabRun, newLink } = await import('./js/lab-fx.js');
+      const rate = 44100, raw = new AudioBuffer({ length: rate, sampleRate: rate }), d = raw.getChannelData(0);
+      for (let i = 0; i < rate; i++) d[i] = 0.3 * Math.sin((2 * Math.PI * 220 * i) / rate);
+      const run = new LabRun(raw, 150);
+      const chain = async (link) => (await run.stages([link])).at(-1).sides[0];
+      // Wie ähnlich ist ein Stück dem Original? 1 = gleich, egal wie laut.
+      const like = (x, from, to, late = 0) => {
+        let ab = 0, aa = 0, bb = 0;
+        for (let i = Math.round(from * rate); i < to * rate; i++) { const a = d[i], b = x[i + Math.round(late * rate)] || 0; ab += a * b; aa += a * a; bb += b * b; }
+        return ab / Math.sqrt(aa * bb);
+      };
+      const power = (x, from, to) => Math.sqrt(x.slice(from * rate, to * rate).reduce((sum, v) => sum + v * v, 0));
+      const first = [[0, 1], [32, 1], [34, 0], [64, 0]];
+      const res = {};
+      for (const id of ['drive', 'robot', 'filter', 'crush']) { const x = await chain(newLink(id, 1, id === 'filter' ? 1 : 0.5, { curve: first })); res[id] = [like(x, 0.05, 0.45), like(x, 0.6, 0.95), power(x, 0.05, 0.45) / power(x, 0.6, 0.95)]; }
+      const whole = await chain(newLink('stutter', 0, 0)), part = await chain(newLink('stutter', 0, 0, { part: [32, 64] }));
+      res.stutter = [whole.length / rate, part.length / rate, like(part, 0.05, 0.45), like(part, 0.55, 0.9, 0.1)];
+      const tape = await chain(newLink('tape', 1, 0.4, { part: [0, 32] }));
+      res.tape = [tape.length / rate, like(tape, 0.55, 0.95, tape.length / rate - 1)];
+      return res;
+    });
+    assert.ok(Math.abs(out.robot[0]) < 0.5 && out.robot[1] > 0.99, `Roboter: ${out.robot}`);
+    assert.ok(out.filter[2] < 0.1 && out.filter[1] > 0.99, `Filter: ${out.filter}`);
+    for (const id of ['drive', 'crush']) assert.ok(out[id][0] < 0.985 && out[id][1] > 0.99, `${id}: vorne ${out[id][0]}, hinten ${out[id][1]}`);
+    assert.ok(Math.abs(out.stutter[0] - 1.1) < 0.02 && Math.abs(out.stutter[1] - 1.1) < 0.02 && out.stutter[2] > 0.99 && out.stutter[3] > 0.95, `Stottern: ${out.stutter}`);
+    assert.ok(out.tape[0] > 1.3 && out.tape[1] > 0.99, `Tape-Stop: danach geht es normal weiter: ${out.tape}`);
+  },
+
+  'Sound-Labor: Kette bauen, speichern, neu laden und wieder ändern': async (page) => {
+    const chain = () => page.$$eval('.lab-card strong', (all) => all.map((x) => x.textContent.replace(/^\d+\. /, '')).join());
+    const own = () => page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')) || []);
+    await hears(page, 'Labor-Knopf an der Kick und Effekt dazu', async () => {
+      await page.click('#sound-list .sound-lab');
+      await page.waitForSelector('#lab[open] .lab-empty');
+      await page.click('.lab-fx[data-id=drive] .lab-add');
+    });
+    await hears(page, 'Effekt probehören', () => page.click('.lab-fx[data-id=vowel] .lab-try'));
+    assert.equal(await chain(), 'Verzerrung', 'Probehören ändert die Kette nicht');
+    await page.click('.lab-fx[data-id=room] .lab-add');
+    await page.click('.lab-fx[data-id=drive] .lab-add');
+    await page.click('.lab-card:nth-child(3) [title="Nach links"]');
+    assert.equal(await chain(), 'Verzerrung,Verzerrung,Hall');
+    await press(page, '↶ Zurück', '#lab');
+    assert.equal(await chain(), 'Verzerrung,Hall,Verzerrung');
+    // Ziehen: die letzte Karte vor die erste. Echtes Ziehen mit der Maus geht im Test-Firefox nicht.
+    await page.evaluate(() => {
+      const fire = (el, type) => { const r = el.getBoundingClientRect(); el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: r.left + 5, clientY: r.top + 5 })); };
+      const first = document.querySelector('.lab-card');
+      fire(document.querySelector('.lab-card:nth-child(2) .kit-group-head'), 'dragstart');
+      fire(first, 'dragover');
+      fire(first, 'drop');
+    });
+    assert.equal(await chain(), 'Hall,Verzerrung,Verzerrung');
+    // Tonleiter ist nur zum Vorhören.
+    await hears(page, 'Höher vorhören', () => page.click('.lab-keys button:nth-child(20)'));
+    assert.equal(await chain(), 'Hall,Verzerrung,Verzerrung');
+    await page.$eval('.lab-card input[type=range]', (el) => { el.value = 80; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); });
+    await hears(page, 'Loop', () => page.click('#lab .kit-loop'));
+    await page.click('#lab .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    const [meta] = await own();
+    assert.equal(meta.name, 'Labor-Kick');
+    assert.equal(meta.lab.from, 'Kick');
+    assert.deepEqual(meta.lab.chain.map((l) => [l.id, l.a]), [['room', 0.8], ['drive', 0.6], ['drive', 0.6]]);
+
+    await page.reload();
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    await page.waitForSelector('#sound-list .sound-card .sound-len');
+    await hears(page, 'Labor-Sound nach dem Neuladen', () => page.click('#sound-list .sound-card .sound-wave'));
+    await press(page, 'Edit', '#sound-list');
+    await page.waitForSelector('#lab[open] .lab-card');
+    assert.equal(await chain(), 'Hall,Verzerrung,Verzerrung');
+    await page.click('.lab-card [title="Entfernen"]');
+    await page.click('#lab .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    const after = await own();
+    assert.equal(after.length, 1);
+    assert.deepEqual(after[0].lab.chain.map((l) => l.id), ['drive', 'drive']);
+  },
+
+  'Sound-Labor: Verlauf malen und Stück wählen': async (page) => {
+    const links = async () => { await page.click('#lab .kit-store'); await page.waitForFunction(() => !document.querySelector('#lab').open); return page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1'))[0].lab.chain); };
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    // Die Liste darf beim Malen der kleinen Bilder nicht rutschen, sonst trifft ein schneller Klick daneben.
+    assert.ok(await page.$$eval('.lab-fx canvas', (all) => all.every((c) => c.offsetWidth === 72 && c.offsetHeight === 30)), 'Bilder im Regal sofort in fester Größe');
+    await page.click('.lab-fx[data-id=robot] .lab-add');
+    await page.click('.lab-fx[data-id=reverse] .lab-add');
+    await page.click('.lab-card .lab-where');
+    await press(page, 'Zweite Hälfte', '.lab-lane');
+    assert.equal(await text(page, '.lab-card .lab-where'), 'Wirkt: nur zum Teil');
+    await page.waitForSelector('.lab-mini svg');
+    await press(page, 'Ganzer Sound', '.lab-lane');
+    await page.waitForFunction(() => document.querySelector('.lab-where').textContent === 'Wirkt: ganzer Sound');
+    // Ganz links nach unten malen: vorne kein Effekt, hinten bleibt er.
+    const plot = await (await page.$('.lab-lane .fx-curve-plot')).boundingBox();
+    const x = (f) => plot.x + plot.width * f;
+    await page.mouse.move(x(0.002), plot.y + plot.height - 4);
+    await page.mouse.down();
+    await page.mouse.move(x(0.25), plot.y + plot.height - 4, { steps: 8 });
+    await page.mouse.up();
+    // Rückwärts: Griffe statt Kurve.
+    await page.click('.lab-card:nth-child(2) .lab-where');
+    assert.equal(await page.$('.lab-lane .fx-curve'), null);
+    const grip = await (await page.$('.lab-lane .kit-grip.start')).boundingBox(), view = await (await page.$('.lab-lane-view')).boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + 50);
+    await page.mouse.down();
+    await page.mouse.move(view.x + view.width / 2, grip.y + 50, { steps: 6 });
+    await page.mouse.up();
+    const [robot, reverse] = await links();
+    assert.equal(robot.curve[0][1], 0);
+    assert.equal(robot.curve.at(-1)[1], 1);
+    assert.ok(robot.curve.find((p) => p[1] > 0.5)[0] <= 20, JSON.stringify(robot.curve));
+    assert.deepEqual(reverse.part, [32, 64]);
+  },
+
+  'Sound-Labor: ganzer Baustein hinein, Ergebnis noch mal hinein, im Song und im Export': async (page) => {
+    await page.click('#library .card .card-title');
+    await page.waitForSelector('.ed-lab');
+    await scrolled(page);
+    await page.click('.ed-lab');
+    await page.waitForSelector('#lab[open]');
+    assert.match(await page.$eval('.lab-src', (el) => el.value), /^baustein:/);
+    await press(page, 'Gabber', '#lab .kit-starts');
+    await page.click('.lab-again');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    assert.match(await page.$eval('.lab-src', (el) => el.selectedOptions[0].textContent), /^Labor-/);
+    await page.click('.lab-fx[data-id=tape] .lab-add');
+    assert.ok(await page.$eval('#lab .kit-use input', (el) => el.checked && el.offsetParent !== null), 'Angebot für den offenen Baustein');
+    await page.click('#lab .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    const { samples } = await saved(page);
+    assert.equal(samples.length, 1, 'der zweite Sound ist gleich im Baustein');
+    assert.deepEqual(samples[0].lab.chain.map((l) => l.id), ['tape']);
+    assert.match(samples[0].lab.from, /^Labor-/);
+    // Nach dem Neuladen klingt er im Song mit seiner Kette.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const { samples: again } = await saved(page);
+    assert.deepEqual(again, samples);
+  },
+
+  'Sound-Labor: Angefangenes wartet, Text für Claude nennt die Kette': async (page) => {
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    await press(page, 'Hinten kaputt', '#lab .kit-starts');
+    await openFeedback(page, () => page.click('#lab .kit-share'));
+    const out = await feedbackText(page);
+    for (const part of ['Aus dem Sound-Labor, gemacht aus „Kick“', '1. Bitcrush: Stärke 85 %', 'Verlauf der Stärke', 'Allein gemessen']) assert.ok(out.includes(part), `„${part}“ fehlt im Text`);
+    await page.evaluate(() => { for (const d of document.querySelectorAll('dialog[open]')) d.close(); });
+    await page.click('#lab-open');
+    await page.waitForSelector('#lab[open] .lab-card');
+    assert.equal((await page.$$('.lab-card')).length, 2);
   },
 
   'Für Claude: eine Aufnahme mit Effekten': async (page) => {

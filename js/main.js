@@ -28,11 +28,13 @@ import { Reference } from './reference.js';
 import { PlanBar, ScaffoldPanel } from './scaffold-panel.js';
 import { dropPlans, insertScaffold, isEmpty, removeScaffold } from './scaffold.js';
 import { KitPanel } from './kit-panel.js';
+import { LabPanel } from './lab-panel.js';
+import { isLab, takeOf } from './lab-fx.js';
 import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
-import { cleanFx } from './fx.js';
+import { peakOf } from './dsp.js';
 import { bounceSong } from './bounce.js';
-import { bausteinFeedback, songFeedback, soundFeedback } from './feedback.js';
+import { bausteinFeedback, onlyBaustein, songFeedback, soundFeedback } from './feedback.js';
 import { FeedbackPanel } from './feedback-panel.js';
 import { encodeWav } from './recorder.js';
 import { Along } from './along.js';
@@ -702,8 +704,9 @@ const editor = new Editor({
   onSaveSound: (id, tune, name) => saveTunedSound(id, tune, name),
   onBuildSound: (id) => {
     const meta = listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
-    if (meta.kit) openKit(meta); else openRecorder(meta);
+    openSound(meta);
   },
+  onLab: (id) => openLab(`baustein:${id}`),
   onRecord: () => openRecorder(),
   onLayout: () => along.layout(),
   onShare: shareBaustein,
@@ -835,7 +838,7 @@ async function placeSound(id, { track, start }) {
   if (!meta) return null;
   const own = !DRUM_BY_ID[id] && !SYNTH_BY_ID[id] && !meta.base && !meta.kit;
   const target = song.id;
-  if (own && !(await soundBuffer(id, meta.fx && cleanFx(meta.fx)))) throw new Error(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`);
+  if (own && !(await soundBuffer(id, takeOf(meta)))) throw new Error(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`);
   if (song.id !== target || !song.tracks.some((t) => t.id === track)) return null; // inzwischen anderer Song oder Ebene weg
   history.commit(); // jeder Sound ist ein eigener Schritt, auch wenn das Laden gedauert hat
   takeSound(id, meta);
@@ -925,7 +928,7 @@ async function saveTunedSound(id, tune, name) {
     try { await putSampleData(meta.id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für den Sound.'); }
     // Kopie einer Aufnahme: ihre Effekte bleiben änderbar.
     const fx = sound.takes[src.id]?.fx;
-    if (fx) Object.assign(meta, { fx, edited: Date.now() });
+    if (fx) Object.assign(meta, { [isLab(fx) ? 'lab' : 'fx']: fx, edited: Date.now() });
     await sound.loadSample(meta.id, bytes, fx);
   }
   addToLibrary(meta, ownFolders.target);
@@ -997,7 +1000,7 @@ const recPanel = new RecPanel({
 
 // meta: gespeicherte Aufnahme oder Klang-Datei zum Ändern, fehlt = neue Aufnahme.
 async function openRecorder(meta) {
-  if (meta && !(await soundBuffer(meta.id, meta.fx && cleanFx(meta.fx)))) { soundNote(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`); return; }
+  if (meta && !(await soundBuffer(meta.id, takeOf(meta)))) { soundNote(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`); return; }
   recPanel.open(meta);
   updateTransport();
 }
@@ -1017,11 +1020,92 @@ async function saveRecording({ id, bytes, copyOf, raw, fx, name, tune, use }) {
   soundSaved(meta, { isNew, use });
 }
 
+// ---------- Sound-Labor ----------
+
+const labPanel = new LabPanel({
+  dialog: document.getElementById('lab'), sound, player,
+  getTempo: () => song.tempo,
+  getBaustein: () => editor.baustein,
+  getSources: labSources,
+  loadSource: labSource,
+  onSave: saveLabSound,
+  onShare: shareSound,
+  onLeave: () => soundNote('Dein Stand im Sound-Labor ist noch nicht gespeichert. Er wartet dort, bis du die Seite schließt.'),
+});
+document.getElementById('lab-open').addEventListener('click', () => openLab());
+
+// Einen eigenen Sound ändern, jeden in seinem Fenster.
+function openSound(meta) { if (meta.kit) openKit(meta); else if (meta.lab) editLabSound(meta); else openRecorder(meta); }
+
+// key: 'sound:…' oder 'baustein:…', fehlt = weiter mit dem Angefangenen.
+async function openLab(key) {
+  try { await labPanel.open(key); } catch (err) {
+    if (editor.id && key?.startsWith('baustein:')) editor.sampleNote(err.message); else soundNote(err.message);
+  }
+  updateTransport();
+}
+
+async function editLabSound(meta) {
+  if (!(await soundBuffer(meta.id, takeOf(meta)))) { soundNote(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`); return; }
+  labPanel.edit(meta, sound.takes[meta.id].raw);
+  updateTransport();
+}
+
+// Alles, was ins Labor kann.
+function labSources() {
+  const own = listLibrary().map((s) => ({ key: `sound:${s.id}`, name: s.name })).reverse();
+  const bausteine = Object.entries(song.bausteine).filter(([, b]) => !isSolo(b)).map(([id, b]) => ({ key: `baustein:${id}`, name: b.name }));
+  const builtIn = CATEGORIES.map((c) => ({ group: c.name, items: [...DRUMS, ...SYNTHS.filter((x) => !x.custom)].filter((x) => (x.cat || x.type) === c.id).map((x) => ({ key: `sound:${x.id}`, name: x.name })) }));
+  return [{ group: 'Eigene Sounds', items: own }, { group: 'Bausteine in diesem Song', items: bausteine }, ...builtIn].filter((g) => g.items.length);
+}
+
+// Einen Sound oder Baustein so ausrechnen, wie er gerade klingt. Das wird die Klang-Datei des neuen Sounds. tone: Länge des Tons in Steps.
+async function labSource(key, tone) {
+  const [kind, id] = key.split(/:(.*)/);
+  if (kind === 'baustein') {
+    const { name, color } = song.bausteine[id];
+    await Promise.all([loadSongSamples(), tempoReady]);
+    const out = await bounceSong({ ...onlyBaustein(song, id), muted: {} }, sound);
+    if (out.silent) throw new Error(`In „${name}“ ist noch nichts zu hören. Setz erst ein paar Schläge oder Töne.`);
+    return { key, name, color, raw: labFile(out.dry, out.rate) };
+  }
+  const meta = findSound(id);
+  if (!DRUM_BY_ID[id] && !SYNTH_BY_ID[id] && !meta.base && !meta.kit && !(await soundBuffer(id, takeOf(meta)))) throw new Error(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`);
+  const raw = await Sound.dry(id, sound, tone * (60 / song.tempo / 4));
+  const tonal = isSynth(id);
+  return { key, name: meta.name, color: meta.color || (tonal ? ownColor({ id, kit: meta.kit, base: meta.base }) : undefined), tonal, raw: labFile([0, 1].map((c) => raw.getChannelData(c)), raw.sampleRate) };
+}
+
+// Stille am Ende weg, nie übersteuert und höchstens so lang wie eine Klang-Datei.
+function labFile(sides, rate) {
+  const peak = Math.max(...sides.map(peakOf)), most = Math.round(MAX_SECONDS * rate);
+  let end = Math.min(sides[0].length, most);
+  while (end > 1 && sides.every((d) => Math.abs(d[end - 1]) < peak * 0.001)) end--;
+  const file = new AudioBuffer({ numberOfChannels: 2, length: end, sampleRate: rate }), fade = Math.min(end, Math.round(0.005 * rate));
+  sides.forEach((d, c) => file.copyToChannel(d.slice(0, end).map((v, i) => v * Math.min(1, 0.98 / peak) * Math.min(1, (end - i) / fade)), c));
+  return file;
+}
+
+// Labor-Sound speichern. Mit id: nur seine Kette ändern, überall wo er benutzt wird. copyOf: der Sound, dessen Klang-Datei der neue auch bekommt.
+async function saveLabSound({ id, raw, lab, name, tune, use, copyOf, color }) {
+  const isNew = !id;
+  id ||= newSampleId();
+  if (isNew) {
+    const bytes = copyOf ? await getSampleData(copyOf) : encodeWav([0, 1].map((c) => raw.getChannelData(c)), raw.sampleRate);
+    try { await putSampleData(id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für den Sound.'); }
+  }
+  const buffer = await sound.setTake(id, raw, lab);
+  const meta = soundMeta({ id, name, color: findSound(id)?.color || color, tune, lab, edited: Date.now(), ...shapeOf(buffer) });
+  addToLibrary(meta, ownFolders.target);
+  soundSaved(meta, { isNew, use });
+  return meta;
+}
+
 // Klang-Dateien aller Sounds des offenen Songs laden.
 // Das Ergebnis ist fertig, sobald alle da sind.
 function loadSongSamples() {
   return Promise.all(song.samples.filter((s) => !s.base && !s.kit && !sound.sampleBuffers[s.id]).map((s) => getSampleData(s.id)
-    .then((bytes) => bytes && sound.loadSample(s.id, bytes, s.fx))
+    .then((bytes) => bytes && sound.loadSample(s.id, bytes, takeOf(s)))
     .catch(() => { /* fehlt oder kaputt: bleibt still */ })));
 }
 
@@ -1103,6 +1187,7 @@ player.onStop = () => {
   timeline.requestDraw();
   kitPanel.playStopped();
   recPanel.playStopped();
+  labPanel.playStopped();
   editor.setPlayStep(-1);
   along.setStep(null);
   updatePosition(timeline.cursorBeat);
@@ -2231,7 +2316,7 @@ function soundWave(id) {
 
 async function loadOwnWave(meta) {
   if (meta.base || meta.kit) return soundWave(meta.id);
-  const buf = await soundBuffer(meta.id, meta.fx && cleanFx(meta.fx));
+  const buf = await soundBuffer(meta.id, takeOf(meta));
   if (!buf) return null;
   return meta.tune ? soundWave(meta.id) : { data: buf.getChannelData(0), seconds: buf.duration };
 }
@@ -2266,7 +2351,7 @@ const ownBar = soundSort({
   onFilter: () => {
     // Weniger Karten sollen die Seite nicht kürzer machen, sonst rutscht das Suchfeld beim Tippen weg.
     if (!ownBar.filtering) soundList.style.minHeight = '';
-    else if (!soundList.style.minHeight) soundList.style.minHeight = `${soundList.offsetHeight}px`;
+    else if (!soundList.style.minHeight) soundList.style.minHeight = `${soundList.getBoundingClientRect().height}px`;
     filterOwn();
     toOwnTop();
   },
@@ -2599,15 +2684,21 @@ function soundCard({ id, name, color, shape, wave, listen }) {
 function useControls(id, used) {
   const state = document.createElement('span');
   state.className = 'card-meta';
+  const lab = document.createElement('button');
+  lab.type = 'button';
+  lab.className = 'mini-btn sound-lab';
+  lab.textContent = 'Labor';
+  lab.title = 'Ins Sound-Labor: Effekte stapeln und als neuen Sound speichern. Dieser hier bleibt, wie er ist';
+  lab.addEventListener('click', (e) => { e.stopPropagation(); openLab(`sound:${id}`); });
   if (used && editor.id) state.textContent = '✓ im Baustein';
-  if (used || !editor.id) return [state];
+  if (used || !editor.id) return [state, lab];
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'mini-btn sound-use';
   add.textContent = '＋ in Baustein';
   add.title = `In den offenen Baustein „${editor.baustein.name}" nehmen`;
   add.addEventListener('click', (e) => { e.stopPropagation(); useSound(id); });
-  return [state, add];
+  return [state, add, lab];
 }
 
 // Eigener Sound: zusätzlich umbenennen und aus der Bibliothek löschen.
@@ -2625,7 +2716,7 @@ function ownCard(meta) {
   if (meta.tune) {
     const tip = document.createElement('div');
     tip.className = 'sound-tip';
-    tip.textContent = `${source ? source.name : meta.kit ? 'Baukasten' : meta.fx && !meta.fx.file ? 'Aufnahme' : 'Klang-Datei'}: ${tuneText(meta.tune)}`;
+    tip.textContent = `${source ? source.name : meta.kit ? 'Baukasten' : meta.lab ? 'Labor' : meta.fx && !meta.fx.file ? 'Aufnahme' : 'Klang-Datei'}: ${tuneText(meta.tune)}`;
     foot.before(tip);
   }
   if (meta.kit || !meta.base) {
@@ -2634,9 +2725,9 @@ function ownCard(meta) {
     build.type = 'button';
     build.className = 'mini-btn sound-use';
     build.textContent = 'Edit';
-    build.title = meta.kit ? 'Im Baukasten umbauen' : mic ? 'Effekte und Zuschnitt dieser Aufnahme ändern' : 'Zuschneiden, ein- und ausfaden, Effekte';
-    build.setAttribute('aria-label', meta.kit ? `${meta.name} umbauen` : mic ? `Effekte von ${meta.name} ändern` : `${meta.name} zuschneiden`);
-    build.addEventListener('click', (e) => { e.stopPropagation(); if (meta.kit) openKit(meta); else openRecorder(meta); });
+    build.title = meta.kit ? 'Im Baukasten umbauen' : meta.lab ? 'Im Sound-Labor weiterbearbeiten' : mic ? 'Effekte und Zuschnitt dieser Aufnahme ändern' : 'Zuschneiden, ein- und ausfaden, Effekte';
+    build.setAttribute('aria-label', meta.kit || meta.lab ? `${meta.name} umbauen` : mic ? `Effekte von ${meta.name} ändern` : `${meta.name} zuschneiden`);
+    build.addEventListener('click', (e) => { e.stopPropagation(); openSound(meta); });
     foot.appendChild(build);
   }
   const del = document.createElement('button');

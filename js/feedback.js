@@ -10,6 +10,7 @@ import { BEATS_PER_BAR, STEPS_PER_BAR, STEPS_PER_BEAT, lengthFull, soundCounts, 
 import { EFFECTS, cleanFx } from './fx.js';
 import { DRUM_BY_ID, INSTRUMENTS, SYNTH_BY_ID, isSynth } from './instruments.js';
 import { KITS, cleanParams } from './kits.js';
+import { LAB_BY_ID, SPOTS, cleanLab, knobValue } from './lab-fx.js';
 import { CURVE_FX, fxText, fxValue } from './live-fx.js';
 import { HIGH, LOW, measure, measureSound } from './measure.js';
 import { badgesOf, cutOf, placeBeats } from './placement.js';
@@ -125,6 +126,15 @@ function recipe(s) {
       lines.push(`- ${g.name}${p.off?.includes(g.id) ? ' (ausgeschaltet)' : ''}: ${g.knobs.map((k) => `${k.name} ${k.top && p[k.key] >= k.max ? k.top : `${num(p[k.key])} ${k.unit}`} (${k.min}–${k.max})`).join(', ')}`);
     }
     if (p.from || p.to !== undefined) lines.push(`- Zugeschnitten: ${list([`von ${num(p.from || 0, 0)} ms bis ${p.to === undefined ? 'zum Ende' : `${num(p.to, 0)} ms`}`, `Fade-out ${num(p.fadeOut || 0, 0)} ms`])}`);
+  } else if (s.lab) {
+    const { from, chain } = cleanLab(s.lab), at = (x) => pct(x / SPOTS);
+    lines.push(`Aus dem Sound-Labor${from ? `, gemacht aus „${from}“` : ''}. Effekte der Reihe nach:`);
+    chain.forEach((l, i) => {
+      const e = LAB_BY_ID[l.id];
+      lines.push(`- ${i + 1}. ${e.name}${l.off ? ' (ausgeschaltet)' : ''}: ${list([`${e.a[0]} ${knobValue(l, 'a')}`, `${e.b[0]} ${knobValue(l, 'b')}`,
+        l.part && `nur von ${at(l.part[0])} bis ${at(l.part[1])} des Klangs`, l.curve && `Verlauf der Stärke über den Klang: ${l.curve.map(([x, v]) => `bei ${at(x)} = ${pct(v)}`).join(', ')}`])}`);
+    });
+    if (!chain.length) lines.push('- keine');
   } else if (s.fx || (!s.base && s.id.startsWith('smp_'))) {
     const fx = cleanFx(s.fx);
     lines.push(!s.fx || fx.file ? 'Hochgeladene Klang-Datei' : 'Eigene Aufnahme');
@@ -252,7 +262,7 @@ export async function songFeedback(song, sound, options) {
 }
 
 // Ein Song, in dem nur dieser Baustein liegt, mit allem, was er enthält. Zeigt auf dieselben Bausteine, ändert also nichts daran.
-function onlyBaustein(song, id) {
+export function onlyBaustein(song, id) {
   const bausteine = {};
   const take = (key) => {
     if (bausteine[key] || !song.bausteine[key]) return;
@@ -302,7 +312,7 @@ export async function soundFeedback(song, meta, sound, { playId, tune, unsaved, 
   const uses = id ? Object.entries(song.bausteine).filter(([, b]) => b.pattern[id]?.some((v) => v) || b.notes.some((n) => n.sound === id)) : [];
   if (uses.length) lines.push(list([`${soundCounts(song).get(id) || 0}× zu hören`, levelText(song, id)]), ...uses.flatMap(([key]) => ['', ...bausteinText(song, key, name)]));
   else lines.push('Wird in diesem Song noch nicht benutzt.');
-  const { name: title, kit, params, fx, base } = meta;
-  lines.push(...dataBlock('Die genauen Werte.', { format: 'webaudiotool-sound', version: 1, id, name: title, kit, params, fx, base, tune: meta.tune, tempo: song.tempo }));
+  const { name: title, kit, params, fx, lab, base } = meta;
+  lines.push(...dataBlock('Die genauen Werte.', { format: 'webaudiotool-sound', version: 1, id, name: title, kit, params, fx, lab, base, tune: meta.tune, tempo: song.tempo }));
   return { title, text: lines.join('\n') };
 }

@@ -9,7 +9,7 @@ Web-Tool zum Musikmachen, ohne Build-Schritt: `index.html`, `style.css` und Modu
 
 ## Feedback-Export
 
-Mit „Für Claude“ (im Song-Menü, im Baustein, im Baukasten und bei Aufnahmen) schickt Gabor einen Song, Baustein oder Sound als Text in den Chat, `*.feedback.txt` oder direkt eingefügt.
+Mit „Für Claude“ (im Song-Menü, im Baustein, im Baukasten, im Sound-Labor und bei Aufnahmen) schickt Gabor einen Song, Baustein oder Sound als Text in den Chat, `*.feedback.txt` oder direkt eingefügt.
 
 - Oben steht alles zum Lesen, mit Messwerten vom Klang (Lautstärke, Tiefen, Mitten, Höhen, Spitze vor dem Kompressor). Die Legende steht im Text selbst. Fang damit an, statt nach Screenshots zu fragen.
 - Am Ende steht ein JSON-Block mit den genauen Daten. Bei Songs und Bausteinen lässt sich die ganze Datei im Tool über „Import“ öffnen, zum Beispiel in einem Testbrowser, um etwas nachzumessen oder auszuprobieren. Eigene Aufnahmen fehlen darin, die sind nur im normalen Export.

@@ -6,6 +6,7 @@
 // Die Regler zum Verändern eines Sounds („Edit“) und die Effekte liegen am unteren Bildschirmrand, damit die Raster zusammenhängend bleiben.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
+import { isLab } from './lab-fx.js';
 import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
 import {
   COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
@@ -73,8 +74,8 @@ export function coloredOption(b, id) {
 }
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare, onLab }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare, onLab });
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
@@ -163,6 +164,7 @@ export class Editor {
         <button class="ed-fx btn" type="button" aria-expanded="false">Effekte</button>
         <span class="ed-spacer"></span>
         <select class="ed-replace btn ghost" title="Jedes Vorkommen dieses Bausteins (im Song und in allen anderen Bausteinen) durch einen anderen ersetzen"></select>
+        <button class="ed-lab btn ghost" type="button" title="Den ganzen Baustein ins Sound-Labor nehmen und als neuen Sound speichern. Der Baustein selbst bleibt, wie er ist">Labor</button>
         <button class="ed-share btn ghost" type="button" title="Diesen Baustein als Text mit allen Werten, um Claude im Chat danach zu fragen">Für Claude</button>
         <button class="ed-dup btn ghost" type="button" title="Eigenständige Kopie anlegen, die man getrennt ändern kann">Kopie anlegen</button>
         <button class="ed-del btn ghost" type="button">Löschen</button>
@@ -230,6 +232,7 @@ export class Editor {
     };
     this.volInput.addEventListener('input', () => setVol(Number(this.volInput.value) / 100));
     this.volInput.addEventListener('dblclick', () => setVol(1));
+    r.querySelector('.ed-lab').addEventListener('click', () => this.onLab(this.id));
     r.querySelector('.ed-share').addEventListener('click', () => this.onShare(this.id));
     this.delBtn = r.querySelector('.ed-del');
     this.drumGrid = r.querySelector('.ed-drums');
@@ -1358,7 +1361,7 @@ export class Editor {
     };
     const chord = single && synth && this._tunedNotes().length > 1;
     const src = sourceOf(id);
-    const take = this.sound.takes[src.id], mic = !!take && !take.fx.file;
+    const take = this.sound.takes[src.id], lab = isLab(take?.fx), mic = !!take && !lab && !take.fx.file;
     this.dock.replaceChildren(tunePanel({
       hits: this.tuneScroll,
       id, name: inst.name,
@@ -1378,8 +1381,8 @@ export class Editor {
         return text;
       },
       build: (src.kit || this.sound.sampleBuffers[src.id]) && {
-        text: src.kit ? 'Umbauen' : mic ? 'Effekte' : 'Zuschneiden',
-        title: src.kit ? 'Diesen Sound im Baukasten öffnen' : mic ? 'Effekte und Zuschnitt dieser Aufnahme ändern' : 'Diesen Sound zuschneiden, ein- und ausfaden. Gilt überall, wo du ihn benutzt',
+        text: src.kit ? 'Umbauen' : lab ? 'Labor' : mic ? 'Effekte' : 'Zuschneiden',
+        title: src.kit ? 'Diesen Sound im Baukasten öffnen' : lab ? 'Diesen Sound im Sound-Labor weiterbearbeiten' : mic ? 'Effekte und Zuschnitt dieser Aufnahme ändern' : 'Diesen Sound zuschneiden, ein- und ausfaden. Gilt überall, wo du ihn benutzt',
         open: () => this.onBuildSound(id),
       },
       onClose: () => this.closeTune(),
