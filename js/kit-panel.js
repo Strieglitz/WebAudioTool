@@ -2,8 +2,9 @@
 // Oben Startpunkte, dann die Varianten (ausklappbar): Abwandlungen zum Durchklicken. In der Mitte die Welle mit Punkten zum Anfassen, darunter eine Karte pro Zutat.
 // Alles klingt sofort. Läuft eine Schleife, hört man jede Änderung ab dem nächsten Schlag.
 
+import { fadeCurve } from './dsp.js';
 import { registerCustom } from './instruments.js';
-import { KITS, cleanParams, cutOf, fromPos, playsNotes, randomParams, renderKit, renderWhole, toPos } from './kits.js';
+import { KITS, cleanParams, cutOf, fadeEnd, fromPos, playsNotes, randomParams, renderKit, renderWhole, toPos } from './kits.js';
 import { kickPitch } from './kick-synth.js';
 import { NAME_MAX, freeName } from './samples.js';
 import { NOTE_SEC } from './sounds.js';
@@ -16,6 +17,8 @@ const WAVE_H = 220;
 const VIEW_H = TOP + WAVE_H;
 const PAD = 16;            // Platz links und rechts für die Punkte
 const LOW_HZ = 28, HIGH_HZ = 2200; // unterer und oberer Rand der Tonhöhen-Linie
+const FADE_Y = TOP + 16;    // so hoch liegt der Punkt „Fade-out“
+const DOT_GAP = 22;        // so weit bleibt er vom Griff weg, damit man beide einzeln trifft
 const CUT_COLOR = '#7ee0a1';
 const TEXT_KEYS = 'input:not([type=range]), select, textarea'; // hier gehört die Leertaste dem Feld
 
@@ -65,11 +68,11 @@ export class KitPanel {
   // Solange das Fenster offen ist, gelten die Tastenkürzel vom Rest des Tools nicht.
   _key(e) {
     e.stopPropagation();
-    // Griffe für Anfang und Ende: Pfeiltasten schieben um 1 ms, mit Shift um 10.
+    // Griffe für Anfang und Ende und der Punkt „Fade-out“: Pfeiltasten schieben um 1 ms, mit Shift um 10.
     const grip = this.grips.find((g) => g.el === e.target);
     if (grip && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
-      grip.move(grip.ms() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1));
+      grip.move(grip.ms() + (e.key === 'ArrowLeft' ? -1 : 1) * grip.dir * (e.shiftKey ? 10 : 1));
       this._commit();
       return;
     }
@@ -165,7 +168,7 @@ export class KitPanel {
     for (const g of kit.groups) $('.kit-groups').appendChild(this._groupCard(g));
     this.grips = this._grips($('.kit-view'));
     this.uncutBtn = $('.kit-uncut');
-    this.uncutBtn.addEventListener('click', () => this._jump({ ...this.params, from: undefined, to: undefined }));
+    this.uncutBtn.addEventListener('click', () => this._jump({ ...this.params, from: undefined, to: undefined, fadeOut: undefined }));
     this.handles = kit.handles ? this._handles($('.kit-view')) : [];
 
     this.nameInput = $('.kit-name');
@@ -485,6 +488,7 @@ export class KitPanel {
     this.fromMs = cut.from * 1000;
     this.lengthMs = (cut.to - cut.from) * 1000;
 
+    if (cut.fade) for (const d of [data, ...Object.values(parts)]) fadeEnd(d, cut.fade * rate, Math.round(cut.to * rate));
     this._wave(ctx, data, rate, this.kit.groups[0].color);
     for (const g of this.kit.groups) if (parts[g.id]) this._wave(ctx, parts[g.id], rate, g.color);
 
@@ -530,6 +534,16 @@ export class KitPanel {
     }
     this.grips[0].place(a, cut.from * 1000);
     this.grips[1].place(b, (cut.to * 1000) / stretch);
+    const dot = this.grips[2], full = this._x((cut.to - cut.fade) * 1000);
+    dot.el.hidden = cut.to >= seconds || cut.to * 1000 > this.kit.view;
+    dot.place(Math.min(full, b - DOT_GAP), (cut.fade * 1000) / stretch);
+    if (cut.fade && !dot.el.hidden) {
+      ctx.beginPath();
+      for (let k = 0; k <= 40; k++) ctx.lineTo(b + (full - b) * (k / 40), FADE_Y + (1 - fadeCurve(k / 40)) * (VIEW_H - WAVE_H / 2 - FADE_Y));
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    }
     this.uncutBtn.hidden = !cut.from && cut.to === seconds;
     this.uncutBtn.textContent = `Nur ${Math.round(cut.from * 1000)} bis ${Math.round(cut.to * 1000)} ms · ↺ Ganzer Sound`;
   }
@@ -563,15 +577,17 @@ export class KitPanel {
   }
 
   // Zwei Griffe links und rechts vom Bereich, der erklingen soll. Die Linie geht über die ganze Höhe.
+  // Dazu ein Punkt zum Ausfaden, sobald das Ende abgeschnitten ist. dir: −1, wenn der Wert beim Ziehen nach links wächst.
   _grips(view) {
-    const make = (side, label, set) => {
+    const make = (cls, label, key, set, dir = 1) => {
       const el = document.createElement('div');
-      el.className = `kit-grip ${side}`;
+      el.className = cls;
       el.tabIndex = 0;
       el.setAttribute('role', 'slider');
       el.setAttribute('aria-label', label);
       el.setAttribute('aria-valuemin', '0');
       el.title = `${label}: ziehen. Doppelklick: zurücksetzen`;
+      const tag = key === 'fadeOut' && el.appendChild(document.createElement('span'));
       let at = 0, grab = null;
       const move = (ms) => this._set({ ...this.params, ...set(Math.round(ms)) });
       el.addEventListener('pointerdown', (e) => {
@@ -585,15 +601,15 @@ export class KitPanel {
         if (!grab || e.clientX === grab.last) return;
         grab.last = e.clientX;
         const px = (this.width - 2 * PAD) / this.kit.view;
-        move(grab.ms + (e.clientX - grab.x) / px / (side === 'end' ? lengthFactor(this.tune) : 1));
+        move(grab.ms + (dir * (e.clientX - grab.x)) / px / (key === 'from' ? 1 : lengthFactor(this.tune)));
       });
       const drop = () => { if (grab) { const moved = grab.last !== undefined; grab = null; if (moved) this._commit(); } };
       el.addEventListener('pointerup', drop);
       el.addEventListener('pointercancel', drop);
-      el.addEventListener('dblclick', () => this._jump({ ...this.params, [side === 'start' ? 'from' : 'to']: undefined }));
+      el.addEventListener('dblclick', () => this._jump({ ...this.params, [key]: undefined }));
       view.appendChild(el);
       return {
-        el, move,
+        el, move, dir,
         ms: () => at,
         place: (x, ms) => {
           at = ms;
@@ -601,6 +617,7 @@ export class KitPanel {
           el.setAttribute('aria-valuemax', String(Math.round(this.wholeMs)));
           el.setAttribute('aria-valuenow', String(Math.round(ms)));
           el.setAttribute('aria-valuetext', `${Math.round(ms)} ms`);
+          if (tag) tag.textContent = ms ? `${label} ${Math.round(ms)} ms` : label;
         },
       };
     };
@@ -608,14 +625,15 @@ export class KitPanel {
     const GAP = 15;
     const whole = () => this.wholeMs / lengthFactor(this.tune);
     return [
-      make('start', 'Anfang', (ms) => {
+      make('kit-grip start', 'Anfang', 'from', (ms) => {
         const from = Math.min(ms, Math.min(this.params.to ?? Infinity, whole()) - GAP);
         return { from: from > 0 ? Math.round(from) : undefined };
       }),
-      make('end', 'Ende', (ms) => {
+      make('kit-grip end', 'Ende', 'to', (ms) => {
         const to = Math.max(ms, (this.params.from || 0) + GAP);
         return { to: to < Math.floor(whole()) ? to : undefined };
       }),
+      make('kit-handle kit-fade', 'Fade-out', 'fadeOut', (ms) => ({ fadeOut: Math.min(ms, this.lengthMs / lengthFactor(this.tune)) }), -1),
     ];
   }
 
