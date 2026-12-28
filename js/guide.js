@@ -169,6 +169,7 @@ const SECTIONS = [
     ] },
     { name: 'Tonleiter für Drums und eigene Sounds', rows: [
       ['„Töne“ an der Zeile', 'Klappt die Tonleiter auf, von −12 bis +12 um den Grundton. Geht mit jeder Drum, Aufnahme und Klang-Datei. Noch einmal klicken: zu'],
+      ['„Höher bis +24“ und „Tiefer bis −24“', 'Weitere Töne aufklappen, nach oben bis +48. Zeilen, auf denen etwas liegt, bleiben auch nach „Einklappen“ zu sehen'],
       ['Freies Feld anklicken', 'Schlag auf diese Höhe setzen. Gibt es auf dem Step schon einen, wandert er dorthin. Pro Step gibt es einen'],
       ['Von einem freien Feld aus ziehen', 'Eine Melodie malen'],
       ['Schlag ziehen', 'Höher / tiefer oder auf einen anderen Step. Rechtsklick löscht'],
@@ -178,6 +179,7 @@ const SECTIONS = [
       ['Klangfarbe anklicken', 'Diese bearbeiten, die anderen sieht man blasser in ihrer Farbe'],
       ['Regler hinter den Klangfarben', 'Die gewählte Klangfarbe lauter / leiser, nur in diesem Baustein. Doppelklick: 100 %'],
       ['Leeres Feld anklicken', 'Ton setzen. Weiter oben = höher. Mehrere Töne dürfen gleichzeitig klingen'],
+      ['„Höher bis +24“ und „Tiefer bis −24“ am Raster', 'Weitere Töne aufklappen, nach oben bis +48. +12, +24 und so weiter sind wieder der Grundton, nur höher. Zeilen mit Tönen bleiben auch nach „Einklappen“ zu sehen'],
       ['„Neue Töne“', 'So lang wird ein Ton beim Anklicken. Stellt sich auch von selbst um: auf den Ton, den du zuletzt angeklickt, gezogen oder eingestellt hast. „Volle Länge“ holt die normale zurück'],
       ['Auf einem leeren Feld anfangen und zur Seite ziehen', 'Ton setzen und seine Länge gleich selbst bestimmen'],
       ['Von einem leeren Feld in eine andere Zeile ziehen, oder neben dem Raster anfangen', 'Kasten: Alle Töne der gewählten Klangfarbe darin auswählen'],

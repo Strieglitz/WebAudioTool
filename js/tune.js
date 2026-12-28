@@ -3,18 +3,24 @@
 // Tunes gibt es an drei Stellen, sie werden zusammengezählt (combineTunes):
 //   am eigenen Sound aus der Bibliothek, an der Spur in einem Baustein (b.tunes) und am einzelnen Schlag oder Ton.
 
-// limit: so weit geht der Regler. max: weiter geht es auch zusammengezählt nie.
+// limit: so weit geht der Regler. max: weiter geht es auch zusammengezählt nie (Ausnahme: farTune).
 export const TUNE_KNOBS = [
   { key: 'pitch', less: 'tiefer',  more: 'höher',  limit: 12, max: 24,  step: 1 },    // in 12 Stufen bis zur nächsten Etage
   { key: 'len',   less: 'kürzer',  more: 'länger', limit: 1,  max: 1.5, step: 0.05 }, // 1 = dreimal so lang, −1 = ein Drittel
   { key: 'hard',  less: 'weicher', more: 'härter', limit: 1,  max: 1,   step: 0.05 },
 ];
 
+// So weit reicht die Tonleiter in den Rastern, wenn man alles aufklappt. 0 ist der Grundton.
+export const PITCH_MIN = -24, PITCH_MAX = 48;
+// Schläge stehen über ihren Regler „höher/tiefer“ auf der Tonleiter und kommen deshalb weiter als max. Zusammen mit Spur und Sound höchstens so weit:
+const FAR_MIN = -60, FAR_MAX = 84;
+
 // Ungültiges und Nullen weglassen. Gibt undefined zurück, wenn nichts verändert ist.
 export function cleanTune(t) {
   const out = {};
   for (const { key, max } of TUNE_KNOBS) {
-    const v = t && Number.isFinite(t[key]) ? Math.round(Math.max(-max, Math.min(max, t[key])) * 100) / 100 : 0;
+    const [lo, hi] = key === 'pitch' ? [FAR_MIN, FAR_MAX] : [-max, max];
+    const v = t && Number.isFinite(t[key]) ? Math.round(Math.max(lo, Math.min(hi, t[key])) * 100) / 100 : 0;
     if (v) out[key] = v;
   }
   return Object.keys(out).length ? out : undefined;
@@ -22,11 +28,19 @@ export function cleanTune(t) {
 
 export function combineTunes(a, b) {
   if (!a || !b) return a || b;
-  return cleanTune(Object.fromEntries(TUNE_KNOBS.map(({ key }) => [key, (a[key] || 0) + (b[key] || 0)])));
+  const sum = Object.fromEntries(TUNE_KNOBS.map(({ key }) => [key, (a[key] || 0) + (b[key] || 0)]));
+  const { max } = TUNE_KNOBS[0], far = [a, b].some((t) => t.far || Math.abs(t.pitch || 0) > max);
+  if (!far) sum.pitch = Math.max(-max, Math.min(max, sum.pitch));
+  const out = cleanTune(sum);
+  return far && out ? { ...out, far } : out;
 }
 
+// Regler eines einzelnen Schlags, bevor sie mit anderen zusammengezählt werden. Liegt er außerhalb von −12 bis +12, gilt max für die Höhe nicht.
+// Für alle anderen bleibt es dabei, damit alte Songs genau so klingen wie vorher.
+export const farTune = (t) => (Math.abs(t?.pitch || 0) > TUNE_KNOBS[0].limit ? { ...t, far: true } : t);
+
 // Kurzer Text zum Vergleichen: gleiche Tunes haben denselben, das Original hat ''.
-export const tuneKey = (t) => (t ? TUNE_KNOBS.map(({ key }) => t[key] || 0).join('/') : '');
+export const tuneKey = (t) => (t ? TUNE_KNOBS.map(({ key }) => t[key] || 0).join('/') + (t.far ? '/far' : '') : '');
 
 export const pitchFactor = (t) => Math.pow(2, (t?.pitch || 0) / 12);
 export const lengthFactor = (t) => Math.pow(3, t?.len || 0);
