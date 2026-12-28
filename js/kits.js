@@ -13,7 +13,7 @@ import { renderBass } from './bass-synth.js';
 import { renderClap } from './clap-synth.js';
 import { fadeCurve } from './dsp.js';
 import { renderHat } from './hat-synth.js';
-import { renderKick } from './kick-synth.js';
+import { DIRT_ALL, renderKick } from './kick-synth.js';
 import { renderNote } from './note-synth.js';
 import { renderSnare } from './snare-synth.js';
 
@@ -66,10 +66,11 @@ export const KITS = {
       { id: 'click', name: 'Klick', color: '#ffe14d', tip: 'Das kurze „Tk“ ganz am Anfang.', off: { click: 0 }, knobs: [
         { key: 'click', name: 'Stärke', tip: 'Mehr Klick setzt sich in vollen Beats besser durch.', min: 0, max: 100, step: 1, unit: '%' },
       ] },
-      { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht aus Techno Gabber.', off: { drive: 0, bite: 0, bright: 100, fold: 0, grit: 0 }, knobs: [
+      { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht aus Techno Gabber.', off: { drive: 0, bite: 0, bright: 100, fold: 0, grit: 0, dirtLen: DIRT_ALL }, knobs: [
         { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, Mitte Hardtech, rechts Gabber.', min: 0, max: 100, step: 1, unit: '%' },
         { key: 'bite', name: 'Biss', tip: 'Knurrt und bellt. Hört man auch auf kleinen Boxen.', min: 0, max: 100, step: 1, unit: '%' },
         { key: 'bright', name: 'Dumpf / hell', tip: 'Links wie durch die Wand, rechts voll ins Gesicht.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'dirtLen', name: 'Dreck-Länge', tip: 'Links ist nur der Anschlag dreckig und der Rest sauber. Hilft, wenn es hinten schnarrt.', min: 30, max: DIRT_ALL, step: 5, unit: 'ms', log: true, def: DIRT_ALL, top: 'ganze Kick', rare: true },
         { key: 'biteHz', name: 'Biss-Höhe', tip: 'Braucht Biss. Links bellt er tief, rechts kreischt er.', min: 250, max: 4000, step: 10, unit: 'Hz', log: true, more: true, def: 1000, needs: 'bite' },
         { key: 'fold', name: 'Zerhacken', tip: 'Zerlegt den Ton in ein sägendes Kreischen.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0 },
         { key: 'grit', name: 'Krach', tip: 'Rauschen mit in die Verzerrung. Klingt nach Fabrik.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0 },

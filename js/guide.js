@@ -219,6 +219,7 @@ const SECTIONS = [
       ['„Varianten“', 'Abwandlungen vom Sound zum Durchklicken. Die beste anklicken, davon neue holen, bis es passt. Mit ‹ › blätterst du durch die Runden'],
       ['„Mehr Regler“', 'Seltenere Regler, z. B. Zerhacken und Krach für Industrial'],
       ['„Stimme“ beim Synth', 'Lässt den Ton singen. Fertig gibt es das als „Aaah-Stimmen“ bei den Synths, zum Anpassen als Startpunkt „Aaah“ im Baukasten'],
+      ['„Dreck-Länge“ bei der Kick', 'Wie lange die Verzerrung bleibt. Schnarrt eine lange Kick hinten, zieh den Regler nach links: der Anschlag bleibt hart, der Rest wird sauber'],
       ['Punkte im Bild ziehen', 'Nur bei Kicks: Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
       ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],
       ['Weißer Punkt „Fade-out“', 'Erscheint, sobald das Ende abgeschnitten ist. Knackt es am Schnitt, zieh ihn ein Stück nach links: der Sound wird dann kurz davor leiser. Doppelklick: ohne Fade'],
