@@ -3683,6 +3683,80 @@ export const CHECKS = {
     await hears(page, 'Gespeicherte Aufnahme', () => page.click('#sound-list .sound-card .card-title'));
   },
 
+  'Eigene Effekt-Mischung merken und bei anderen Aufnahmen benutzen': async (page) => {
+    const MIX = '.own-mixes', PICK = '.own-mix .btn';
+    const store = async () => {
+      await page.click('#rec .kit-store');
+      await page.waitForFunction(() => !document.querySelector('#rec').open);
+    };
+    const newest = () => page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')).at(-1).fx);
+    const effects = ({ from, to, fadeIn, fadeOut, ...rest }) => rest;
+    const names = () => page.$$eval(PICK, (all) => all.map((b) => b.textContent));
+    const active = () => page.$eval(PICK, (b) => b.classList.contains('active'));
+    const keep = async (name) => {
+      await press(page, 'Mischung merken', MIX);
+      await page.type('.fxmix-form input', name);
+    };
+
+    await record(page, 2500); // das Test-Mikrofon in Chrome piept nur ab und zu
+    assert.ok(await page.$eval('.fxmix-keep', (b) => b.disabled), 'ohne Effekte gibt es nichts zu merken');
+    await press(page, 'Monster', '#rec .kit-starts');
+    // Ein Regler steht anders als bei „Monster“, und der Anfang ist zugeschnitten.
+    await page.focus('.rec-fx .kit-group:nth-child(2) input[type=range]');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    await page.focus('.rec-raw .kit-grip.start');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight', { delay: 20 });
+    // Esc schließt nur das Feld.
+    await keep('Weg');
+    await page.keyboard.press('Escape');
+    assert.ok(await page.$eval('#rec', (d) => d.open) && await page.$eval('.fxmix-form', (f) => f.hidden), 'Esc im Namensfeld');
+    assert.deepEqual(await names(), []);
+    await keep('Meine Stimme');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await names(), ['Meine Stimme']);
+    assert.ok(await active(), 'die gemerkte Mischung ist gerade eingestellt');
+    assert.equal(await page.$eval('#rec .kit-save .kit-name', (i) => i.value), 'Meine Aufnahme', 'der Name der Aufnahme bleibt');
+    await store();
+    const first = await newest();
+    assert.equal(first.drive, 38);
+    assert.ok(first.from > 0);
+
+    // Nach dem Neuladen: neue Aufnahme mit eigenem Zuschnitt, dann ein Klick.
+    await page.reload();
+    await page.waitForSelector('#sound-list .sound-card');
+    await record(page, 2500);
+    assert.ok(!await active());
+    await page.focus('.rec-raw .kit-grip.end');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft', { delay: 20 });
+    const end = Number(await page.$eval('.rec-raw .kit-grip.end', (g) => g.getAttribute('aria-valuenow')));
+    await page.click(PICK);
+    await page.waitForFunction(() => document.querySelector('.rec-out .rec-label').textContent.startsWith('Mit Effekten'));
+    assert.ok(await active());
+    await resultOk(page, 'Eigene Mischung');
+    await hears(page, 'Eigene Mischung', () => page.click('.rec-once'));
+    await store();
+    const second = await newest();
+    assert.deepEqual(effects(second), effects(first), 'genau dieselben Effekte');
+    assert.equal(second.to, end, 'der Zuschnitt bleibt');
+    assert.notEqual(second.from, first.from);
+
+    // Ersetzen, löschen und zurückholen. Fertige Aufnahmen ändern sich dabei nicht.
+    await press(page, 'Edit', '#sound-list');
+    await page.waitForFunction(() => /\d s/.test(document.querySelector('.rec-out .rec-label')?.textContent));
+    await press(page, 'Helium', '#rec .kit-starts');
+    await keep('Meine Stimme');
+    assert.equal(await text(page, '.fxmix-form [type=submit]'), 'Ersetzen');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await names(), ['Meine Stimme']);
+    assert.ok(await active());
+    await page.click('.own-mix .mini-btn');
+    assert.deepEqual(await names(), []);
+    await page.click('.fxmix-back');
+    assert.deepEqual(await names(), ['Meine Stimme']);
+    assert.ok(await active(), 'zurückgeholt mit den neuen Werten');
+    assert.deepEqual(await newest(), second);
+  },
+
   'Klang-Datei hochladen': async (page) => {
     const dir = await mkdtemp(join(tmpdir(), 'wat-'));
     try {

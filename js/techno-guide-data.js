@@ -64,11 +64,12 @@ export const CHAPTERS = [
       { id: 'hat', p: 'x.x.x.x.x.x.x.x.', v: 0.6, tip: 'Treibt.' },
       { id: 'clap_909', p: '....x.......x...', v: 0.8, tip: 'Beat 2 und 4.' },
       { id: 'syn_metal', p: 'x.......x.......', m: [0, 7], v: 0.4, tip: 'Farbe obendrauf.' },
+      { id: 'snare_rim', p: 'x..x..x.x..x..x.', v: 0.35, tip: 'Ein kurzes Tock gegen den geraden Beat, bei der Fassung „Drei, drei, zwei“.' },
     ],
     takes: [
       { name: 'Viermal gleich', rows: ['kick_punch', 'bass_offbeat', 'hat', 'clap_909', 'syn_metal'], text: 'Gut als Unterbau. Nach einer Weile hört man aber nicht mehr hin.' },
       { name: 'Takt 4 anders', mark: 'yes', rows: ['kick_punch', 'bass_offbeat', 'hat', 'clap_909', 'syn_metal'], fill: { kick_punch: [KICK, KICK, KICK, 'x...x...x.......'], clap_909: ['....x.......x...', '....x.......x...', '....x.......x...', '....x.......x.xx'] }, text: 'Drei Takte gleich, dann fehlt eine Kick und der Clap stolpert. Das Ohr merkt: Gleich geht es von vorn los.' },
-      { name: 'Krummer Abstand', mark: 'yes', rows: ['kick_punch', 'bass_offbeat', 'hat', 'clap_909', 'syn_metal'], fill: { syn_metal: ['x..x..x..x..x..x', '..x..x..x..x..x.', '.x..x..x..x..x..', 'x..x..x..x..x..x'] }, text: 'Das Metall kommt alle drei Felder statt alle vier. Es wandert über den geraden Beat und klingt in jedem Takt anders, obwohl du nur ein einfaches Muster gebaut hast.' },
+      { name: 'Drei, drei, zwei', mark: 'yes', rows: ['kick_punch', 'bass_offbeat', 'hat', 'clap_909', 'snare_rim'], text: 'Der Rimshot zählt drei Felder, drei Felder, zwei Felder und fängt dann von vorn an. Er zieht gegen die gerade Kick und trifft sie trotzdem bei Beat 1 und 3 wieder. So bekommt ein Loop Schwung, ohne auseinanderzufallen.' },
       { name: 'Jeder Takt anders', mark: 'no', rows: ['kick_punch', 'bass_offbeat', 'hat', 'clap_909', 'syn_metal'], fill: { kick_punch: [KICK, 'x..x..x...x.x...', 'x...x.x.x..x..x.', 'x.x...x.x...xx..'], bass_offbeat: [OFF, 'x..x.x...x..x.x.', '.xx...x.xx....xx', 'x...xx.x..x.x...'], clap_909: ['....x.......x...', '..x...x....x....', 'x.....x...x..x..', '...x.x......x.x.'], syn_metal: ['x.......x.......', '..x.xx....x..x..', 'xx....x.x....x.x', '.x.x..x...xx....'] }, text: 'Zu viele Ideen auf einmal. Man findet keinen Halt, und keine Änderung fällt mehr auf.' },
     ],
     todo: ['Mach aus einem 1-Takt-Loop vier Takte: dreimal gleich, im vierten eine Kleinigkeit anders.', 'Was fast immer geht: im letzten Takt eine Kick weglassen.'],
