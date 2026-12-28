@@ -164,7 +164,7 @@ const SECTIONS = [
       ['Rechtsklick auf einen Ton', 'Löschen. Mit gedrückter rechter Taste ziehen löscht mehrere'],
       ['`Entf` oder `Esc`', 'Ausgewählte Töne löschen, oder die Auswahl aufheben'],
       ['Rechten Rand eines Tons ziehen', 'Fertigen Ton kürzer / länger machen, auch mitten in einen Step. Nah an einer Step-Grenze rastet er ein, mit Strg oder Alt nie. Geht im Drum-Raster auch bei eigenen Klang-Dateien'],
-      ['„Abschneiden / Stauchen“', 'Was beim Ziehen am Rand passiert: Der Sound hört einfach auf, oder er passt ganz hinein und läuft dafür schneller. `Shift` halten: solange gilt der andere Modus'],
+      ['„Abschneiden / Stauchen“', 'Was beim Ziehen am Rand passiert: Der Sound hört einfach auf, oder das, was du von ihm siehst, passt ganz hinein und läuft dafür schneller oder langsamer. Beides geht nacheinander: Ein gestauchter Sound bleibt beim Abschneiden so schnell, wie er ist. Zurück zum normalen Tempo: Sound anklicken und unten „Abschneiden“ wählen. `Shift` halten: solange gilt der andere Modus'],
       ['Klick auf einen Ton, dann unten „Länge“', 'Die Länge genau in Sekunden eintippen'],
       ['„Clear“', 'Alle Töne der gewählten Klangfarbe löschen'],
       ['„Clear all“', 'Alle Töne von Bass und Synth in diesem Baustein löschen'],

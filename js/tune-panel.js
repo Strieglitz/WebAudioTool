@@ -29,7 +29,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
           <input type="number" min="0.05" step="0.01"> s</label>
         <span class="tune-size-text muted"></span>
         <span class="size-modes">
-          <button type="button" data-fit="" title="Der Sound hört nach dieser Länge einfach auf.">Abschneiden</button>
+          <button type="button" data-fit="" title="Der Sound läuft in seinem normalen Tempo und hört nach dieser Länge einfach auf.">Abschneiden</button>
           <button type="button" data-fit="1" title="Der ganze Sound passt in diese Länge und läuft dafür schneller (oder langsamer). Töne behalten ihre Tonhöhe, Klang-Dateien werden höher.">Stauchen</button>
         </span>
       </div>

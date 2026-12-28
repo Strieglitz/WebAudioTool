@@ -6,7 +6,8 @@
 //   - Töne (notes: [{ s: Start-Step, p: höher/tiefer, len: Länge in Steps, sound: Klangfarbe, v: Lautstärke (fehlt = 1) }]),
 //     Töne dürfen sich überlappen und über das Ende des Bausteins hinaus klingen,
 //     len darf krumm sein (z. B. 1.37). fit: Der Ton ist gestaucht. So viele Sekunden wäre er sonst lang, jetzt läuft er so schnell, dass er in len passt,
-//   - hitSizes: eigene Länge einzelner Klang-Dateien ({ smp_1: { 4: { len: 2.5 } } }, in Steps). Dort wird abgeschnitten, mit fit: 1 stattdessen gestaucht,
+//   - hitSizes: eigene Länge einzelner Klang-Dateien ({ smp_1: { 4: { len: 2.5 } } }, in Steps). Dort wird abgeschnitten, mit fit: 1 stattdessen gestaucht.
+//     fit unter 1: Nur so viel vom Anfang der Datei ist gestaucht, der Rest ist abgeschnitten (0.5 = die erste Hälfte),
 //   - soundVolumes: Lautstärke pro Klangfarbe nur in diesem Baustein ({ acid: 0.6 }, fehlt = 1),
 //   - tunes: Klang-Regler pro Sound nur in diesem Baustein ({ kick: { pitch: 3 } }, siehe tune.js),
 //   - hitTunes: dasselbe für einzelne Schläge ({ kick: { 4: { hard: 0.5 } } }, die Zahl ist der Step). Ein Ton hat seine Regler direkt dabei (tune),
@@ -703,7 +704,8 @@ function cleanLevel(v) { return Number.isFinite(v) ? Math.max(0, Math.min(MAX_LE
 // Längen dürfen krumm sein. Tausendstel Steps sind feiner, als man hören kann.
 const MIN_LEN = 0.05;
 const cleanLen = (len) => Math.max(MIN_LEN, Math.round(len * 1000) / 1000);
-function cleanSize(size) { return size?.len > 0 ? { len: Math.min(MAX_STEPS, cleanLen(size.len)), ...(size.fit && { fit: 1 }) } : undefined; }
+const cleanPart = (fit) => (fit > 0 && fit < 0.9999 ? Math.max(1e-6, Math.round(fit * 1e6) / 1e6) : 1);
+function cleanSize(size) { return size?.len > 0 ? { len: Math.min(MAX_STEPS, cleanLen(size.len)), ...(size.fit && { fit: cleanPart(size.fit) }) } : undefined; }
 
 // Einen Ton früher enden lassen. Ein gestauchter bleibt dabei so schnell, wie er war.
 function shorten(n, len) {
@@ -828,14 +830,14 @@ export function setLength(b, steps, once = () => false) {
 
 export const stepSeconds = (song) => 60 / song.tempo / STEPS_PER_BEAT;
 
-// Kurve eines Schlags, so lang, wie er wirklich klingt (siehe waveOf). null, wenn er keine geladene Klang-Datei ist.
+// Kurve eines Schlags, so lang, wie er wirklich klingt (siehe waveOf). speed: so viel mal so schnell läuft er, wenn er gestaucht ist. null, wenn er keine geladene Klang-Datei ist.
 export function hitWave(song, { id, tune, size }) {
   const wave = waveOf(id, tune);
   if (!wave || !size) return wave;
   const seconds = size.len * stepSeconds(song);
   if (!size.fit) return { ...wave, seconds: Math.min(wave.seconds, seconds) };
-  const speed = wave.seconds / seconds;
-  return { seconds, level: (from, to) => wave.level(from * speed, to * speed) };
+  const speed = (wave.seconds * size.fit) / seconds;
+  return { seconds, speed, level: (from, to) => wave.level(from * speed, to * speed) };
 }
 
 // So lang müsste der Baustein sein, damit alle Klang-Dateien darin ausklingen, auf ganze Beats aufgerundet. null, wenn keine darin ist.

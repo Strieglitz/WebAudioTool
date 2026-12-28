@@ -150,10 +150,10 @@ export class Player {
     let owner = null; // mitgehörter Baustein oder Ebene, von dem der Klang kommt. So lässt er sich mitten im Ton stummschalten.
     // Derselbe Klang mit anderen Klang-Reglern oder Effekten zählt als eigener.
     // until: hier wird er abgeschnitten, skip: so viel von seinem Anfang fehlt (beides in Steps, nur bei gekürzten Clips).
-    // size: eigene Länge { len, fit } in Steps. Ohne fit wird dort abgeschnitten, mit fit der ganze Klang hineingestaucht.
+    // size: eigene Länge { len, fit } in Steps. Dort wird abgeschnitten. Mit fit läuft der Klang so schnell, dass bis dahin dieser Anteil von ihm vorbei ist (1 = alles).
     const hitAt = (id, at, v, tune, fx, until = Infinity, skip = 0, size = null) => {
-      if (size && !size.fit) until = Math.min(until, at + size.len - skip);
-      const fit = size?.fit ? size.len : 0;
+      if (size && size.fit !== 1) until = Math.min(until, at + size.len - skip);
+      const fit = size?.fit ? size.len / size.fit : 0;
       const key = `${id}|${at}|${tuneKey(tune)}|${fxKey(fx)}|${skip}|${size?.len ?? ''}|${fit}`;
       const old = hits.get(key);
       if (v > (old?.v || 0) || (v === old?.v && until > old.until)) hits.set(key, { id, at, v, tune, fx, until, skip, fit, owner });
