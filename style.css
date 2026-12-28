@@ -835,6 +835,14 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 /* Leisere Schläge sind dunkler, wie bei den Tönen */
 .ed-drums .cell.on { --fill: color-mix(in srgb, var(--c) calc(30% + 70% * var(--level, 1)), #1f2330); background: var(--fill); border-color: var(--fill); }
 .ed-drums .sound-block svg { opacity: calc(0.35 + 0.65 * var(--level, 1)); }
+/* Knöpfe über und unter den Tönen, die weitere Höhen aufklappen. .gap: darüber fehlen zugeklappte Höhen */
+.ed-reach { min-height: 20px; }
+.ed-reach-btns { display: flex; gap: 4px; padding-left: 0.4rem; }
+.ed-reach .mini-btn { width: auto; height: 18px; padding: 0 0.4rem; white-space: nowrap; }
+.ed-drums .ed-reach-btns { padding-left: 1rem; }
+.ed-row.gap { margin-top: 8px; }
+.ed-row.gap::before { content: ''; position: absolute; top: -6px; left: 0; right: 0; border-top: 1px dashed #3a4152; }
+
 /* Tonleiter unter einer Drum-Zeile */
 .ed-scale { margin-bottom: -2px; }
 .ed-scale .cell { height: 20px; }

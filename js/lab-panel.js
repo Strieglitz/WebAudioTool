@@ -137,7 +137,7 @@ export class LabPanel {
             <button class="btn kit-beat" type="button" title="Dasselbe mit Kick und Hi-Hat dazu"></button>
           </div>
           <div class="lab-scale"><span>Höher und tiefer vorhören</span><div class="lab-keys" role="group" aria-label="Höher und tiefer vorhören"></div>
-            <p class="kit-tip">Nur zum Reinhören, hier stellst du nichts ein. Im Baustein findest du dieselbe Tonleiter beim fertigen Sound unter „Töne“.</p></div>
+            <p class="kit-tip">Nur zum Reinhören, hier stellst du nichts ein. Im Baustein hat der fertige Sound unter „Töne“ seine Tonleiter, dort setzt du die Höhen.</p></div>
           <div class="kit-starts"><span class="muted">Fertige Ketten</span></div>
           <div class="lab-chain"></div>
           <div class="lab-lane" hidden></div>

@@ -36,7 +36,7 @@
 
 import { EXAMPLE_NAME, exampleSong } from './example-song.js';
 import { cleanSections } from './sections.js';
-import { cleanTune, combineTunes, lengthFactor, tuneKey } from './tune.js';
+import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, lengthFactor, tuneKey } from './tune.js';
 import { blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
 import { cleanTrackFx } from './track-fx.js';
 import { cleanLab } from './lab-fx.js';
@@ -44,7 +44,7 @@ import { isNewer, listLibrary, soundMeta, waveOf } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
 import { cleanProps, clipProps, cutOf, placeBeats, speedOf, volumeOf } from './placement.js';
-import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, currentSongSounds, isSynth, setSongSounds } from './instruments.js';
+import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, currentSongSounds, isSynth, setSongSounds } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
 export const STEPS_PER_BEAT = 4;
@@ -743,7 +743,7 @@ export const noteLevel = (n) => n.v ?? 1;
 export const soundLevel = (b, id) => b.soundVolumes[id] ?? 1;
 
 // Klang-Regler, wie ein Schlag oder Ton wirklich klingt: die der Spur und seine eigenen zusammen.
-export const hitTune = (b, id, s) => combineTunes(b.tunes[id], b.hitTunes[id]?.[s]);
+export const hitTune = (b, id, s) => combineTunes(b.tunes[id], farTune(b.hitTunes[id]?.[s]));
 export const noteTune = (b, n) => combineTunes(b.tunes[n.sound], n.tune);
 
 // Lautstärke eines einzelnen Schlags.

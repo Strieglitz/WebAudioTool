@@ -18,7 +18,7 @@ const kindText = (b) => {
 };
 import { Timeline, ADD_ROW_H, CLOSED_ROW_H, SOUND_FOOT } from './timeline.js';
 import { Sound, NOTE_SEC } from './sounds.js';
-import { lengthFactor, tuneText } from './tune.js';
+import { cleanTune, lengthFactor, tuneText } from './tune.js';
 import { SectionPanel } from './section-panel.js';
 import { addSectionAt, removeSection, sectionAt, sectionColor, sectionText } from './sections.js';
 import { Player, trackOwner } from './player.js';
@@ -919,7 +919,7 @@ async function saveTunedSound(id, tune, name) {
   const from = DRUM_BY_ID[src.id] || INSTRUMENTS.find((x) => x.id === id) || { peak: 0.8, decay: 10 };
   const meta = {
     id: newSampleId(), name: name.slice(0, 24), peak: from.peak, decay: from.decay * lengthFactor(DRUM_BY_ID[src.id] ? src.tune : tune),
-    base: DRUM_BY_ID[src.id] || SYNTH_BY_ID[src.id] ? src.id : undefined, tune: src.tune,
+    base: DRUM_BY_ID[src.id] || SYNTH_BY_ID[src.id] ? src.id : undefined, tune: cleanTune(src.tune),
     ...(src.kit && { kit: src.kit, params: src.params, edited: Date.now() }),
   };
   if (!meta.base && !meta.kit) {
