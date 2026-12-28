@@ -1,5 +1,6 @@
 // Referenz: Übersicht zum Nachschauen, wie Tracks in verschiedenen Stilen gebaut sind.
-// Der Inhalt steht in reference-data.js. Die Bedienung vom Tool erklärt dagegen der Guide (guide.js).
+// Dazu der Techno-Guide: Kapitel darüber, wie Techno überhaupt funktioniert. Ein Kapitel ist aufgebaut wie ein Stil.
+// Der Inhalt steht in reference-data.js und techno-guide-data.js. Die Bedienung vom Tool erklärt dagegen der Guide (guide.js).
 //
 // Sie hat ihren eigenen Klang und ihr eigenes Tempo. So ändert sie nichts am offenen Song,
 // und dessen Mixer (z. B. ein stummer Kick) wirkt hier nicht.
@@ -10,6 +11,7 @@ import { DRUM_BY_ID, SYNTH_BY_ID } from './instruments.js';
 import { CATEGORIES } from './library.js';
 import { sectionColor } from './sections.js';
 import { STYLES } from './reference-data.js';
+import { CHAPTERS } from './techno-guide-data.js';
 
 const STEPS = 16;
 const BARS = 4; // so viele Takte laufen im Kreis
@@ -39,7 +41,8 @@ function soundOf(id) {
 export function notesOf(row, bar, section) {
   const at = (x) => (Array.isArray(x) ? x[bar % x.length] : x);
   const steps = at(section?.fill?.[row.id] || row.p);
-  const pitches = Array.isArray(row.m?.[0]) ? at(row.m) : row.m;
+  const tones = section?.tones?.[row.id] || row.m;
+  const pitches = Array.isArray(tones?.[0]) ? at(tones) : tones;
   const end = section?.gap && bar === BARS - 1 ? GAP_FROM : STEPS;
   const out = [];
   for (let s = 0; s < end; s++) {
@@ -49,6 +52,14 @@ export function notesOf(row, bar, section) {
     out.push({ s, len, p: pitches?.[out.length % pitches.length] ?? 0 });
   }
   return out;
+}
+
+// Die Schritte zum Nachbauen: Jeder enthält alles von davor und ein paar neue Sounds.
+function stepScenes({ steps }) {
+  return steps.map(([added, text], i) => ({
+    name: `${i + 1}. ${added.map((id) => soundOf(id).name).join(', ')}`,
+    rows: steps.slice(0, i + 1).flatMap(([ids]) => ids), text,
+  }));
 }
 
 export class Reference {
@@ -121,11 +132,18 @@ export class Reference {
     this.style = style;
     this.player.song.tempo = style.bpm;
     this.sound.setTempo(style.bpm);
-    this.section = null;
+    this.section = style.takes?.[0] || null;
     this.tour = false;
     this.bar = 0;
-    this.on = new Set(style.rows.map((r) => r.id));
+    this.wide = !!style.wide;
+    this.on = new Set((this.section || { rows: style.rows.map((r) => r.id) }).rows);
     this._build();
+  }
+
+  // Eine Fassung vom Loop anhören. Läuft er schon, geht er im Takt weiter, so hört man den Unterschied am besten.
+  _hear(scene) {
+    this._setSection(scene);
+    if (!this.player.playing) this._play();
   }
 
   // Ohne Abschnitt spielt alles zusammen.
@@ -147,10 +165,21 @@ export class Reference {
     close.setAttribute('aria-label', 'Referenz schließen');
     head.append(el('h2', '', 'Referenz: So sind Tracks gebaut'), close);
 
-    const tabs = el('div', 'ref-tabs');
-    for (const s of STYLES) {
-      const tab = button('ref-tab', '', () => { this._show(s); this.dialog.querySelector('.ref-tab.on').focus(); });
-      tab.append(el('strong', '', s.name), el('span', '', s.range));
+    const guide = CHAPTERS.includes(style);
+    const top = el('div', 'ref-top');
+    for (const [name, pages] of [['Techno-Guide', CHAPTERS], ['Stile', STYLES]]) {
+      const b = button('btn', name, () => { if (!pages.includes(this.style)) this._go(this.last?.get(pages) || pages[0], '.ref-top .active'); });
+      b.classList.toggle('active', pages.includes(style));
+      b.setAttribute('aria-pressed', String(pages.includes(style)));
+      top.append(b);
+    }
+    (this.last ||= new Map()).set(guide ? CHAPTERS : STYLES, style);
+
+    const tabs = el('div', guide ? 'ref-chapters' : 'ref-tabs');
+    for (const [i, s] of (guide ? CHAPTERS : STYLES).entries()) {
+      const tab = button(guide ? 'ref-chapter' : 'ref-tab', '', () => this._go(s, '.ref-tab.on, .ref-chapter.on'));
+      if (guide) tab.append(el('span', '', i + 1), el('strong', '', s.name));
+      else tab.append(el('strong', '', s.name), el('span', '', s.range));
       tab.style.setProperty('--c', s.color);
       tab.classList.toggle('on', s === style);
       tab.setAttribute('aria-pressed', String(s === style));
@@ -163,20 +192,81 @@ export class Reference {
     this.allBtn = button('btn small', 'Alles zusammen', () => this._setSection(null));
     this.kickBtn = button('btn small', 'Nur Kick', () => { this._setSection(null); this.on = new Set([style.rows[0].id]); this._paint(); });
     this.kickBtn.title = 'Dann die Sounds unten einzeln dazuschalten und hören, was jeder beiträgt';
+    this.wideBtn = button('btn small', '', () => this._setWide(!this.wide));
     this.barLabel = el('span', 'ref-now muted');
-    bar.append(this.playBtn, this.kickBtn, this.allBtn, this.barLabel);
+    bar.append(this.playBtn, ...(style.takes ? [] : [this.kickBtn, this.allBtn]), this.wideBtn, this.barLabel);
 
-    dialog.replaceChildren(head, tabs, el('p', 'ref-text', style.text), bar, this._grid(), this._structure(), this._infos());
+    // Alles, was man anklicken und hören kann, mit seinem Knopf. Der Text dazu steht unter der jeweiligen Gruppe.
+    this.scenes = [];
+    this.texts = [];
+    const page = [head, top, tabs, el('p', 'ref-text', style.text)];
+    if (style.origin) page.push(el('p', 'ref-origin muted', `Woher: ${style.origin}`));
+    page.push(bar);
+    if (style.takes) page.push(this._takes('', style.takes, 'Klick eine Fassung an. Läuft der Loop schon, wechselt sie mittendrin.'));
+    if (style.steps) page.push(this._takes('Schritt für Schritt nachbauen', stepScenes(style), 'Klick dich von links nach rechts durch. Mit jedem Schritt kommt etwas dazu.', 'steps'));
+    if (style.tricks) page.push(this._takes('Typische Kniffe', style.tricks, 'Kleine Änderungen, die über vier Takte laufen. Unten siehst du alle vier nebeneinander.', 'tricks'));
+    page.push(this.gridBox = this._grid());
+    if (style.sections) page.push(this._structure());
+    page.push(guide ? this._todo() : this._infos());
+    dialog.replaceChildren(...page);
     this._paint();
+  }
+
+  // Andere Seite zeigen. Die Knöpfe sind danach neu, deshalb bekommt der passende wieder den Fokus.
+  _go(style, focus) {
+    this._show(style);
+    this.dialog.querySelector(focus)?.focus();
+  }
+
+  _setWide(wide) {
+    if (wide === this.wide) return;
+    this.wide = wide;
+    const box = this._grid();
+    this.gridBox.replaceWith(box);
+    this.gridBox = box;
+    this._paint();
+  }
+
+  // Eine Reihe Knöpfe, jeder spielt eine Fassung vom Loop.
+  _takes(title, scenes, idle, kind = 'takes') {
+    const box = el('section', `ref-takes ${kind}`);
+    if (title) box.append(el('h3', '', title));
+    const list = el('div', 'ref-take-list');
+    for (const scene of scenes) {
+      const b = button('ref-take', '', () => { if (kind === 'tricks') this._setWide(true); this._hear(scene); });
+      b.append(el('strong', '', scene.name));
+      if (scene.mark) {
+        b.classList.add(scene.mark);
+        b.append(el('span', '', scene.mark === 'yes' ? 'so klappt es' : 'eher nicht'));
+      }
+      list.append(b);
+      this.scenes.push({ scene, b });
+    }
+    const text = el('p', 'ref-section');
+    text.setAttribute('aria-live', 'polite');
+    this.texts.push({ el: text, scenes, idle, bare: true });
+    box.append(list, text);
+    return box;
   }
 
   _grid() {
     const box = el('section');
-    box.append(el('h3', '', 'Pattern'), el('p', 'ref-hint muted', 'Ein Takt, 16 Steps. Name anklicken: im Loop an oder aus. ►: Sound einzeln hören. Höher im Kästchen = höherer Ton.'));
-    const grid = el('div', 'ref-grid');
+    box.append(el('h3', '', 'Pattern'), el('p', 'ref-hint muted', `${this.wide ? 'Vier Takte nebeneinander, jeder mit 16 Steps.' : 'Ein Takt, 16 Steps.'} Name anklicken: im Loop an oder aus. ►: Sound einzeln hören. Höher im Kästchen = höherer Ton.`));
+    const grid = el('div', `ref-grid${this.wide ? ' wide' : ''}`);
+    const cellsOf = (label) => {
+      const cells = el('div', 'ref-cells');
+      for (let s = 0; s < STEPS * (this.wide ? BARS : 1); s++) {
+        const cell = el('i', '', label?.(s));
+        if (this.wide) cell.style.gridColumn = s + 1 + Math.floor(s / STEPS); // zwischen den Takten ist eine schmale Spalte frei
+        cells.append(cell);
+      }
+      return cells;
+    };
     const count = el('div', 'ref-row ref-count');
-    count.append(el('span'), el('div', 'ref-cells'));
-    for (let s = 0; s < STEPS; s++) count.lastChild.append(el('i', '', s % 4 ? '' : `${s / 4 + 1}`));
+    count.append(el('span'), cellsOf((s) => {
+      if (this.wide) return s % STEPS ? '' : `Takt ${s / STEPS + 1}`;
+      return s % 4 ? '' : `${s / 4 + 1}`;
+    }));
     grid.append(count);
     this.rows = this.style.rows.map((row) => {
       const { name, color, cat, tonal } = soundOf(row.id);
@@ -195,11 +285,11 @@ export class Reference {
         this.tour = false;
         this._paint();
       });
-      toggle.title = `Im Loop an / aus. Im Tool unter Sounds → ${cat}`;
+      toggle.title = `${this.wide ? `${row.tip} ` : ''}Im Loop an / aus. Im Tool unter Sounds → ${cat}`;
       label.append(listen, toggle);
-      const cells = el('div', 'ref-cells');
-      for (let s = 0; s < STEPS; s++) cells.append(el('i'));
-      line.append(label, cells, el('p', 'ref-tip', row.tip));
+      const cells = cellsOf();
+      line.append(label, cells);
+      if (!this.wide) line.append(el('p', 'ref-tip', row.tip));
       grid.append(line);
       return { row, line, toggle, cells: [...cells.children], tonal };
     });
@@ -221,23 +311,79 @@ export class Reference {
     this.tourBtn.title = `Von jedem Teil ${BARS} Takte hintereinander`;
     head.append(el('h3', '', 'Aufbau vom ganzen Track'), this.tourBtn);
     const total = sections.reduce((sum, s) => sum + s.bars, 0);
-    box.append(head, el('p', 'ref-hint muted', `Höhe = Energie, Breite = Länge. Anklicken: hören, was in dem Teil spielt. Zusammen ${total} Takte, etwa ${time(total)} Minuten.`));
-    const blocks = el('div', 'ref-blocks');
+    box.append(head, el('p', 'ref-hint muted', `Oben: Höhe = Energie, Breite = Länge. Anklicken: hören, was in dem Teil spielt. Zusammen ${total} Takte, etwa ${time(total)} Minuten.`));
+    const map = el('div', 'ref-map');
+    map.style.gridTemplateColumns = `var(--ref-names) ${sections.map((s) => `minmax(3.9rem, ${s.bars}fr)`).join(' ')}`;
+    map.append(el('span', 'ref-map-name muted', 'Energie'));
     let from = 0;
-    this.blocks = sections.map((section) => {
+    const columns = sections.map((section) => {
       const b = button('ref-block', '', () => { this._setSection(section); this.player.stop(); this._play(); });
       b.style.setProperty('--sc', sectionColor(section));
-      b.style.flexGrow = section.bars;
       b.style.height = `${35 + section.energy * 65}%`;
       b.append(el('strong', '', section.name), el('span', '', `${section.bars} Takte`));
       b.title = `${section.name}: ab ${time(from)}`;
       from += section.bars;
-      blocks.append(b);
-      return { section, b };
+      map.append(b);
+      const cells = [];
+      this.scenes.push({ scene: section, b, cells });
+      return { section, cells };
     });
-    this.sectionText = el('p', 'ref-section');
-    this.sectionText.setAttribute('aria-live', 'polite');
-    box.append(blocks, this.sectionText);
+    // Darunter jeder Sound als Balken: Wer spielt wann?
+    for (const row of this.style.rows) {
+      const { name, color } = soundOf(row.id);
+      const label = el('span', 'ref-map-name', name);
+      label.style.color = color;
+      map.append(label);
+      for (const { section, cells } of columns) {
+        const cell = el('i', 'ref-map-cell'), plays = section.rows.includes(row.id), own = plays && section.fill?.[row.id];
+        cell.style.setProperty('--rc', color);
+        cell.classList.toggle('plays', plays);
+        cell.classList.toggle('own', !!own);
+        cell.title = `${section.name}: ${name} ${own ? 'spielt ein eigenes Muster' : plays ? 'spielt' : 'macht Pause'}`;
+        cells.push(cell);
+        map.append(cell);
+      }
+    }
+    const text = el('p', 'ref-section ref-part');
+    text.setAttribute('aria-live', 'polite');
+    this.changes = el('p', 'ref-changes');
+    this.texts.push({ el: text, scenes: sections, idle: CHAPTERS.includes(this.style)
+      ? 'Klick einen Teil an oder hör dir alles im Schnelldurchlauf an.'
+      : 'Noch kein Teil ausgewählt. Oben spielt alles zusammen, so voll klingt es sonst nur im letzten Drop.' });
+    box.append(map, el('p', 'ref-hint muted', 'Farbiger Balken = der Sound spielt. Gestreift = er spielt dort ein eigenes Muster, zum Beispiel einen Wirbel.'), text, this.changes);
+    return box;
+  }
+
+  // Was sich gegenüber dem Teil davor ändert: „+ Clap“, „− Kick“.
+  _paintChanges() {
+    if (!this.changes) return;
+    const { sections, rows } = this.style, i = sections ? sections.indexOf(this.section) : -1;
+    this.changes.replaceChildren();
+    if (i < 1) return;
+    const before = sections[i - 1].rows, now = sections[i].rows;
+    this.changes.append(el('span', 'muted', `Gegenüber „${sections[i - 1].name}“:`));
+    for (const { id } of rows) {
+      if (before.includes(id) === now.includes(id)) continue;
+      const { name, color } = soundOf(id), added = now.includes(id);
+      const chip = el('span', added ? 'ref-change' : 'ref-change gone', `${added ? '+' : '−'} ${name}`);
+      chip.style.setProperty('--rc', color);
+      this.changes.append(chip);
+    }
+    if (this.changes.children.length === 1) this.changes.append(el('span', 'muted', 'dieselben Sounds, nur anders gespielt.'));
+  }
+
+  // Unter einem Kapitel: was man davon im eigenen Song ausprobieren kann, und weiter zum nächsten.
+  _todo() {
+    const box = el('section', 'ref-todo');
+    const list = el('ol');
+    for (const what of this.style.todo) list.append(el('li', '', what));
+    const next = CHAPTERS[CHAPTERS.indexOf(this.style) + 1];
+    const go = button('btn', next ? `Weiter: ${next.name}` : 'Weiter zu den Stilen', () => {
+      this._go(next || STYLES[0], '.ref-tab.on, .ref-chapter.on');
+      this.dialog.scrollTop = 0;
+    });
+    go.classList.add('ref-next');
+    box.append(el('h3', '', 'In deinem Song'), list, go);
     return box;
   }
 
@@ -248,6 +394,9 @@ export class Reference {
     for (const [what, text] of this.style.fits) list.append(el('dt', '', what), el('dd', '', text));
     fits.append(el('h3', '', 'Passt gut dazu'), list);
     const listen = el('div');
+    const hear = el('ul');
+    for (const what of this.style.hear) hear.append(el('li', '', what));
+    listen.append(el('h3', '', 'Darauf kannst du beim Hören achten'), hear);
     listen.append(el('h3', '', 'Zum Reinhören (sucht auf YouTube)'));
     for (const name of this.style.listen) {
       const a = el('a', '', name);
@@ -266,14 +415,21 @@ export class Reference {
     if (!playing) this.bar = 0;
     this.playBtn.textContent = playing ? '■ Stopp' : '► Anhören';
     this.playBtn.classList.toggle('active', playing);
-    this.tourBtn.textContent = playing && this.tour ? '■ Stopp' : '► Im Schnelldurchlauf';
+    this.wideBtn.textContent = this.wide ? 'Nur ein Takt' : 'Alle 4 Takte';
+    if (style.sections) this.tourBtn.textContent = playing && this.tour ? '■ Stopp' : '► Im Schnelldurchlauf';
     this.allBtn.classList.toggle('active', !section && on.size === style.rows.length);
     this.kickBtn.classList.toggle('active', !section && on.size === 1 && on.has(style.rows[0].id));
-    this.sectionText.textContent = section ? `${section.name}: ${section.text}` : 'Noch kein Teil ausgewählt. Oben spielt alles zusammen, so voll klingt es sonst nur im letzten Drop.';
-    for (const { section: s, b } of this.blocks) {
-      b.classList.toggle('on', s === section);
-      b.setAttribute('aria-pressed', String(s === section));
+    for (const { el: node, scenes, idle, bare } of this.texts) {
+      const here = scenes.includes(section);
+      node.textContent = here ? (bare ? section.text : `${section.name}: ${section.text}`) : idle;
+      node.classList.toggle('idle', !here);
     }
+    for (const { scene, b, cells } of this.scenes) {
+      b.classList.toggle('on', scene === section);
+      b.setAttribute('aria-pressed', String(scene === section));
+      for (const c of cells || []) c.classList.toggle('now', scene === section);
+    }
+    this._paintChanges();
     for (const { row, line, toggle } of this.rows) {
       line.classList.toggle('off', !on.has(row.id));
       toggle.setAttribute('aria-pressed', String(on.has(row.id)));
@@ -282,16 +438,18 @@ export class Reference {
     this._paintStep(-1);
   }
 
-  // Manche Zeilen sind in jedem der vier Takte anders. Zu sehen ist der Takt, der gerade läuft.
+  // Manche Zeilen sind in jedem der vier Takte anders. Zu sehen ist der Takt, der gerade läuft, oder alle nebeneinander.
   _paintBar() {
     this.barLabel.textContent = `${this.style.bpm} BPM · Takt ${this.bar + 1} von ${BARS}`;
     for (const { row, cells, tonal } of this.rows) {
       for (const c of cells) { c.className = ''; c.style.removeProperty('--y'); }
-      for (const n of notesOf(row, this.bar, this.section)) {
-        for (let k = 0; k < n.len; k++) {
-          const c = cells[n.s + k];
-          c.className = `${tonal ? 'tone' : 'hit'}${k ? ' hold' : ''}`;
-          c.style.setProperty('--y', (12 - n.p) / 24); // 0 = ganz oben, 1 = ganz unten
+      for (const [i, bar] of (this.wide ? [0, 1, 2, 3] : [this.bar]).entries()) {
+        for (const n of notesOf(row, bar, this.section)) {
+          for (let k = 0; k < n.len; k++) {
+            const c = cells[i * STEPS + n.s + k];
+            c.className = `${tonal ? 'tone' : 'hit'}${k ? ' hold' : ''}`;
+            c.style.setProperty('--y', (12 - n.p) / 24); // 0 = ganz oben, 1 = ganz unten
+          }
         }
       }
     }
@@ -312,6 +470,6 @@ export class Reference {
     const step = Math.floor(this.player.currentStep() ?? 0);
     const bar = Math.floor(step / STEPS) % BARS;
     if (bar !== this.bar) { this.bar = bar; this.step = -1; this._paintBar(); }
-    this._paintStep(step % STEPS);
+    this._paintStep((step % STEPS) + (this.wide ? bar * STEPS : 0));
   }
 }

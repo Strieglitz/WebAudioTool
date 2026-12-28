@@ -15,7 +15,7 @@ const SECTIONS = [
       ['`←` `→`', 'Ansicht nach links / rechts schieben'],
       ['`V`', 'Kurve oder Raster in den Bausteinen'],
       ['`M`', 'Mixer auf / zu'],
-      ['`R`', 'Referenz auf / zu: wie Techno, Gabber, Psytrance und andere Stile gebaut sind'],
+      ['`R`', 'Referenz auf / zu: wie die Stile gebaut sind. Mit dem Techno-Guide: wie ein Loop, ein Drop und ein ganzer Track funktionieren'],
       ['`?`', 'Diesen Guide auf / zu'],
     ] },
     { name: 'Rückgängig', rows: [

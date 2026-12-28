@@ -6,7 +6,9 @@
 //   fx = Effekte wie im Baustein (live-fx.js).
 // Ein Abschnitt: rows = was darin spielt, bars = Länge in Takten, energy = 0 bis 1.
 //   color = eigene Farbe, sonst entscheidet der Name (sections.js).
-//   fill = eigene Muster nur für diesen Abschnitt, gap = am Ende eine Viertel Stille.
+//   fill = eigene Muster nur für diesen Abschnitt, tones = eigene Tonhöhen, gap = am Ende eine Viertel Stille.
+// Dazu pro Stil: origin = woher er kommt, steps = in dieser Reihenfolge nachbauen ([neue Sounds, Text]),
+//   tricks = typische Kniffe zum Anhören, geschrieben wie Abschnitte, hear = worauf man beim Reinhören achten kann.
 
 const ROLL = ['x...x...x...x...', 'x...x...x...x...', 'x.x.x.x.x.x.x.x.', 'xxxxxxxxxxxxxxxx'];
 
@@ -39,6 +41,21 @@ export const STYLES = [
       ['Effekte', 'Hall auf den Clap, Echo auf Acid und Metall. Filter „dumpf“ im Intro, dann langsam öffnen.'],
       ['Finger weg von', 'zu vielen Melodien. Lieber einen Loop lange laufen lassen und nur Kleinigkeiten ändern.'],
     ],
+    origin: 'Aus Detroit, Anfang der 80er. Ende der 80er kam er nach England und Berlin und wurde dort härter.',
+    steps: [
+      [['kick_909'], 'Fang mit der Kick an und stell das Tempo ein. Mehr nicht.'],
+      [['rumble'], 'Fülle die Lücken unten mit dem Rumble. Schon klingt es nach Keller.'],
+      [['openhat', 'hat'], 'Hi-Hats dazu, die geschlossene deutlich leiser. Jetzt rollt es.'],
+      [['clap_909'], 'Clap auf Beat 2 und 4. Bis hier ist es ein fertiger Unterbau, den du minutenlang laufen lassen kannst.'],
+      [['syn_metal'], 'Ein einziger seltsamer Klang auf krummen Stellen. Lieber einer, der auffällt, als drei nette.'],
+      [['acid', 'syn_dark'], 'Erst zum Schluss die Linie und die Fläche. Die sparst du dir für die Drops auf.'],
+    ],
+    tricks: [
+      { name: 'Kick verschluckt', rows: ['kick_909', 'rumble', 'openhat', 'hat', 'clap_909'], fill: { kick_909: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', 'x...x...........'] }, text: 'Am Ende von Takt 4 fehlen zwei Kicks. Auf der Eins ist sie wieder da und wirkt doppelt so schwer.' },
+      { name: 'Nur die Kick fehlt', rows: ['rumble', 'openhat', 'hat', 'syn_metal'], text: 'Alles läuft weiter, nur ohne Kick. Vier oder acht Takte davon sind die kleinste Pause, die es gibt.' },
+      { name: 'Alle drei Felder', rows: ['kick_909', 'rumble', 'hat', 'syn_metal'], fill: { syn_metal: ['x..x..x..x..x..x', '..x..x..x..x..x.', '.x..x..x..x..x..', 'x..x..x..x..x..x'] }, text: 'Das Metall wandert über den geraden Beat. Ein einfaches Muster, das sich trotzdem ständig verändert.' },
+    ],
+    hear: ['Wie lange läuft der Loop, bis sich überhaupt etwas ändert?', 'Welcher Sound kommt als Nächstes dazu, und nach wie vielen Takten?', 'Was bleibt übrig, wenn die Kick weg ist?'],
     listen: ['Jeff Mills The Bells', 'I Hate Models Daydream', 'Rebekah hard techno set'],
   },
   {
@@ -68,6 +85,21 @@ export const STYLES = [
       ['Stimme', 'Ein kurzer Ruf oder ein Film-Zitat kurz vor dem Taktende. Unter „Aufnehmen“ kannst du ihn selbst einsprechen.'],
       ['Finger weg von', 'langen Bässen. Der Bass muss weg sein, bevor die nächste Kick kommt.'],
     ],
+    origin: 'Verwandt mit dem Tekno der freien Partys. Den brachten Anfang der 90er Soundsystems wie Spiral Tribe von England nach Frankreich.',
+    steps: [
+      [['kick_tek'], 'Eine kurze, verzerrte Kick. Zwischen zwei Schlägen muss es kurz still sein.'],
+      [['bass_offbeat'], 'Genau in diese Stille kommt der Bass. Nur diese zwei zusammen müssen schon hüpfen.'],
+      [['openhat'], 'Offene Hi-Hat auf dieselben Felder wie der Bass.'],
+      [['hat_tight', 'clap_hard'], 'Schnelle Hi-Hats und der Clap. Der Beat ist fertig.'],
+      [['stab'], 'Eine Figur, die man mitsummen kann. Nicht mehr als drei bis fünf Töne.'],
+      [['syn_dark'], 'Der dunkle Teppich, vor allem für die Pause.'],
+    ],
+    tricks: [
+      { name: 'Bass läuft los', rows: ['kick_tek', 'bass_offbeat', 'openhat', 'hat_tight', 'clap_hard'], fill: { bass_offbeat: ['..x...x...x...x.', '..x...x...x...x.', '..x...x...x...x.', '..x...x...x.x.xx'], kick_tek: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', 'x...x...x.......'] }, tones: { bass_offbeat: [[0, 0, 0, 3], [0, 0, 0, 3], [0, 0, 0, 3], [0, 0, 3, 5, 7, 10]] }, text: 'In Takt 4 macht die Kick kurz Platz, und der Bass klettert nach oben. Schiebt direkt in den nächsten Teil.' },
+      { name: 'Stotter-Stab', rows: ['kick_tek', 'bass_offbeat', 'openhat', 'clap_hard', 'stab'], fill: { stab: ['x..x..x...x..x..', 'x..x..x...x..x..', 'x..x..x...x..x..', 'x.x.x.x.xxxx....'] }, text: 'Die Figur hängt wie eine kaputte Platte, dann ein Beat Luft.' },
+      { name: 'Kick-Doppler', rows: ['kick_tek', 'bass_offbeat', 'openhat', 'hat_tight', 'clap_hard'], fill: { kick_tek: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', 'x...x...x.x.x.x.'], bass_offbeat: ['..x...x...x...x.', '..x...x...x...x.', '..x...x...x...x.', '..x...x.........'] }, text: 'Die letzten zwei Beats doppelt so schnell. Der Bass setzt dabei aus, sonst wird es Matsch.' },
+    ],
+    hear: ['Hüpfst du mehr zur Kick oder zu dem, was dazwischen liegt?', 'Wie kurz ist die Pause vor dem Drop?', 'Wo sitzt der Ruf oder das Zitat? Meistens ganz knapp vor der ersten Kick.'],
     listen: ['Billx hardtek', 'Floxytek hardtek', 'Die Gebrüder Brett Moshpit'],
   },
   {
@@ -98,6 +130,20 @@ export const STYLES = [
       ['Stimme', 'Gebrüllte Parolen am Taktende. Unter „Aufnehmen“ selbst einbrüllen, dann Verzerrung drauf.'],
       ['Finger weg von', 'einem extra Bass unter der Kick. Beide zusammen werden nur Matsch.'],
     ],
+    origin: 'Aus Rotterdam und Amsterdam, Anfang der 90er. DJs wie Paul Elstak und DJ Rob haben ihn mitgeprägt.',
+    steps: [
+      [['gabber'], 'Hier geht die meiste Zeit hinein. Bau an der Kick, bis sie allein schon Spaß macht.'],
+      [['hat_open909'], 'Eine laute offene Hi-Hat dazwischen. Zwei Sounds, und es ist schon Gabber.'],
+      [['hat', 'snare_hard'], 'Rattern und Snare. Einen Bass brauchst du nicht, der steckt in der Kick.'],
+      [['hoover'], 'Der Hoover darf stumpf sein. Zwei, drei Töne, der Rest ist Jaulen.'],
+      [['stab', 'syn_dark'], 'Stab und Fläche für Pause und Finale.'],
+    ],
+    tricks: [
+      { name: 'Kick-Wirbel', rows: ['gabber', 'hat_open909', 'snare_hard'], fill: { gabber: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', 'x...x.x.xxxxxxxx'] }, text: 'Drei Takte gerade, dann rattert die Kick selbst. Das ist der typische Übergang.' },
+      { name: 'Hoover fragt, Stab antwortet', rows: ['gabber', 'hat_open909', 'hoover', 'stab'], fill: { hoover: ['x--x--x---x-x---', '................', 'x--x--x---x-x---', '................'], stab: ['................', '..x...x...x...x.', '................', '..x...x...x...x.'] }, text: 'Ein Takt Hoover, ein Takt Stab. Zwei Ideen, ohne dass sie sich überschreien.' },
+      { name: 'Halbes Tempo', rows: ['gabber', 'hat_open909', 'snare_hard', 'hoover'], fill: { gabber: ['x.......x.......', 'x.......x.......', 'x...x...x...x...', 'x...x...x...x...'], snare_hard: ['....x.......x...'] }, text: 'Zwei Takte lang nur jede zweite Kick, dann wieder voll. Der Wechsel fühlt sich an wie ein Tritt.' },
+    ],
+    hear: ['Wie klingt die Kick am Ende, bevor die nächste kommt?', 'Wie oft wechselt die Kick zwischen gerade und Wirbel?', 'Wie leer ist die Pause im Vergleich zum Drop?'],
     listen: ['Rotterdam Termination Source Poing', 'Neophyte Braincracking', '3 Steps Ahead gabber'],
   },
   {
@@ -129,6 +175,20 @@ export const STYLES = [
       ['Stimme', 'Langsam und lang gezogen singen, dann unter „Aufnehmen“ den Startpunkt „Happy Hardcore“ wählen. Das macht sie hoch und schnell.'],
       ['Finger weg von', 'düsteren, krummen Tönen. „Nur passende Töne“ im Baustein anlassen.'],
     ],
+    origin: 'Anfang der 90er in England, Belgien, Deutschland und Holland. Er entstand, als sich die Rave-Szene in schnelle fröhliche und düstere Musik aufteilte.',
+    steps: [
+      [['syn_piano'], 'Hier fängst du mit dem Klavier an, nicht mit der Kick. Vier Takte, vier Höhen.'],
+      [['kick_punch', 'bass_offbeat'], 'Kick gerade durch, Bass dazwischen. Der Bass wandert mit dem Klavier mit.'],
+      [['openhat', 'clap'], 'Offene Hi-Hat und Clap. Jetzt ist es ein Beat zum Hüpfen.'],
+      [['snare_tight'], 'Ein bisschen Breakbeat darunter, leise. Macht den Beat lockerer.'],
+      [['syn_supersaw', 'syn_aaah'], 'Melodie und Stimmen kommen zuletzt. Beide zusammen nur im letzten Drop.'],
+    ],
+    tricks: [
+      { name: 'Klavier allein', rows: ['kick_punch', 'bass_offbeat', 'openhat', 'clap', 'syn_piano'], fill: { kick_punch: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', '................'], bass_offbeat: ['..x...x...x...x.', '..x...x...x...x.', '..x...x...x...x.', '................'], openhat: ['..x...x...x...x.', '..x...x...x...x.', '..x...x...x...x.', '................'] }, text: 'In Takt 4 bleiben nur Klavier und Clap. Da singt der ganze Saal mit.' },
+      { name: 'Breakbeat statt Kick', rows: ['kick_punch', 'snare_tight', 'openhat', 'syn_piano'], fill: { kick_punch: 'x.x.......xx....', snare_tight: '....x..x.x..x..x' }, text: 'Der Beat stolpert, statt zu stampfen. Acht Takte davon, dann zurück zur geraden Kick.' },
+      { name: 'Klavier hämmert', rows: ['kick_punch', 'bass_offbeat', 'openhat', 'clap', 'syn_piano'], fill: { syn_piano: ['x..x..x...x..x..', 'x..x..x...x..x..', 'x..x..x...x..x..', 'x.x.x.x.xxxxxxxx'] }, text: 'Gleiche Töne, aber in Takt 4 immer schneller. Ein Build-up ganz ohne neuen Sound.' },
+    ],
+    hear: ['Wann hörst du die Melodie zum ersten Mal, und spielt da schon ein Beat?', 'Ist die Melodie im Drop dieselbe wie in der Pause?', 'Welcher Sound spielt die Melodie, und wechselt er?'],
     listen: ['Charly Lownoise & Mental Theo Wonderful Days', 'DJ Paul Elstak Rainbow in the Sky', 'Dune Hardcore Vibes'],
   },
   {
@@ -160,6 +220,20 @@ export const STYLES = [
       ['Stimme', 'Kurze Rufe oder ein ruhig gesprochener Satz in der Pause, mit viel Hall.'],
       ['Finger weg von', 'vielen kleinen Schlägen dazwischen. Bei 200 BPM wird daraus nur Rauschen.'],
     ],
+    origin: 'Aus der Rave- und Freetekno-Szene in Frankreich, Mitte der 90er. Micropoint gelten als die Ersten. In den 2010ern wurde er durch Dr. Peacock und Sefa melodischer.',
+    steps: [
+      [['kick_tek'], 'Kurze Kick, sehr schnell. Zwischen den Schlägen muss Luft bleiben, auch bei 200 BPM.'],
+      [['hardbass'], 'Verzerrter Bass genau in die Luft. Kick, Bass, Kick, Bass: Das ist schon Frenchcore.'],
+      [['hat_open909', 'clap_hard'], 'Eine offene Hi-Hat und ein Clap. Mehr Drums passen bei dem Tempo nicht hinein.'],
+      [['syn_piano', 'syn_dark'], 'Jetzt die Melodie, erst einmal auf dem Klavier und ohne Beat. Klingt sie allein gut, trägt sie auch den Drop.'],
+      [['syn_gabberlead', 'hat_ride'], 'Dieselbe Melodie auf dem verzerrten Lead für den Drop. Das Ride kommt erst im zweiten.'],
+    ],
+    tricks: [
+      { name: 'Kick-Wirbel', rows: ['kick_tek', 'hardbass', 'hat_open909', 'clap_hard'], fill: { kick_tek: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', 'x...x...x.x.xxxx'], hardbass: ['..x...x...x...x.', '..x...x...x...x.', '..x...x...x...x.', '..x...x.........'] }, text: 'Am Ende von vier Takten rattert die Kick, der Bass macht Platz.' },
+      { name: 'Melodie allein', rows: ['kick_tek', 'hardbass', 'hat_open909', 'syn_gabberlead'], fill: { kick_tek: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', '................'], hardbass: ['..x...x...x...x.', '..x...x...x...x.', '..x...x...x...x.', '................'], hat_open909: ['..x...x...x...x.', '..x...x...x...x.', '..x...x...x...x.', '................'] }, text: 'Drei Takte Vollgas, dann hängt die Melodie einen Takt lang allein in der Luft.' },
+      { name: 'Bass klettert', rows: ['kick_tek', 'hardbass', 'hat_open909', 'clap_hard'], tones: { hardbass: [[0], [0], [-4], [-2, 0, 3, 5]] }, text: 'Der Bass bleibt drei Takte ruhig und steigt im vierten Treppe für Treppe.' },
+    ],
+    hear: ['Hörst du Kick und Bass als zwei Sounds oder als einen?', 'Wie lang ist die Pause? Sie ist oft länger, als man denkt.', 'Kommt die Melodie aus der Pause im Drop wieder?'],
     listen: ['Dr. Peacock frenchcore', 'Sefa Leven is Lijden', 'Maissouille frenchcore'],
   },
   {
@@ -191,6 +265,21 @@ export const STYLES = [
       ['Effekte', 'Echo auf fast alles außer Kick und Bass. Filter als Kurve im Baustein zeichnen, damit sich die Klänge langsam öffnen und schließen.'],
       ['Finger weg von', 'Echo oder Hall auf dem Bass. Er muss trocken bleiben, sonst galoppiert nichts mehr.'],
     ],
+    origin: 'Von den Strandpartys in Goa in Indien. In den 90ern wurde aus Goa-Trance der heutige Psytrance.',
+    steps: [
+      [['kick_punch'], 'Kurze, trockene Kick. Den Bauch übernimmt gleich der Bass.'],
+      [['bass_offbeat'], 'Drei Töne nach jeder Kick, alle gleich hoch. Hör nur diesen beiden zu, bis das Galoppieren sitzt.'],
+      [['openhat', 'hat_tight', 'clap_tight'], 'Hi-Hats und Clap, alle eher leise. Der Unterbau läuft jetzt fast den ganzen Track.'],
+      [['acid'], 'Eine blubbernde Linie mit Echo. Sie ist die Hauptfigur im ersten Teil.'],
+      [['syn_laser'], 'Ab und zu ein Effekt, immer an einer anderen Stelle.'],
+      [['syn_pluck', 'syn_dark'], 'Tonfolge und Fläche für Pause und Höhepunkt.'],
+    ],
+    tricks: [
+      { name: 'Bass setzt aus', rows: ['kick_punch', 'bass_offbeat', 'openhat', 'hat_tight', 'acid'], fill: { kick_punch: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', 'x...x...........'], bass_offbeat: ['.xxx.xxx.xxx.xxx', '.xxx.xxx.xxx.xxx', '.xxx.xxx.xxx.xxx', '.xxx.xxx........'] }, text: 'Nur zwei Beats ohne Kick und Bass, das Acid dreht allein durch. Danach galoppiert es weiter, als wäre nichts gewesen.' },
+      { name: 'Acid fragt, Pluck antwortet', rows: ['kick_punch', 'bass_offbeat', 'hat_tight', 'acid', 'syn_pluck'], fill: { acid: ['x..x..x.x..x..x.', '................', 'x..x..x.x..x..x.', '................'], syn_pluck: ['................', 'x.xxx.xxx.xxx.xx', '................', 'x.xxx.xxx.xxx.xx'] }, text: 'Die Klänge reden miteinander, statt übereinander. So passen viele Ideen in einen Track.' },
+      { name: 'Bass rückt hoch', rows: ['kick_punch', 'bass_offbeat', 'openhat', 'hat_tight'], tones: { bass_offbeat: [[0], [0], [0], [3, 3, 3, 3, 3, 3, 5, 5, 5, 5, 5, 5]] }, text: 'Drei Takte derselbe Ton, im vierten zwei Stufen nach oben. Selten einsetzen, dann wirkt es.' },
+    ],
+    hear: ['Bleibt der Bass wirklich die ganze Zeit auf demselben Ton?', 'Zähl 8 Takte mit: Was hat sich danach verändert?', 'Welche Klänge fliegen nur einmal vorbei und kommen nie wieder?'],
     listen: ['Infected Mushroom I Wish', 'Astrix Deep Jungle Walk', 'Hallucinogen LSD'],
   },
   {
@@ -223,6 +312,20 @@ export const STYLES = [
       ['Eigene Sounds', 'Topf, Heizung, Schlüsselbund: unter „Aufnehmen“ aufnehmen und verzerren. Das klingt oft echter als jeder Synth.'],
       ['Finger weg von', 'fröhlichen Melodien und zu viel Hall auf der Kick. Sonst wird alles zu Brei.'],
     ],
+    origin: 'Ein wichtiger Ursprung ist Birmingham, Anfang der 90er: Regis und Surgeon ließen fast alles weg außer harten, monotonen Drums.',
+    steps: [
+      [['kick_schranz'], 'Eine Kick, die schon kaputt klingt. Verzerrung gehört hier zum Sound.'],
+      [['rumble', 'hat_noise'], 'Unten Grollen, oben Dampf. Die Mitte bleibt leer, da kommt gleich der Hammer hin.'],
+      [['snare_noise', 'hat_dirty'], 'Rauschen auf Beat 2 und 4, Blech dazwischen.'],
+      [['syn_metal'], 'Der Hammer, mit viel Hall. Er ersetzt die Melodie.'],
+      [['snare_rim', 'bass_growl', 'syn_dark'], 'Einzelne Maschinen für später. Jede darf unregelmäßig sein, solange die Kick gerade bleibt.'],
+    ],
+    tricks: [
+      { name: 'Kick stolpert', rows: ['kick_schranz', 'hat_noise', 'snare_noise', 'syn_metal'], fill: { kick_schranz: ['x...x...x...x...', 'x...x...x...x...', 'x..x..x...x.x...', 'x..x..x.x.x.x.xx'] }, text: 'Zwei Takte gerade, zwei Takte krumm. Der Kopf nickt weiter, die Beine kommen durcheinander.' },
+      { name: 'Stromausfall', rows: ['kick_schranz', 'rumble', 'hat_dirty', 'hat_noise', 'syn_metal'], fill: { kick_schranz: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', 'x...............'], rumble: ['.x--.x--.x--.x--', '.x--.x--.x--.x--', '.x--.x--.x--.x--', '................'], hat_dirty: ['..x...x...x...x.', '..x...x...x...x.', '..x...x...x...x.', '................'], hat_noise: ['xx.xxx.xxx.xxx.x', 'xx.xxx.xxx.xxx.x', 'xx.xxx.xxx.xxx.x', '................'] }, text: 'In Takt 4 fällt alles aus, nur der Hammer hallt durch die leere Halle.' },
+      { name: 'Dampf ablassen', rows: ['kick_schranz', 'rumble', 'hat_noise', 'snare_noise'], fill: { snare_noise: ['....x.......x...', '....x.......x...', '....x.......x...', '....x...x.x.xxxx'] }, text: 'Das Rauschen wird am Ende von Takt 4 dicht und schiebt in den nächsten Teil.' },
+    ],
+    hear: ['Gibt es überhaupt eine Melodie, oder nur Geräusche?', 'Welche Sounds sind trocken, welche klingen nach großer Halle?', 'Wo läuft etwas gegen den geraden Beat?'],
     listen: ['Ansome Copper', 'Perc Look What Your Love Has Done To Me', 'Regis industrial techno'],
   },
 ];
