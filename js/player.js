@@ -119,12 +119,31 @@ export class Player {
     this.step = step;
     this.firstStep = step;
     // Töne ohne Anfang werden vorher ausgerechnet, damit sie pünktlich da sind.
-    for (const b of Object.values(this.song?.bausteine ?? {})) for (const n of b.resolvedNotes ?? []) if (n.skip) this.sound.prepareNote(n.sound, n.p, n.len * this.secPerStep, n.tune, n.fit, n.skip);
+    this._prepare();
     this.nextTime = ctx.currentTime + 0.05;
     this.endTime = Infinity;
     this._tick();
     this._timer = setInterval(() => this._tick(), TICK_MS);
     this.onStart();
+  }
+
+  _prepare() {
+    const { bausteine, clips } = this.song;
+    const prepare = (n, gone, speed) => {
+      const { len, fit, skip } = this._restOf(n, gone, speed);
+      if (skip) this.sound.prepareNote(n.sound, n.p, len * this.secPerStep, n.tune, fit, skip);
+    };
+    for (const b of Object.values(bausteine ?? {})) for (const n of b.resolvedNotes) prepare(n, 0, 1);
+    for (const clip of clips ?? []) {
+      const { from } = cutOf(this.song, clip);
+      if (from) for (const n of bausteine[clip.baustein].resolvedNotes) if (n.s < from && n.s + n.len > from) prepare(n, from - n.s, speedOf(clip));
+    }
+  }
+
+  // Was von einem Ton übrig ist, wenn die ersten `gone` Steps fehlen. Er klingt dort weiter und schlägt nicht neu an.
+  _restOf(n, gone, speed) {
+    const skip = (n.skip || 0) + (n.fit ? (n.fit * gone) / n.len : (gone / speed) * this.secPerStep);
+    return { len: (n.len - gone) / speed, fit: n.fit && n.fit * (1 - gone / n.len), skip: skip || undefined };
   }
 
   _tick() {
@@ -174,10 +193,8 @@ export class Player {
       // Die Kurven der Ebene zählen ab dem Anfang vom Song. at: Stelle in diesem Step.
       const track = clip && this.song.tracks.find((t) => t.id === clip.track);
       const onTrack = (fx, at) => (track ? combineFx(fx, trackFxAt(track, clip.start * STEPS_PER_BEAT + local + at)) : fx);
-      // So viel fehlt am Anfang des Tons. Wer schon einen abgeschnittenen Anfang hat, klingt am Schnitt des Clips weiter, alle anderen schlagen dort neu an.
-      const headOf = (n, gone) => n.skip && n.skip + (n.fit ? (n.fit * gone) / n.len : (gone / speed) * this.secPerStep);
       const noteAt = (n, gone) => {
-        const note = { sound: n.sound, p: n.p, len: (n.len - gone) / speed, fit: n.fit && n.fit * (1 - gone / n.len), skip: headOf(n, gone), vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: onTrack(paceFx(skipFx(n.fx, gone), speed), atOf(n.s + gone)), until, owner };
+        const note = { sound: n.sound, p: n.p, ...this._restOf(n, gone, speed), vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: onTrack(paceFx(skipFx(n.fx, gone), speed), atOf(n.s + gone)), until, owner };
         const key = `${note.sound}|${note.p}|${note.len}|${note.fit}|${note.skip}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`;
         if (note.vol > 0 && !(notes.get(key)?.until >= until)) notes.set(key, note);
       };
