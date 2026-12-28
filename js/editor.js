@@ -6,7 +6,7 @@
 // Die Regler zum Verändern eines Sounds („Edit“) und die Effekte liegen am unteren Bildschirmrand, damit die Raster zusammenhängend bleiben.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
-import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, PITCH_MIN, PITCH_MAX, isGoodPitch, sourceOf } from './instruments.js';
+import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, isGoodPitch, sourceOf } from './instruments.js';
 import {
   COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, dragStart, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitToAudio, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
@@ -22,7 +22,7 @@ import { paceText, pointsFor, secondsText, soundBlock } from './sound-block.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
 import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
 import { resetButton } from './reset-button.js';
-import { cleanTune, combineTunes, lengthFactor, tuneText } from './tune.js';
+import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, lengthFactor, tuneText } from './tune.js';
 import { listLibrary, waveOf } from './samples.js';
 import { byFolder, listFolders } from './sound-folders.js';
 import { NOTE_SEC, Sound } from './sounds.js';
@@ -32,7 +32,8 @@ export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
 
 const LANE_H = 58;
 const pitchText = (p) => (p === 0 ? 'Grundton' : p > 0 ? '+' + p : '−' + -p);
-const rowText = (p) => (p === 0 ? '● Grundton' : p === 12 ? '+12 Grundton ↑' : p === -12 ? '−12 Grundton ↓' : pitchText(p));
+const rowText = (p) => (p === 0 ? '● Grundton' : p % 12 ? pitchText(p) : `${pitchText(p)} Grundton ${p > 0 ? '↑' : '↓'}`);
+const OCTAVE = 12; // nach so vielen Stufen kommt wieder derselbe Ton, nur höher
 const only = (from, keys) => Object.fromEntries(keys.map((key) => [key, from[key]]));
 const noteKey = (n) => [n.s, n.p, n.sound].join();
 const hitKey = (id, s) => `${id}|${s}`;
@@ -90,6 +91,7 @@ export class Editor {
     this.scaleFor = null;      // Drum, deren Tonleiter aufgeklappt ist
     this.scaleCells = [];      // ihre Kästchen, eine Zeile pro Höhe in scalePitches
     this.scalePitches = [];
+    this.reach = {};           // Sound -> [tiefste, höchste] aufgeklappte Höhe in seinem Raster. Fehlt er, ist es eine Runde in jede Richtung
     this.scaleDrag = null;     // in der Tonleiter gedrückt: { s, p, moved, draw: neue Schläge malen statt einen zu verschieben }
     this.noteSel = new Set(); // markierte Töne im Ton-Raster als noteKey, denn die Objekte werden bei jeder Änderung neu gemacht
     this.hitSel = new Set();  // markierte Schläge im Drum-Raster als hitKey
@@ -796,11 +798,12 @@ export class Editor {
 
   _renderScale(g, inst) {
     const b = this.baustein, used = this._usedPitches();
-    this.scalePitches = [];
-    for (let p = PITCH_MAX; p >= PITCH_MIN; p--) if (!this.onlyGood || isGoodPitch(p) || used.has(p)) this.scalePitches.push(p);
-    this.scaleCells = this.scalePitches.map((p) => {
+    this.scalePitches = this._pitchRows(inst.id, used);
+    g.appendChild(this._reachRow(inst.id, true));
+    this.scaleCells = this.scalePitches.map((p, i) => {
       const row = document.createElement('div');
       row.className = 'ed-row ed-scale';
+      row.classList.toggle('gap', this._afterGap(this.scalePitches, i));
       if (p % 12 === 0) row.classList.add('root');
       if (inst.color) row.style.setProperty('--c', inst.color);
       const label = document.createElement('button');
@@ -808,7 +811,7 @@ export class Editor {
       label.className = 'ed-label';
       label.textContent = rowText(p);
       label.title = 'Klicken zum Anhören. Je weiter oben, desto höher.';
-      label.addEventListener('click', () => this.sound.play(inst.id, undefined, 1, combineTunes(b.tunes[inst.id], cleanTune({ pitch: p })), this._startFx()));
+      label.addEventListener('click', () => this.sound.play(inst.id, undefined, 1, combineTunes(b.tunes[inst.id], farTune(cleanTune({ pitch: p }))), this._startFx()));
       row.appendChild(label);
       const cells = Array.from({ length: b.steps }, (_, s) => {
         const cell = document.createElement('button');
@@ -843,7 +846,51 @@ export class Editor {
       g.appendChild(row);
       return cells;
     });
+    g.appendChild(this._reachRow(inst.id, false));
     for (let s = 0; s < b.steps; s++) this._paintScale(inst.id, s);
+  }
+
+  // ---------- Mehr Höhen aufklappen, in beiden Rastern ----------
+
+  // Welche Höhen bekommen eine Zeile? Die aufgeklappten und dazu jede, auf der etwas liegt. So ist nie ein Ton versteckt.
+  _pitchRows(id, used) {
+    const [lo, hi] = this.reach[id] || [-OCTAVE, OCTAVE], rows = new Set(used);
+    for (let p = lo; p <= hi; p++) if (!this.onlyGood || isGoodPitch(p)) rows.add(p);
+    return [...rows].sort((x, y) => y - x);
+  }
+
+  // Fehlen über dieser Zeile Höhen, weil sie zugeklappt sind? Bei „Nur passende Töne“ fehlt nie mehr als eine am Stück.
+  _afterGap(pitches, i) { return i > 0 && pitches[i - 1] - pitches[i] > 2; }
+
+  // Schmale Zeile über (up) und unter den Höhen, mit den Knöpfen zum Auf- und Zuklappen.
+  _reachRow(id, up) {
+    const [lo, hi] = this.reach[id] || [-OCTAVE, OCTAVE];
+    const row = document.createElement('div');
+    row.className = 'ed-row ed-reach';
+    const box = document.createElement('div');
+    box.className = 'ed-reach-btns';
+    const button = (text, title, to) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mini-btn';
+      btn.textContent = text;
+      btn.title = title;
+      btn.addEventListener('click', () => {
+        this.reach[id] = to;
+        const grid = (SYNTH_BY_ID[id] ? this.noteGrid : this.drumGrid).parentElement, left = grid.scrollLeft;
+        if (SYNTH_BY_ID[id]) this._renderNotes(); else this._renderDrums();
+        grid.scrollLeft = left;
+        this.onLayout();
+      });
+      box.appendChild(btn);
+    };
+    if (up ? hi < PITCH_MAX : lo > PITCH_MIN) {
+      const next = up ? hi + OCTAVE : lo - OCTAVE;
+      button(`${up ? 'Höher bis' : 'Tiefer bis'} ${pitchText(next)}`, `Zwölf weitere Töne ${up ? 'nach oben' : 'nach unten'} aufklappen`, up ? [lo, next] : [next, hi]);
+    }
+    if (up ? hi > OCTAVE : lo < -OCTAVE) button('Einklappen', 'Zurück auf die normale Tonleiter. Zeilen, auf denen etwas liegt, bleiben zu sehen.', up ? [lo, OCTAVE] : [-OCTAVE, hi]);
+    row.appendChild(box);
+    return row;
   }
 
   // Einen Schlag auf diese Höhe setzen. Gibt es dort noch keinen, entsteht er.
@@ -1468,11 +1515,12 @@ export class Editor {
     this._measure(this.curSound);
     this._paintNewLen();
     const used = new Set(b.notes.map((n) => n.p));
-    this.pitches = [];
-    for (let p = PITCH_MAX; p >= PITCH_MIN; p--) if (!this.onlyGood || isGoodPitch(p) || used.has(p)) this.pitches.push(p);
-    for (const p of this.pitches) {
+    this.pitches = this._pitchRows(this.curSound, used);
+    g.appendChild(this._reachRow(this.curSound, true));
+    for (const [i, p] of this.pitches.entries()) {
       const row = document.createElement('div');
       row.className = 'ed-row';
+      row.classList.toggle('gap', this._afterGap(this.pitches, i));
       if (p % 12 === 0) row.classList.add('root');
       const label = document.createElement('button');
       label.type = 'button';
@@ -1520,6 +1568,7 @@ export class Editor {
       this.noteCells.push(rowCells);
       g.appendChild(row);
     }
+    g.appendChild(this._reachRow(this.curSound, false));
     this._renderLevels(g);
     this._paintNotes();
   }

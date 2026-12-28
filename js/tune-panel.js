@@ -4,7 +4,7 @@
 import { Sound } from './sounds.js';
 import { drawWave } from './preview.js';
 import { resetButton } from './reset-button.js';
-import { TUNE_KNOBS, cleanTune, combineTunes, knobText } from './tune.js';
+import { PITCH_MIN, PITCH_MAX, TUNE_KNOBS, cleanTune, combineTunes, farTune, knobText } from './tune.js';
 
 const WAVE_W = 260, WAVE_H = 56;
 const NAME_MAX = 24;
@@ -50,7 +50,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
   $('.tune-name').textContent = name;
   $('.tune-scope').textContent = scope;
   const canvas = $('canvas'), msg = $('.tune-msg'), saveName = $('.tune-save-name'), saveBtn = $('.tune-save button');
-  const all = () => combineTunes(before, get());
+  const all = () => combineTunes(before, farTune(get()));
 
   const knobs = TUNE_KNOBS.map((k) => {
     const box = document.createElement('label');
@@ -108,6 +108,8 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
   function update() {
     const t = get();
     for (const { k, input, val, back } of knobs) {
+      // Liegt ein Schlag auf der Tonleiter weiter draußen, reicht der Regler auch bis dorthin.
+      if (k.key === 'pitch' && Math.abs(t?.pitch || 0) > k.limit) [input.min, input.max] = [String(PITCH_MIN), String(PITCH_MAX)];
       input.value = String(t?.[k.key] || 0);
       val.textContent = knobText(k.key, t?.[k.key] || 0);
       back.show(t?.[k.key]);
