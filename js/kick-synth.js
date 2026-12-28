@@ -1,12 +1,13 @@
 // Klang des Kick-Baukastens. Wird als Zahlenreihe ausgerechnet statt live aus Web-Audio-Teilen zusammengesteckt:
 // so ist jede Kick gleich laut, egal wie die Regler stehen, und das Bild zeigt genau das, was man hört.
 
-import { biquad, foldWave, loudest, peakOf, seededNoise } from './dsp.js';
+import { biquad, fadeCurve, foldWave, loudest, peakOf, seededNoise } from './dsp.js';
 
 const OVER = 4;             // Verzerrung wird viermal so fein gerechnet, sonst entstehen schrille Nebentöne
 const LOUD = 0.5;           // so laut soll die lauteste Stelle im Schnitt sein (passt zu den eingebauten Kicks)
 const RUMBLE_FROM = 0.09;   // Nachgrollen: kommt ab hier hoch und ist bei RUMBLE_TO zu Ende (Sekunden)
 const RUMBLE_TO = 0.55;
+export const DIRT_ALL = 600;       // Dreck-Länge in ms, ab der die ganze Kick dreckig bleibt
 
 // Tonhöhe in Hz nach t Sekunden: fällt erst schnell, dann immer langsamer. Nach der Fallzeit ist sie fast unten.
 export function kickPitch(p, t) {
@@ -33,6 +34,9 @@ export function renderKick(p, rate, pitch = 1, stretch = 1) {
   const drive2Top = Math.tanh(drive2);
   const dull = biquad('lowpass', 250 * Math.pow(64, p.bright / 100), 0.7, fine);
   const guard = [0.54, 1.31].map((q) => biquad('lowpass', Math.min(17000, rate * 0.42), q, fine));
+  // Dreck-Länge: danach ist nur noch der saubere Ton da, genauso laut. Der Wechsel dauert die halbe Zeit davor.
+  // Ein lange nachklingender verzerrter Ton hat viele Obertöne, das schnarrt.
+  const dirtEnd = p.dirtLen < DIRT_ALL ? (p.dirtLen / 1000) * stretch : Infinity;
   const phases = new Float32Array(n);
   let phase = 0;
   const bodyEnd = Math.min(n, Math.ceil((len + 0.02) * rate)); // danach ist der Schlag still, nur die Tonhöhe läuft weiter
@@ -49,6 +53,11 @@ export function renderKick(p, rate, pitch = 1, stretch = 1) {
       if (fold) x0 = foldWave(x0, fold);
       let v = Math.tanh(drive * (x0 + amp * rough)) / driveTop;
       if (bite) v += bite * (Math.tanh(drive2 * mids(v)) / drive2Top - v);
+      if (t > dirtEnd / 2) {
+        let loud = Math.tanh(drive * amp) / driveTop;
+        if (bite) loud += bite * (Math.tanh(drive2 * loud) / drive2Top - loud);
+        v += fadeCurve(Math.min(1, t / (dirtEnd / 2) - 1)) * (loud * Math.sin(2 * Math.PI * phase) - v);
+      }
       v = guard[1](guard[0](dull(v)));
       if (k === 0) body[i] = v;
     }

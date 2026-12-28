@@ -1749,6 +1749,41 @@ export const CHECKS = {
     assert.ok(soft < hard / 10, `Knack mit Fade ${soft}, ohne ${hard}`);
   },
 
+  'Dreck-Länge nimmt der Kick das Schnarren am Ende': async (page) => {
+    await press(page, 'Kicks', '#sound-tabs');
+    await press(page, 'selbst bauen', '#sound-list');
+    const KNOB = 'input[aria-label="Dreck: Dreck-Länge"]';
+    assert.equal(await page.$eval(KNOB, (el) => el.getAttribute('aria-valuetext')), 'ganze Kick', 'ohne Zutun bleibt alles, wie es war');
+    await page.focus(KNOB);
+    for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowLeft');
+    await hears(page, 'Kick mit kurzem Dreck', () => page.click('.kit-once'));
+    await page.click('#kit .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#kit').open);
+    const lib = await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')));
+    assert.ok(lib[0].params.dirtLen > 100 && lib[0].params.dirtLen < 300, `Dreck-Länge ${lib[0].params.dirtLen}`);
+
+    // Gabors Kick. Schnarren: Obertöne von 300 bis 800 Hz, gemessen im Anschlag und hinten.
+    const { before, after, same } = await page.evaluate(async () => {
+      const { cleanParams, renderKit } = await import('./js/kits.js');
+      const { biquad } = await import('./js/dsp.js');
+      const rate = 44100, old = { start: 1222, fall: 205, tone: 66, len: 590, click: 40, drive: 38, bite: 32, bright: 60, rumble: 39 };
+      const make = (more) => renderKit('kick', cleanParams('kick', { ...old, ...more }), rate).data;
+      const level = (d, lo, hi, from, to) => {
+        const fs = [['highpass', lo], ['highpass', lo], ['lowpass', hi], ['lowpass', hi]].map(([type, hz]) => biquad(type, hz, 0.7, rate));
+        let sum = 0;
+        for (let i = 0; i < to * rate; i++) { const v = fs.reduce((x, f) => f(x), d[i]); if (i >= from * rate) sum += v * v; }
+        return Math.sqrt(sum / ((to - from) * rate));
+      };
+      const all = (d) => ({ hit: level(d, 300, 800, 0, 0.06), tail: level(d, 300, 800, 0.16, 0.26), low: level(d, 30, 120, 0.16, 0.26) });
+      const a = make(), b = make({ dirtLen: 600 });
+      return { before: all(a), after: all(make({ dirtLen: 150 })), same: a.every((v, i) => v === b[i]) };
+    });
+    assert.ok(same);
+    const close = (a, b) => Math.abs(a / b - 1) < 0.2;
+    assert.ok(after.tail < before.tail / 5, `Schnarren vorher ${before.tail}, nachher ${after.tail}`);
+    assert.ok(close(after.hit, before.hit) && close(after.low, before.low), `Anschlag oder Tiefe verändert: ${JSON.stringify({ before, after })}`);
+  },
+
   'Jeder Startpunkt im Baukasten ist zu hören': async (page) => {
     const silent = [];
     for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths']) {
