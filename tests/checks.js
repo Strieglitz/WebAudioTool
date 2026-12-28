@@ -2712,7 +2712,10 @@ export const CHECKS = {
     let b = await savedBaustein(page);
     assert.deepEqual(b.hitVolumes, { kick: { 4: 0.5, 8: 0.5 } });
     // Ganz leise bleibt gespeichert, Doppelklick macht wieder 100 %.
-    await page.mouse.click(...await level(4, 0.02));
+    await page.mouse.move(...await level(4, 0.3));
+    await page.mouse.down();
+    await page.mouse.move(...await level(4, -0.2), { steps: 4 }); // bis über den Rand hinaus, auf das ↺ darunter
+    await page.mouse.up();
     await page.mouse.click(...await level(8, 0.5), { count: 2 });
     b = await savedBaustein(page);
     assert.deepEqual(b.hitVolumes, { kick: { 4: 0 } });
@@ -2735,6 +2738,47 @@ export const CHECKS = {
     await page.reload();
     await page.waitForSelector('#sound-list .card');
     assert.deepEqual((await savedBaustein(page)).hitVolumes, { kick: { 20: 0, 24: 0.5 }, clap: { 10: 0.5 } });
+  },
+
+  'Volume-Balken zurücksetzen: einzeln und alle': async (page) => {
+    const resets = (row) => page.$$eval(`${row} .level`, (cells) => cells.flatMap((c, s) => (getComputedStyle(c.querySelector('.level-reset')).display !== 'none' ? [s] : [])));
+    const allShown = (row) => page.$eval(`${row} .level-reset-all`, (el) => getComputedStyle(el).visibility === 'visible');
+    const pull = async (row, s, v) => {
+      const r = await (await page.$(`${row} .level:nth-child(${s + 2})`)).boundingBox();
+      await page.mouse.click(r.x + r.width / 2, r.y + r.height * (1 - v / 1.5));
+    };
+    const back = (row, s) => page.click(`${row} .level:nth-child(${s + 2}) .level-reset`);
+    // Drums: nur die Drum, die man gerade sieht.
+    await press(page, 'Neuer Baustein', '#library');
+    for (const name of ['Kick', 'Clap']) { await page.click('.ed-add-btn'); await press(page, name, '.ed-adds'); }
+    await scrolled(page);
+    const hits = async () => (await savedBaustein(page)).hitVolumes ?? {};
+    for (const s of [2, 6]) await page.click(`.ed-drums .ed-row:nth-child(3) .cell:nth-child(${s + 2})`);
+    await pull('.ed-hit-levels', 2, 0.6);
+    for (const s of [0, 4, 8]) await page.click(`.ed-drums .ed-row:nth-child(2) .cell:nth-child(${s + 2})`);
+    assert.deepEqual([await resets('.ed-hit-levels'), await allShown('.ed-hit-levels')], [[], false]);
+    for (const [s, v] of [[0, 0.5], [4, 1.2], [8, 0.2]]) await pull('.ed-hit-levels', s, v);
+    assert.deepEqual([await resets('.ed-hit-levels'), await allShown('.ed-hit-levels')], [[0, 4, 8], true]);
+    await back('.ed-hit-levels', 4);
+    assert.deepEqual(await hits(), { clap: { 2: 0.6 }, kick: { 0: 0.5, 8: 0.2 } });
+    assert.deepEqual(await resets('.ed-hit-levels'), [0, 8]);
+    await page.click('.ed-hit-levels .level-reset-all');
+    assert.deepEqual(await hits(), { clap: { 2: 0.6 } });
+    assert.deepEqual([await resets('.ed-hit-levels'), await allShown('.ed-hit-levels')], [[], false]);
+    await ctrl(page, 'z');
+    assert.deepEqual(await hits(), { clap: { 2: 0.6 }, kick: { 0: 0.5, 8: 0.2 } }, 'Rückgängig holt alle auf einmal zurück');
+    assert.deepEqual(await resets('.ed-hit-levels'), [0, 8]);
+    // Bass & Synth genauso.
+    await synthBaustein(page, 'Sub-Bass');
+    for (const [row, s] of [[4, 1], [6, 5], [8, 9]]) await page.click(`.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`);
+    await scrolled(page);
+    const notes = async () => (await savedBaustein(page)).notes.map((n) => n.v ?? 1);
+    for (const s of [1, 5, 9]) await pull('.ed-levels', s, 0.4);
+    assert.deepEqual([await notes(), await resets('.ed-levels')], [[0.4, 0.4, 0.4], [1, 5, 9]]);
+    await back('.ed-levels', 5);
+    assert.deepEqual(await notes(), [0.4, 1, 0.4]);
+    await page.click('.ed-levels .level-reset-all');
+    assert.deepEqual([await notes(), await resets('.ed-levels'), await allShown('.ed-levels')], [[1, 1, 1], [], false]);
   },
 
   'Tonleiter: Drums und eigene Klang-Dateien auf verschiedenen Höhen': async (page) => {
