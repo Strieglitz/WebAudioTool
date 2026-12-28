@@ -2259,7 +2259,7 @@ export const CHECKS = {
     const at = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
     const box = async (row, s) => (await page.$(at(row, s))).boundingBox();
     // Der neueste Ton steht immer an einer eigenen Stelle.
-    const put = async (row, s) => { await page.click(at(row, s)); return (await savedBaustein(page)).notes.find((n) => n.s === s); };
+    const put = async (row, s) => { await scrolled(page); await page.click(at(row, s)); return (await savedBaustein(page)).notes.find((n) => n.s === s); };
     const chosen = () => page.$eval('.ed-new-len select', (el) => el.selectedOptions[0].textContent);
     const drag = async (row, from, to, key) => {
       const [a, b] = [await box(row, from), await box(row, to)];
@@ -2288,11 +2288,13 @@ export const CHECKS = {
     const same = await put(10, 4);
     assert.deepEqual([same.len, same.fit], [model.len, model.fit]);
     // Ein Klick auf einen anderen Ton übernimmt dessen Länge, ausgewählt geht es auch, und zurück zur vollen.
+    await scrolled(page);
     await page.click(at(4, 0));
     assert.equal(await chosen(), '1 Step');
     await page.select('.ed-new-len select', '4');
     assert.equal((await put(12, 6)).len, 4);
     // Im Feld „Edit“ eingetippt.
+    await scrolled(page);
     await page.click(at(12, 6));
     await scrolled(page);
     await page.$eval('.tune-size input', (el) => { el.value = '0.25'; el.dispatchEvent(new Event('change')); });
