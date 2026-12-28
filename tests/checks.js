@@ -1229,7 +1229,7 @@ export const CHECKS = {
     assert.ok(await page.$eval('.ed-adds', (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), 'die Auswahl ragt aus dem Bild');
     await press(page, 'Kick', '.ed-adds');
     assert.equal(await shown('.ed-empty'), 0, 'der Hinweis bleibt stehen');
-    assert.equal(await shown('.ed-drums .ed-label'), 1, 'es kommt mehr dazu als die Kick');
+    assert.equal(await shown('.ed-drums .ed-label-wrap .ed-label'), 1, 'es kommt mehr dazu als die Kick');
     await page.click('.ed-add-btn');
     await press(page, 'Acid', '.ed-adds');
     await scrolled(page);
@@ -2575,7 +2575,7 @@ export const CHECKS = {
     const at = async (sel, fx = 0.4) => { const c = await (await page.$(sel)).boundingBox(); return [c.x + c.width * fx, c.y + c.height / 2]; };
     const move = async (sel, fx) => page.mouse.move(...await at(sel, fx), { steps: 6 });
     const grab = async (sel, fx, button) => { await page.mouse.move(...await at(sel, fx)); await page.mouse.down({ button }); };
-    const state = async () => { const { notes, pattern } = await savedBaustein(page); return { notes, pattern }; };
+    const state = async () => { const { notes, pattern, hitVolumes } = await savedBaustein(page); return { notes, pattern, hitVolumes }; };
     const spots = async () => (await state()).notes.map((n) => n.s);
     for (const s of [0, 3]) { await grab(note(6, s)); await move(note(6, s + 1)); await page.mouse.up(); }
     await grab(hit(0));
@@ -4225,7 +4225,7 @@ export const CHECKS = {
     await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Ansage')));
     await page.click('.ed-add-btn');
     await press(page, 'Kick', '.ed-adds');
-    await page.waitForFunction(() => document.querySelectorAll('.ed-drums .ed-label').length === 2);
+    await page.waitForFunction(() => document.querySelectorAll('.ed-drums .ed-label-wrap .ed-label').length === 2);
     if (await page.$eval('.ed-adds', (el) => !el.hidden)) await page.click('.ed-add-btn');
     await scrolled(page);
     const hit = async (name) => (await page.evaluateHandle((n) => [...document.querySelectorAll('.ed-drums .ed-row')]
