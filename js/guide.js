@@ -162,7 +162,7 @@ const SECTIONS = [
       ['Beim Ziehen an den Rand', 'Lange Bausteine scrollen mit'],
       ['Rechtsklick auf einen Schlag', 'Löschen. Mit gedrückter rechter Taste ziehen löscht mehrere'],
       ['Klick auf den Namen links', 'Sound anhören'],
-      ['Balken „Volume“ unter dem Raster ziehen', 'Einzelnen Schlag lauter / leiser. Die Balken gehören zu der Drum, die du zuletzt angeklickt hast. Seitlich weiterziehen: mehrere. Doppelklick: 100 %'],
+      ['Balken „Volume“ unter dem Raster ziehen', 'Einzelnen Schlag lauter / leiser. Die Balken gehören zu der Drum, die du zuletzt angeklickt hast. Seitlich weiterziehen: mehrere. ↺ darunter oder Doppelklick: 100 %, „↺ Alle“: die ganze Zeile'],
     ] },
     { name: 'Tonleiter für Drums und eigene Sounds', rows: [
       ['„Töne“ an der Zeile', 'Klappt die Tonleiter auf, von −12 bis +12 um den Grundton. Geht mit jeder Drum, Aufnahme und Klang-Datei. Noch einmal klicken: zu'],
@@ -192,7 +192,7 @@ const SECTIONS = [
       ['Klick auf einen Ton, dann unten „Länge“', 'Die Länge genau in Sekunden eintippen'],
       ['„Clear“', 'Alle Töne der gewählten Klangfarbe löschen'],
       ['„Clear all“', 'Alle Töne von Bass und Synth in diesem Baustein löschen'],
-      ['Balken unter dem Raster ziehen', 'Einzelnen Ton lauter / leiser. Töne, die zusammen anfangen, gehen gemeinsam. Seitlich weiterziehen: mehrere. Doppelklick: 100 %'],
+      ['Balken unter dem Raster ziehen', 'Einzelnen Ton lauter / leiser. Töne, die zusammen anfangen, gehen gemeinsam. Seitlich weiterziehen: mehrere. ↺ darunter oder Doppelklick: 100 %, „↺ Alle“: die ganze Zeile'],
     ] },
     { name: 'Sound verändern', rows: [
       ['„Edit“ am Instrument', 'Öffnet unten die Regler: tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein. `Esc` schließt sie'],
