@@ -48,6 +48,7 @@ export class Timeline {
     this.onHover = onHover || (() => {});
     this.onSeek = onSeek || (() => {});
     this.onSeekEnd = onSeekEnd || (() => {});
+    this.loopSection = () => null;                      // Abschnitt, der gerade im Loop läuft
     this.onSection = onSection || (() => {});           // Abschnitt angeklickt oder neu angelegt
     this.onSectionHover = onSectionHover || (() => {}); // { section (oder null), clientX, clientY, dragging }
     this.onLane = onLane || (() => {}); // Effekt-Kurve einer Ebene fertig geändert
@@ -1212,6 +1213,7 @@ export class Timeline {
 
   _drawSections(w) {
     const { ctx } = this;
+    const loop = this.loopSection();
     ctx.save();
     ctx.fillStyle = '#171a22';
     ctx.fillRect(0, 0, w, SECTION_H);
@@ -1226,14 +1228,15 @@ export class Timeline {
       const x1 = this._x(s.to * BEATS_PER_BAR);
       if (x1 < 0 || x0 > w) continue;
       const color = sectionColor(s);
-      ctx.fillStyle = withAlpha(color, 0.4);
+      const name = s === loop ? `⟳ ${s.name}` : s.name;
+      ctx.fillStyle = withAlpha(color, s === loop ? 0.75 : 0.4);
       ctx.fillRect(x0, 0, x1 - x0 - 1, SECTION_H - 1);
       ctx.fillStyle = color;
       ctx.fillRect(x0, 0, Math.min(3, x1 - x0), SECTION_H - 1);
       const textX = Math.max(x0, 0) + 8;
-      if (x1 - textX > ctx.measureText(s.name).width + 4) {
+      if (x1 - textX > ctx.measureText(name).width + 4) {
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(s.name, textX, SECTION_H / 2 + 1);
+        ctx.fillText(name, textX, SECTION_H / 2 + 1);
       }
     }
     ctx.restore();
@@ -1247,6 +1250,15 @@ export class Timeline {
     ctx.fillRect(0, SECTION_H, w, RULER_H - SECTION_H);
     ctx.fillStyle = '#2b3040';
     ctx.fillRect(0, RULER_H - 1, w, 1);
+    // Abschnitt im Loop: ein Balken in seiner Farbe durch das Lineal, so weit läuft er.
+    const loop = this.loopSection();
+    if (loop) {
+      const x0 = this._x(loop.from * BEATS_PER_BAR), x1 = this._x(loop.to * BEATS_PER_BAR);
+      ctx.fillStyle = withAlpha(sectionColor(loop), 0.25);
+      ctx.fillRect(x0, SECTION_H, x1 - x0, RULER_H - SECTION_H);
+      ctx.fillStyle = sectionColor(loop);
+      ctx.fillRect(x0, RULER_H - 3, x1 - x0, 3);
+    }
 
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textBaseline = 'top';

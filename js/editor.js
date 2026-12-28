@@ -11,6 +11,7 @@ import {
   COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, dragStart, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitToAudio, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune, hitFx, noteFx, hitWave, stepSeconds,
+  HIT_KEYS, hitLevel, hitPitch, setHitTune,
 } from './data.js';
 import { drawPreview } from './preview.js';
 import { tunePanel } from './tune-panel.js';
@@ -20,7 +21,7 @@ import { COL_GAP, placeStep, stepColumns } from './step-columns.js';
 import { paceText, pointsFor, secondsText, soundBlock } from './sound-block.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
 import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
-import { combineTunes, lengthFactor, tuneText } from './tune.js';
+import { cleanTune, combineTunes, lengthFactor, tuneText } from './tune.js';
 import { listLibrary, waveOf } from './samples.js';
 import { byFolder, listFolders } from './sound-folders.js';
 import { NOTE_SEC, Sound } from './sounds.js';
@@ -30,6 +31,8 @@ export const SOUND_DRAG_TYPE = 'application/x-webaudiotool-sound';
 
 const LANE_H = 58;
 const pitchText = (p) => (p === 0 ? 'Grundton' : p > 0 ? '+' + p : '−' + -p);
+const rowText = (p) => (p === 0 ? '● Grundton' : p === 12 ? '+12 Grundton ↑' : p === -12 ? '−12 Grundton ↓' : pitchText(p));
+const only = (from, keys) => Object.fromEntries(keys.map((key) => [key, from[key]]));
 const noteKey = (n) => [n.s, n.p, n.sound].join();
 const hitKey = (id, s) => `${id}|${s}`;
 const EDGE = 28; // so nah am Rand (px) scrollen lange Raster beim Ziehen mit
@@ -81,6 +84,12 @@ export class Editor {
     this.newSizes = {};   // Klangfarbe -> { len, fit, skip } für neue Töne, fehlt = volle Länge (siehe _keepSize)
     this.fullSec = {};    // Klangfarbe -> so viele Sekunden klingt ein neuer Ton (siehe _measure)
     this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
+    this.curDrum = null;       // Drum, deren Schläge die Volume-Balken unter dem Drum-Raster zeigen (die zuletzt benutzte)
+    this.hitLevelCells = [];   // diese Balken, einer pro Step
+    this.scaleFor = null;      // Drum, deren Tonleiter aufgeklappt ist
+    this.scaleCells = [];      // ihre Kästchen, eine Zeile pro Höhe in scalePitches
+    this.scalePitches = [];
+    this.scaleDrag = null;     // in der Tonleiter gedrückt: { s, p, moved, draw: neue Schläge malen statt einen zu verschieben }
     this.noteSel = new Set(); // markierte Töne im Ton-Raster als noteKey, denn die Objekte werden bei jeder Änderung neu gemacht
     this.hitSel = new Set();  // markierte Schläge im Drum-Raster als hitKey
     this.erasing = false; // rechte Maustaste unten: löscht, worüber sie fährt
@@ -168,7 +177,10 @@ export class Editor {
       <p class="ed-empty" hidden>Noch leer. Über „＋ Hinzufügen“ holst du Drums, Bass, Synths oder eigene Sounds herein.</p>
       <div class="ed-fxview" hidden><div class="ed-fxview-rows"></div><div class="ed-fxview-time"><div class="ed-fxview-head" hidden></div></div></div>
       <div class="ed-sec ed-sec-drums">
-        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick auf ein leeres Kästchen: Schlag setzen, Ziehen malt mehrere&#10;Kasten über mehrere Schläge ziehen: auswählen. Neben oder über dem Raster anfangen, mit Shift überall&#10;Klick auf einen Schlag: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Schlag ziehen: verschieben, alle markierten gehen mit, auch Töne. Mit Strg oder Alt: Kopie&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Eigene Klang-Dateien: am rechten Rand ziehen ändert die Länge">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button>
+        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick auf ein leeres Kästchen: Schlag setzen, Ziehen malt mehrere&#10;Kasten über mehrere Schläge ziehen: auswählen. Neben oder über dem Raster anfangen, mit Shift überall&#10;Klick auf einen Schlag: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Schlag ziehen: verschieben, alle markierten gehen mit, auch Töne. Mit Strg oder Alt: Kopie&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Töne: Tonleiter dieser Drum, damit wird aus ihr eine Melodie&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Balken unten: Lautstärke pro Schlag&#10;Eigene Klang-Dateien: am rechten Rand ziehen ändert die Länge">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button>
+          <label class="ed-good ed-good-drums" title="Zeigt in der Tonleiter nur Höhen, die immer gut zusammen klingen. Ausschalten, um alle zu sehen." hidden>
+            <input type="checkbox"> Nur passende Töne
+          </label>
           <div class="ed-size" hidden></div></div>
         <div class="ed-grid-wrap"><div class="ed-grid ed-drums"></div></div>
       </div>
@@ -176,7 +188,7 @@ export class Editor {
         <div class="ed-sec-head">
           <span class="ed-sec-title" title="Klick auf ein leeres Feld: Ton setzen, so lang wie bei „Neue Töne“ eingestellt&#10;Klick auf einen Ton: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Kasten über mehrere Töne ziehen: auswählen. Mit Shift von überall aus&#10;Ton ziehen: verschieben, alle markierten gehen mit. Pfeiltasten ↑ ↓: höher oder tiefer&#10;Mit Strg oder Alt ziehen: Kopie, das Original bleibt&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
           <div class="ed-sounds"></div>
-          <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
+          <label class="ed-good ed-good-notes" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
           </label>
           <label class="ed-new-len" title="So lang wird ein Ton, wenn du auf ein leeres Feld klickst. Jeder Sound merkt sich seine Länge.&#10;Sie stellt sich auch von selbst um: auf den Ton, den du zuletzt angeklickt, gezogen oder unten eingestellt hast, samt Stauchen.">Neue Töne <select></select></label>
@@ -283,14 +295,19 @@ export class Editor {
       const f = e.dataTransfer.files[0];
       if (f) this.onAddSample(f);
     });
-    this.goodBox = r.querySelector('.ed-good input');
     this.onlyGood = localStorage.getItem(GOOD_KEY) !== '0';
-    this.goodBox.checked = this.onlyGood;
-    this.goodBox.addEventListener('change', () => {
-      this.onlyGood = this.goodBox.checked;
-      localStorage.setItem(GOOD_KEY, this.onlyGood ? '1' : '0');
-      this._renderNotes();
-    });
+    // Gilt für beide Raster, deshalb steht der Schalter an beiden.
+    const goodBoxes = [...r.querySelectorAll('.ed-good input')];
+    for (const box of goodBoxes) {
+      box.checked = this.onlyGood;
+      box.addEventListener('change', () => {
+        this.onlyGood = box.checked;
+        for (const other of goodBoxes) other.checked = this.onlyGood;
+        localStorage.setItem(GOOD_KEY, this.onlyGood ? '1' : '0');
+        if (!this.secs.notes.hidden) this._renderNotes();
+        if (this.scaleFor) this._renderDrums();
+      });
+    }
     this.newLen = r.querySelector('.ed-new-len select');
     this.newLen.addEventListener('change', () => {
       const len = Number(this.newLen.value);
@@ -400,6 +417,7 @@ export class Editor {
       this._endErase();
       this.paint = null;
       this._endHit();
+      this._endScale();
       this._endPress(true);
       this._endResize(true);
     });
@@ -407,7 +425,7 @@ export class Editor {
       this.leveling = false;
       this._endErase();
       this.paint = null;
-      this.hitPress = null;
+      this.hitPress = this.scaleDrag = null;
       this._endPress(false);
       this._endResize(false);
     });
@@ -555,6 +573,8 @@ export class Editor {
       this.fxCurve = undefined;
       this.childSel.clear();
       this.brush = null;
+      this.scaleFor = null;
+      this.curDrum = null;
     }
     const synths = this._synths();
     if (this.tuning && !b.instruments.includes(this.tuning.id)) this.tuning = null;
@@ -684,8 +704,13 @@ export class Editor {
     const g = this.drumGrid;
     g.innerHTML = '';
     this.drumCells = [];
+    this.scaleCells = [];
     this._numbers(g);
-    for (const inst of this._drums()) {
+    const drums = this._drums();
+    if (!drums.some((i) => i.id === this.scaleFor)) this.scaleFor = null;
+    if (!drums.some((i) => i.id === this.curDrum)) this.curDrum = (drums.find((i) => instrumentUses(b, i.id)) || drums[0])?.id;
+    this.root.querySelector('.ed-good-drums').hidden = !this.scaleFor;
+    for (const inst of drums) {
       const row = document.createElement('div');
       row.className = 'ed-row';
       row.classList.toggle('tuning', this._dockSound() === inst.id);
@@ -695,10 +720,10 @@ export class Editor {
       label.className = 'ed-label';
       label.textContent = inst.name;
       label.title = `${inst.name} · Klicken zum Anhören`;
-      label.addEventListener('click', () => this.sound.play(inst.id, undefined, 1, b.tunes[inst.id], this._startFx()));
+      label.addEventListener('click', () => { this._useDrum(inst.id); this.sound.play(inst.id, undefined, 1, b.tunes[inst.id], this._startFx()); });
       const wrap = document.createElement('div');
       wrap.className = 'ed-label-wrap';
-      wrap.append(label, this._tuneButton(inst), this._removeButton(inst));
+      wrap.append(label, this._scaleButton(inst), this._tuneButton(inst), this._removeButton(inst));
       if (inst.sample) this._sampleLabel(inst, label, wrap);
       row.appendChild(wrap);
       const rowCells = [];
@@ -732,27 +757,237 @@ export class Editor {
       }
       this.drumCells.push(rowCells);
       g.appendChild(row);
+      if (inst.id === this.scaleFor) this._renderScale(g, inst);
     }
+    this._renderHitLevels(g);
     this._blocksSoon();
+  }
+
+  // ---------- Tonleiter für Drums und eigene Klang-Dateien ----------
+  // „Töne“ an einer Drum-Zeile klappt darunter eine Zeile pro Höhe auf, wie bei Bass und Synth. Jeder Schlag steht auf seiner Höhe.
+  // Gespeichert ist sie bei den Klang-Reglern des Schlags (höher/tiefer), „Edit“ zeigt also denselben Wert. Pro Step gibt es einen Schlag.
+  // Klick auf ein freies Feld setzt einen Schlag oder holt den vom selben Step dorthin, Ziehen malt eine Melodie.
+  // Einen Schlag anfassen und ziehen verschiebt ihn, ein Klick wählt ihn aus, Rechtsklick löscht.
+
+  _scaleButton(inst) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mini-btn ed-scale-btn';
+    btn.textContent = 'Töne';
+    btn.dataset.sound = inst.id;
+    btn.title = `Tonleiter: ${inst.name} auf verschiedenen Höhen spielen, wie einen Bass`;
+    btn.setAttribute('aria-expanded', String(this.scaleFor === inst.id));
+    btn.setAttribute('aria-label', `Tonleiter von ${inst.name}`);
+    btn.addEventListener('click', () => {
+      this.scaleFor = this.scaleFor === inst.id ? null : inst.id;
+      this.curDrum = inst.id;
+      this._renderDrums();
+      this.onLayout();
+    });
+    return btn;
+  }
+
+  // Höhen, auf denen Schläge der aufgeklappten Drum liegen.
+  _usedPitches() {
+    const id = this.scaleFor, row = this.baustein.pattern[id] || [];
+    return new Set(row.flatMap((on, s) => (on ? [Math.round(hitPitch(this.baustein, id, s))] : [])));
+  }
+
+  _renderScale(g, inst) {
+    const b = this.baustein, used = this._usedPitches();
+    this.scalePitches = [];
+    for (let p = PITCH_MAX; p >= PITCH_MIN; p--) if (!this.onlyGood || isGoodPitch(p) || used.has(p)) this.scalePitches.push(p);
+    this.scaleCells = this.scalePitches.map((p) => {
+      const row = document.createElement('div');
+      row.className = 'ed-row ed-scale';
+      if (p % 12 === 0) row.classList.add('root');
+      if (inst.color) row.style.setProperty('--c', inst.color);
+      const label = document.createElement('button');
+      label.type = 'button';
+      label.className = 'ed-label';
+      label.textContent = rowText(p);
+      label.title = 'Klicken zum Anhören. Je weiter oben, desto höher.';
+      label.addEventListener('click', () => this.sound.play(inst.id, undefined, 1, combineTunes(b.tunes[inst.id], cleanTune({ pitch: p })), this._startFx()));
+      row.appendChild(label);
+      const cells = Array.from({ length: b.steps }, (_, s) => {
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'cell';
+        if (Math.floor(s / STEPS_PER_BEAT) % 2) cell.classList.add('alt');
+        placeStep(cell, s);
+        const here = () => b.pattern[inst.id][s] && Math.round(hitPitch(b, inst.id, s)) === p;
+        const erase = () => { if (here()) this._set(inst, s, 0, false); };
+        cell.addEventListener('contextmenu', (e) => this._eraseMenu(e, erase));
+        cell.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          cell.releasePointerCapture?.(e.pointerId);
+          if (e.button === 2) {
+            this._startErase();
+            erase();
+          }
+          if (e.button) return;
+          this._stopPhrase();
+          if (here()) { this.scaleDrag = { inst, s, p, add: e.shiftKey, moved: false, draw: false }; return; }
+          this.clearMarks();
+          this.scaleDrag = { inst, s, p, moved: true, draw: true };
+          this._putOnScale(inst, s, p);
+        });
+        cell.addEventListener('pointerenter', () => {
+          if (this.erasing && this.paint === null) erase();
+          if (this.scaleDrag) this._scaleTo(s, p);
+        });
+        row.appendChild(cell);
+        return cell;
+      });
+      g.appendChild(row);
+      return cells;
+    });
+    for (let s = 0; s < b.steps; s++) this._paintScale(inst.id, s);
+  }
+
+  // Einen Schlag auf diese Höhe setzen. Gibt es dort noch keinen, entsteht er.
+  _putOnScale(inst, s, p) {
+    const b = this.baustein, { id } = inst;
+    if (!b.pattern[id][s]) this._set(inst, s, 1, false);
+    if (Math.round(hitPitch(b, id, s)) !== p) setHitTune(b, id, s, cleanTune({ ...b.hitTunes[id]?.[s], pitch: p }));
+    this._scaleChanged(id, [s]);
+    if (!this.player.playing) this._previewHit(id, s);
+  }
+
+  _scaleTo(s, p) {
+    const d = this.scaleDrag, b = this.baustein, { id } = d.inst;
+    if (d.draw) {
+      if (s === d.s && p === d.p) return;
+      Object.assign(d, { s, p });
+      this._putOnScale(d.inst, s, p);
+      return;
+    }
+    // Auf einem Step, der schon belegt ist, bleibt der andere Schlag stehen.
+    const to = b.pattern[id][s] ? d.s : s;
+    if (to === d.s && p === d.p) return;
+    const higher = p !== d.p;
+    if (to !== d.s) this._moveHit(id, d.s, to);
+    if (higher) setHitTune(b, id, to, cleanTune({ ...b.hitTunes[id]?.[to], pitch: p }));
+    const from = d.s;
+    Object.assign(d, { s: to, p, moved: true });
+    this._scaleChanged(id, [from, to]);
+    if (higher && !this.player.playing) this._previewHit(id, to);
+  }
+
+  _scaleChanged(id, steps) {
+    normalize(this.baustein);
+    resolveAll(this.song);
+    this._useDrum(id);
+    const cells = this.drumCells[this._drums().findIndex((i) => i.id === id)];
+    for (const s of new Set(steps)) this._paintHit(cells[s], id, s);
+    this._paintTuneHits();
+    this.dock.querySelector('.tune-panel')?.refresh?.();
+    this._paintFx();
+    this._blocksSoon();
+    this.onChange();
+  }
+
+  // Losgelassen. Ohne Ziehen war es ein Klick, der den Schlag wie überall sonst auswählt.
+  _endScale() {
+    const d = this.scaleDrag;
+    this.scaleDrag = null;
+    if (!d || !this.baustein?.pattern[d.inst.id]?.[d.s]) return;
+    if (!d.moved) this._markHit(d.inst, d.s, d.add);
+    else if (d.draw) this._follow(() => { this.hitSel = new Set([hitKey(d.inst.id, d.s)]); });
+    this._blocksSoon();
+  }
+
+  // Ein Schlag wandert auf einen anderen Step derselben Drum, mit allem, was zu ihm gehört.
+  _moveHit(id, from, to) {
+    const b = this.baustein, on = b.pattern[id][from], own = Object.fromEntries(HIT_KEYS.map((key) => [key, b[key][id]?.[from]]));
+    this._putHit(b, id, from, 0, {});
+    this._putHit(b, id, to, on, own);
+    if (this.hitSel.delete(hitKey(id, from))) this.hitSel.add(hitKey(id, to));
+    this._followStart(id, from, to);
+  }
+
+  _paintScale(id, s) {
+    if (id !== this.scaleFor || !this.scaleCells.length) return;
+    const b = this.baustein, on = !!b.pattern[id][s], p = Math.round(hitPitch(b, id, s));
+    this.scaleCells.forEach((cells, i) => {
+      const cell = cells[s], here = on && this.scalePitches[i] === p;
+      cell.classList.toggle('on', here);
+      cell.classList.toggle('chosen', here && this.hitSel.has(hitKey(id, s)));
+      cell.style.setProperty('--level', String(Math.min(1, hitLevel(b, id, s))));
+    });
+  }
+
+  // ---------- Volume pro Schlag ----------
+
+  // Die Balken unter dem Drum-Raster gehören zu dieser Drum.
+  _useDrum(id) {
+    if (id === this.curDrum) return;
+    this.curDrum = id;
+    this._paintHitLevels();
+  }
+
+  _renderHitLevels(g) {
+    const b = this.baustein;
+    this.hitLevelCells = this._levelRow(g, {
+      className: 'ed-hit-levels',
+      title: 'Lautstärke pro Schlag für die Drum, die du zuletzt angeklickt hast. Balken hoch- oder runterziehen: lauter oder leiser. Seitlich weiterziehen: mehrere. Die Linie ist 100 %. Doppelklick: zurück auf 100 %.',
+      at: (s) => (b.pattern[this.curDrum]?.[s] ? [s] : []),
+      set: (steps, v) => this._setHitLevel(this.curDrum, steps, v),
+      play: (steps) => { for (const s of steps) this._previewHit(this.curDrum, s); },
+    });
+    this._paintHitLevels();
+  }
+
+  _setHitLevel(id, steps, v) {
+    const b = this.baustein;
+    if (steps.every((s) => hitLevel(b, id, s) === v)) return;
+    for (const s of steps) (b.hitVolumes[id] ||= {})[s] = v;
+    normalize(b);
+    resolveAll(this.song);
+    const cells = this.drumCells[this._drums().findIndex((i) => i.id === id)];
+    for (const s of steps) this._paintHit(cells[s], id, s);
+    this.onChange();
+  }
+
+  _paintHitLevels() {
+    const inst = INSTRUMENTS.find((i) => i.id === this.curDrum), row = this.hitLevelCells[0]?.parentElement;
+    if (!inst || !row) return;
+    row.style.setProperty('--sc', this._soundColor(inst.id));
+    row.querySelector('.ed-label').textContent = `Volume: ${inst.name}`;
+    for (let s = 0; s < this.hitLevelCells.length; s++) this._paintHitLevel(inst.id, s);
+  }
+
+  _paintHitLevel(id, s) {
+    const cell = id === this.curDrum && this.hitLevelCells[s];
+    if (!cell) return;
+    const on = !!this.baustein.pattern[id][s], v = hitLevel(this.baustein, id, s);
+    cell.classList.toggle('on', on);
+    cell.style.setProperty('--h', (v / MAX_LEVEL) * 100 + '%');
+    cell.title = on ? `Lautstärke dieses Schlags: ${percent(v)}` : '';
   }
 
   // Kästchen eines Schlags. Ein Punkt in der Ecke: dieser Schlag hat eigene Klang-Regler. Bunter Streifen unten: eigene Effekte.
   _paintHit(cell, id, s) {
     const b = this.baustein;
-    const own = b.hitTunes[id]?.[s];
+    const own = b.hitTunes[id]?.[s], level = hitLevel(b, id, s);
+    this._paintScale(id, s);
+    this._paintHitLevel(id, s);
+    cell.style.setProperty('--level', String(Math.min(1, level)));
+    this.hitBlocks.get(hitKey(id, s))?.style.setProperty('--level', String(Math.min(1, level)));
     cell.classList.toggle('on', !!b.pattern[id][s]);
     cell.classList.toggle('tuned', !!own);
     this._showHitMark(cell, id, s);
     cell.classList.toggle('picked', !!b.pattern[id][s] && this.tuning?.id === id && this.tuning.step === s);
     const fx = b.hitFx[id]?.[s];
     this._paintFxMark(cell, fx);
-    cell.title = own || fx ? `Nur dieser Schlag: ${[own && tuneText(own), fx && fxText(fx)].filter(Boolean).join(' · ')}` : '';
+    cell.title = own || fx || level !== 1 ? `Nur dieser Schlag: ${[level !== 1 && `Volume ${percent(level)}`, own && tuneText(own), fx && fxText(fx)].filter(Boolean).join(' · ')}` : '';
   }
 
   // Bei Klang-Dateien liegt ihr Bild über dem Kästchen, dann bekommt es den Rahmen auch.
   _showHitMark(cell, id, s) {
     const on = !!this.baustein.pattern[id][s] && this.hitSel.has(hitKey(id, s));
     cell.classList.toggle('marked', on);
+    if (id === this.scaleFor) this._paintScale(id, s);
     this.hitBlocks.get(hitKey(id, s))?.classList.toggle('marked', on);
   }
 
@@ -790,7 +1025,7 @@ export class Editor {
     const wasOpen = !!this.tuning;
     this.tuning = { id, step, p };
     this.fxFor = null;
-    if (SYNTH_BY_ID[id]) this.curSound = id;
+    if (SYNTH_BY_ID[id]) this.curSound = id; else this.curDrum = id;
     this._renderTuned();
     this._keepGridVisible(wasOpen);
   }
@@ -1114,11 +1349,7 @@ export class Editor {
     const set = (t) => {
       if (!single) { if (t) b.tunes[id] = t; else delete b.tunes[id]; }
       else if (synth) for (const n of this._tunedNotes()) if (t) n.tune = { ...t }; else delete n.tune;
-      else {
-        const own = (b.hitTunes[id] ||= {});
-        if (t) own[step] = t; else delete own[step];
-        if (!Object.keys(own).length) delete b.hitTunes[id];
-      }
+      else setHitTune(b, id, step, t);
       this._tuneChanged();
     };
     const chord = single && synth && this._tunedNotes().length > 1;
@@ -1242,7 +1473,7 @@ export class Editor {
       const label = document.createElement('button');
       label.type = 'button';
       label.className = 'ed-label';
-      label.textContent = p === 0 ? '● Grundton' : p === 12 ? '+12 Grundton ↑' : p === -12 ? '−12 Grundton ↓' : (p > 0 ? '+' + p : '−' + -p);
+      label.textContent = rowText(p);
       label.title = 'Klicken zum Anhören. Je weiter oben, desto höher.';
       label.addEventListener('click', () => this._previewNote(p, this._fullLen()));
       row.appendChild(label);
@@ -1292,34 +1523,41 @@ export class Editor {
   // Zeile „Lautstärke“ unter dem Ton-Raster: ein Balken pro Ton der gewählten Klangfarbe. Töne, die zusammen anfangen, teilen sich einen.
   // Hoch- oder runterziehen macht den Ton lauter oder leiser, seitlich weiterziehen malt über mehrere Töne.
   _renderLevels(g) {
-    const b = this.baustein;
+    this.levelCells = this._levelRow(g, {
+      className: 'ed-levels', text: 'Volume pro Ton',
+      title: 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Töne, die zusammen anfangen, gehen gemeinsam. Doppelklick: zurück auf 100 %.',
+      at: (s) => this._group(this.curSound, s),
+      set: (notes, v) => this._setNoteLevel(notes, v),
+      play: (notes) => this._previewNotes(notes),
+    });
+  }
+
+  // Zeile mit einem Lautstärke-Balken pro Step, für Töne und für Schläge. at(Step): was dort laut oder leise sein kann (Liste),
+  // set(Liste, Wert), play(Liste): nach dem Loslassen anspielen. Gibt die Balken zurück.
+  _levelRow(g, { className, text = '', title, at, set, play }) {
     const row = document.createElement('div');
-    row.className = 'ed-row ed-levels';
+    row.className = `ed-row level-row ${className}`;
     const label = document.createElement('span');
     label.className = 'ed-label ed-levels-label';
-    label.textContent = 'Volume pro Ton';
-    label.title = 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Töne, die zusammen anfangen, gehen gemeinsam. Doppelklick: zurück auf 100 %.';
+    label.textContent = text;
+    label.title = title;
     row.appendChild(label);
-    this.levelCells = [];
-    for (let s = 0; s < b.steps; s++) {
+    const cells = Array.from({ length: this.baustein.steps }, (_, s) => {
       const cell = document.createElement('div');
       cell.className = 'level';
       placeStep(cell, s);
       row.appendChild(cell);
-      this.levelCells.push(cell);
-    }
-    let changed = null; // zuletzt veränderte Töne, während gezogen wird
-    const notesAt = (e) => {
-      const s = this.levelCells.findIndex((c) => e.clientX < c.getBoundingClientRect().right);
-      return this._group(this.curSound, s);
-    };
+      return cell;
+    });
+    let changed = null; // zuletzt verändert, während gezogen wird
+    const under = (e) => at(cells.findIndex((c) => e.clientX < c.getBoundingClientRect().right));
     const apply = (e) => {
-      const notes = notesAt(e);
-      if (!notes.length) return;
-      const r = this.levelCells[0].getBoundingClientRect();
+      const hit = under(e);
+      if (!hit.length) return;
+      const r = cells[0].getBoundingClientRect();
       const v = Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height)) * MAX_LEVEL;
-      this._setNoteLevel(notes, Math.round(v * 20) / 20); // in Schritten von 5 %
-      changed = notes;
+      set(hit, Math.round(v * 20) / 20); // in Schritten von 5 %
+      changed = hit;
     };
     row.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || !e.target.classList.contains('level')) return;
@@ -1331,13 +1569,14 @@ export class Editor {
     });
     row.addEventListener('pointermove', (e) => { if (this.leveling && row.hasPointerCapture(e.pointerId)) apply(e); });
     row.addEventListener('pointerup', () => {
-      if (changed && this.leveling && !this.player.playing) this._previewNotes(changed);
+      if (changed && this.leveling && !this.player.playing) play(changed);
       changed = null;
     });
     row.addEventListener('dblclick', (e) => {
-      if (e.clientX >= this.levelCells[0].getBoundingClientRect().left) this._setNoteLevel(notesAt(e), 1);
+      if (e.clientX >= cells[0].getBoundingClientRect().left) set(under(e), 1);
     });
     g.appendChild(row);
+    return cells;
   }
 
   _setNoteLevel(notes, v) {
@@ -1618,6 +1857,7 @@ export class Editor {
     this.clearMarks();
     this.hitSel = marks;
     for (const h of this.markedHits) this._paintHit(h.cell, h.inst.id, h.s);
+    this._useDrum(inst.id);
     if (!off) {
       this._marksTaken();
       if (!this.player.playing) this._previewHit(inst.id, s);
@@ -1629,6 +1869,7 @@ export class Editor {
   _pressHit(inst, s, add) {
     const placed = !this.baustein.pattern[inst.id][s];
     this.hitPress = { inst, s, add, placed };
+    this._useDrum(inst.id);
     if (placed) {
       this.clearMarks();
       this._set(inst, s, 1, true);
@@ -1655,14 +1896,13 @@ export class Editor {
 
   // Stand vor dem Drücken: alles, was man mit der Maus in den Rastern ändern kann.
   _remember() {
-    const { notes, pattern, hitTunes, hitFx, hitSizes } = this.baustein;
     this.untouched = {
-      id: this.id, data: structuredClone({ notes, pattern, hitTunes, hitFx, hitSizes }),
+      id: this.id, data: structuredClone(only(this.baustein, ['notes', 'pattern', ...HIT_KEYS])),
       noteSel: new Set(this.noteSel), hitSel: new Set(this.hitSel), tuning: this.tuning && { ...this.tuning },
     };
   }
 
-  get _held() { return !!(this.press || this.noteResize || this.hitPress || this.erasing || this.leveling || this.paint !== null); }
+  get _held() { return !!(this.press || this.noteResize || this.hitPress || this.scaleDrag || this.erasing || this.leveling || this.paint !== null); }
 
   _keyWhileHeld(e) {
     if (!this._held || !this.baustein) return;
@@ -1684,7 +1924,7 @@ export class Editor {
     const old = this.untouched;
     this.cancelled = this.erasing; // unter Windows kommt beim Loslassen noch das Menü
     this.press?.box?.remove();
-    this.press = this.noteDrag = this.hitPress = this.paint = this.lastMove = null;
+    this.press = this.noteDrag = this.hitPress = this.scaleDrag = this.paint = this.lastMove = null;
     this.erasing = this.leveling = this.retune = false;
     this._stopResize();
     this._stopPhrase();
@@ -1902,11 +2142,7 @@ export class Editor {
     if (!now.fit && !(now.skip > 1e-4) && !(now.part < 1 - 1e-4)) delete own[s];
     else own[s] = { len, ...(now.fit && { fit: now.fit }), ...(now.skip > 1e-4 && { skip: now.skip }) };
     if (to !== s) {
-      const [size, tune, fx] = [own, b.hitTunes[id], b.hitFx[id]].map((x) => x?.[s]), on = b.pattern[id][s];
-      this._putHit(b, id, s, 0, {});
-      this._putHit(b, id, to, on, { hitTunes: tune, hitFx: fx, hitSizes: size });
-      if (this.hitSel.delete(hitKey(id, s))) this.hitSel.add(hitKey(id, to));
-      this._followStart(id, s, to);
+      this._moveHit(id, s, to);
     }
     normalize(b);
     resolveAll(this.song);
@@ -2006,6 +2242,8 @@ export class Editor {
   }
 
   _paintBlocks() {
+    // Liegt ein Schlag jetzt auf einer Höhe, die in der Tonleiter noch keine Zeile hat, kommt sie dazu. Nicht mitten im Ziehen.
+    if (this.scaleFor && !this._held && this.scaleCells.length && [...this._usedPitches()].some((p) => !this.scalePitches.includes(p))) { this._renderDrums(); return; }
     const b = this.baustein, one = stepSeconds(this.song);
     const [atEnd, atStart] = ['at-end', 'at-start'].map((name) => [...this.blocks].find(([, { el }]) => el.classList.contains(name))?.[0]);
     for (const old of this.root.querySelectorAll('.sound-block')) old.remove();
@@ -2055,6 +2293,7 @@ export class Editor {
           });
           el.appendChild(grip);
         }
+        el.style.setProperty('--level', String(Math.min(1, hitLevel(b, inst.id, s))));
         cell.parentElement.appendChild(el);
         this.hitBlocks.set(hitKey(inst.id, s), el);
         this._showHitMark(cell, inst.id, s);
@@ -2392,15 +2631,15 @@ export class Editor {
     const old = this.lastMove, b = this.baustein;
     const keys = this._keysOf(notes, hits.map((h) => ({ id: h.inst.id, s: h.s })));
     if (!copy && old && old.pitches.join() === this.pitches.join() && old.keys === keys && old.after === this._soundsText()) return old;
-    const { pattern, hitTunes, hitFx, hitSizes } = b;
-    const drums = structuredClone({ pattern, hitTunes, hitFx, hitSizes }); // das Drum-Raster ohne die Schläge, die wandern
+    const { pattern } = b;
+    const drums = structuredClone(only(b, ['pattern', ...HIT_KEYS])); // das Drum-Raster ohne die Schläge, die wandern
     const order = this._drums().map((i) => i.id);
     const m = {
       pitches: this.pitches, notes, copy, drums, order,
       rest: copy ? b.notes : b.notes.filter((n) => !notes.includes(n)),
       at: notes.map((n) => this.pitches.indexOf(n.p)),
       // Was zu einem Schlag gehört, kommt mit.
-      hits: hits.map(({ inst: { id }, s }) => structuredClone({ id, s, row: order.indexOf(id), on: pattern[id][s], own: { hitTunes: hitTunes[id]?.[s], hitFx: hitFx[id]?.[s], hitSizes: hitSizes[id]?.[s] } })),
+      hits: hits.map(({ inst: { id }, s }) => structuredClone({ id, s, row: order.indexOf(id), on: pattern[id][s], own: Object.fromEntries(HIT_KEYS.map((key) => [key, b[key][id]?.[s]])) })),
       by: { rows: 0, drums: 0, steps: 0 },
     };
     if (!copy) for (const h of m.hits) this._putHit(drums, h.id, h.s, 0, {});
@@ -2411,15 +2650,14 @@ export class Editor {
   _keysOf(notes, hits) { return [...notes.map(noteKey), ...hits.map((h) => hitKey(h.id, h.s))].sort().join(); }
 
   _soundsText() {
-    const { notes, pattern, hitTunes, hitFx, hitSizes } = this.baustein;
-    return JSON.stringify([notes, pattern, hitTunes, hitFx, hitSizes]);
+    return JSON.stringify(only(this.baustein, ['notes', 'pattern', ...HIT_KEYS]));
   }
 
   // Einen Schlag mit seinen eigenen Reglern, Effekten und seiner Länge eintragen. Was dort vorher galt, ist weg.
   _putHit(drums, id, s, on, own) {
     drums.pattern[id][s] = on;
-    for (const what of ['hitTunes', 'hitFx', 'hitSizes']) {
-      if (own[what]) (drums[what][id] ||= {})[s] = structuredClone(own[what]);
+    for (const what of HIT_KEYS) {
+      if (own[what] !== undefined) (drums[what][id] ||= {})[s] = structuredClone(own[what]);
       else delete drums[what][id]?.[s];
     }
   }
@@ -2550,7 +2788,7 @@ export class Editor {
   _previewHit(id, s) {
     const b = this.baustein, size = b.hitSizes[id]?.[s];
     const sec = size && size.len * stepSeconds(this.song);
-    this.sound.play(id, undefined, 1, hitTune(b, id, s), this._live(hitFx(b, id, s)), size && size.fit !== 1 ? this.sound.now + sec : undefined, 0, size?.fit && sec / size.fit, size?.skip);
+    this.sound.play(id, undefined, hitLevel(b, id, s), hitTune(b, id, s), this._live(hitFx(b, id, s)), size && size.fit !== 1 ? this.sound.now + sec : undefined, 0, size?.fit && sec / size.fit, size?.skip);
   }
 
   _set(inst, s, v, audible) {
@@ -2638,7 +2876,7 @@ export class Editor {
       head.hidden = step < 0;
       head.style.left = (step / this.baustein.steps) * 100 + '%';
     }
-    for (const row of [...this.drumCells, ...this.noteCells, this.levelCells, ...(this.fx?.cells || [])]) {
+    for (const row of [...this.drumCells, ...this.scaleCells, this.hitLevelCells, ...this.noteCells, this.levelCells, ...(this.fx?.cells || [])]) {
       if (this.lastStep >= 0 && row[this.lastStep]) row[this.lastStep].classList.remove('now');
       if (step >= 0 && row[step]) row[step].classList.add('now');
     }

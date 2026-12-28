@@ -9,6 +9,7 @@ const SECTIONS = [
     { name: 'Abspielen & Ansicht', rows: [
       ['`Leertaste`', 'Play / Stopp. Es geht immer an der grünen Start-Linie los'],
       ['`Pos1`', 'Startpunkt zurück an den Anfang vom Song'],
+      ['`L`', 'Loop: den Abschnitt am Startpunkt immer wieder abspielen, noch einmal: aus'],
       ['`+` `−`', 'Rein- und rauszoomen'],
       ['`0`', 'Ganzen Song zeigen, ohne den freien Platz dahinter'],
       ['`←` `→`', 'Ansicht nach links / rechts schieben'],
@@ -67,7 +68,8 @@ const SECTIONS = [
     { name: 'Abschnitte (Intro, Aufbau, Drop …)', rows: [
       ['Im Streifen über dem Lineal ziehen', 'Neuen Abschnitt anlegen, dann Namen tippen oder anklicken'],
       ['„+ Abschnitt“', 'Dasselbe ab dem grünen Startpunkt. Liegt dort schon einer, wird er geteilt'],
-      ['Klick auf einen Abschnitt', 'Name, Farbe, ab hier abspielen, löschen'],
+      ['Klick auf einen Abschnitt', 'Name, Farbe, ab hier abspielen, loopen, löschen'],
+      ['„⟳ Loop“ oben oder `L`', 'Den Abschnitt am grünen Startpunkt immer wieder abspielen. Läuft der Song schon, gilt der Abschnitt, den du gerade hörst. Klickst du ins Lineal über einem anderen Abschnitt, läuft der im Loop. Ausschalten: noch einmal klicken, der Song läuft dann weiter'],
       ['Rand ziehen', 'Länger oder kürzer machen. Liegt der nächste direkt an, geht er mit'],
       ['Mitte ziehen', 'Verschieben, wenn daneben Platz ist. Die Bausteine bleiben, wo sie sind'],
       ['`Strg` + Mitte ziehen', 'Verschieben und alle Bausteine mitnehmen, die darin liegen oder hineinragen'],
@@ -153,6 +155,14 @@ const SECTIONS = [
       ['Beim Ziehen an den Rand', 'Lange Bausteine scrollen mit'],
       ['Rechtsklick auf einen Schlag', 'Löschen. Mit gedrückter rechter Taste ziehen löscht mehrere'],
       ['Klick auf den Namen links', 'Sound anhören'],
+      ['Balken „Volume“ unter dem Raster ziehen', 'Einzelnen Schlag lauter / leiser. Die Balken gehören zu der Drum, die du zuletzt angeklickt hast. Seitlich weiterziehen: mehrere. Doppelklick: 100 %'],
+    ] },
+    { name: 'Tonleiter für Drums und eigene Sounds', rows: [
+      ['„Töne“ an der Zeile', 'Klappt die Tonleiter auf, von −12 bis +12 um den Grundton. Geht mit jeder Drum, Aufnahme und Klang-Datei. Noch einmal klicken: zu'],
+      ['Freies Feld anklicken', 'Schlag auf diese Höhe setzen. Gibt es auf dem Step schon einen, wandert er dorthin. Pro Step gibt es einen'],
+      ['Von einem freien Feld aus ziehen', 'Eine Melodie malen'],
+      ['Schlag ziehen', 'Höher / tiefer oder auf einen anderen Step. Rechtsklick löscht'],
+      ['Aufnahmen und Klang-Dateien', 'Höher heißt auch schneller und kürzer, wie bei einer Schallplatte'],
     ] },
     { name: 'Bass & Synth', rows: [
       ['Klangfarbe anklicken', 'Diese bearbeiten, die anderen sieht man blasser in ihrer Farbe'],
