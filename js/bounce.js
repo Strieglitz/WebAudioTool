@@ -61,7 +61,7 @@ export async function bounceSong(song, sound, { onProgress = () => {}, stopped =
   await Promise.all(Array.from({ length: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) }, work));
   if (stopped()) return null;
 
-  // Etwas Stille vorweg: In Chrome ist der Kompressor am Anfang noch nicht eingeschwungen und macht den ersten Schlag zu leise.
+  // Etwas Stille vorweg: Der Kompressor ist am Anfang noch nicht eingeschwungen und macht den ersten Schlag zu leise.
   const lead = Math.ceil((0.5 * rate) / BLOCK) * BLOCK;
   const ctx = new OfflineAudioContext(2, lead + total, rate);
   const src = ctx.createBufferSource();

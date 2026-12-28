@@ -5496,6 +5496,30 @@ export const CHECKS = {
     assert.equal(await page.evaluate(() => window.exported), null);
   },
 
+  'Export: der erste Schlag ist so laut wie die nächsten': async (page) => {
+    const loud = await page.evaluate(async () => {
+      const [{ bounceSong }, { loadSong, resolveAll }, { Sound }] = await Promise.all(['bounce', 'data', 'sounds'].map((name) => import(`/js/${name}.js`)));
+      const song = loadSong(), b = song.bausteine.bumm;
+      song.tempo = 150;
+      song.clips = [0, 4, 8, 12].map((start) => ({ track: 'e1', baustein: 'bumm', start }));
+      const out = {};
+      for (const id of ['kick', 'hat']) {
+        for (const row of Object.values(b.pattern)) row.fill(0);
+        b.pattern[id][0] = 1;
+        resolveAll(song);
+        const { sides: [d], rate } = await bounceSong(song, new Sound());
+        out[id] = [0, 1, 2].map((bar) => {
+          const from = Math.round(bar * 1.6 * rate);
+          let sum = 0;
+          for (let i = from; i < from + 0.2 * rate; i++) sum += d[i] ** 2;
+          return 10 * Math.log10(sum / (0.2 * rate));
+        });
+      }
+      return out;
+    });
+    for (const [id, [first, ...rest]] of Object.entries(loud)) assert.ok(rest.every((v) => Math.abs(v - first) < 0.6), `${id} in dB: ${[first, ...rest]}`);
+  },
+
   'Export als WAV abbrechen': async (page) => {
     await page.evaluate(() => { const make = URL.createObjectURL; URL.createObjectURL = (b) => { window.exported = b; return make.call(URL, b); }; });
     await page.click('#song-btn');
