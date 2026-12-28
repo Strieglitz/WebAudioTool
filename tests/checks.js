@@ -4688,6 +4688,7 @@ export const CHECKS = {
     await page.waitForSelector('.ref-cells i.now');
     await page.keyboard.press('Space');
     for (const row of await page.$$('.ref-listen')) {
+      await row.evaluate((b) => b.scrollIntoView({ block: 'center' })); // am Rand vom Fenster trifft der Klick sonst daneben
       await hears(page, await row.evaluate((b) => b.title), () => row.click());
     }
     // Ein Teil vom Aufbau schaltet genau seine Sounds ein und spielt los.

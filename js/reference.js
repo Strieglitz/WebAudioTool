@@ -179,7 +179,7 @@ export class Reference {
     for (const [i, s] of (guide ? CHAPTERS : STYLES).entries()) {
       const tab = button(guide ? 'ref-chapter' : 'ref-tab', '', () => this._go(s, '.ref-tab.on, .ref-chapter.on'));
       if (guide) tab.append(el('span', '', i + 1), el('strong', '', s.name));
-      else tab.append(el('strong', '', s.name), el('span', '', s.range));
+      else tab.append(el('strong', '', s.name), el('span', '', s.range.split(',')[0]));
       tab.style.setProperty('--c', s.color);
       tab.classList.toggle('on', s === style);
       tab.setAttribute('aria-pressed', String(s === style));
@@ -200,11 +200,14 @@ export class Reference {
     this.scenes = [];
     this.texts = [];
     const page = [head, top, tabs, el('p', 'ref-text', style.text)];
-    if (style.origin) page.push(el('p', 'ref-origin muted', `Woher: ${style.origin}`));
+    if (style.origin) page.push(el('p', 'ref-origin muted', `${style.range}. Woher: ${style.origin}`));
     page.push(bar);
     if (style.takes) page.push(this._takes('', style.takes, 'Klick eine Fassung an. Läuft der Loop schon, wechselt sie mittendrin.'));
-    if (style.steps) page.push(this._takes('Schritt für Schritt nachbauen', stepScenes(style), 'Klick dich von links nach rechts durch. Mit jedem Schritt kommt etwas dazu.', 'steps'));
-    if (style.tricks) page.push(this._takes('Typische Kniffe', style.tricks, 'Kleine Änderungen, die über vier Takte laufen. Unten siehst du alle vier nebeneinander.', 'tricks'));
+    // Nebeneinander, damit das Raster darunter noch ins Fenster passt.
+    const pair = el('div', 'ref-pair');
+    if (style.steps) pair.append(this._takes('Schritt für Schritt nachbauen', stepScenes(style), 'Klick dich von links nach rechts durch. Mit jedem Schritt kommt etwas dazu.', 'steps'));
+    if (style.tricks) pair.append(this._takes('Typische Kniffe', style.tricks, 'Kleine Änderungen, die über vier Takte laufen. Unten siehst du alle vier nebeneinander.', 'tricks'));
+    if (pair.children.length) page.push(pair);
     page.push(this.gridBox = this._grid());
     if (style.sections) page.push(this._structure());
     page.push(guide ? this._todo() : this._infos());
