@@ -167,7 +167,8 @@ const SECTIONS = [
     { name: 'Bass & Synth', rows: [
       ['Klangfarbe anklicken', 'Diese bearbeiten, die anderen sieht man blasser in ihrer Farbe'],
       ['Regler hinter den Klangfarben', 'Die gewählte Klangfarbe lauter / leiser, nur in diesem Baustein. Doppelklick: 100 %'],
-      ['Leeres Feld anklicken', 'Ton in voller Länge setzen. Weiter oben = höher. Mehrere Töne dürfen gleichzeitig klingen'],
+      ['Leeres Feld anklicken', 'Ton setzen. Weiter oben = höher. Mehrere Töne dürfen gleichzeitig klingen'],
+      ['„Neue Töne“', 'So lang wird ein Ton beim Anklicken. Stellt sich auch von selbst um: auf den Ton, den du zuletzt angeklickt, gezogen oder eingestellt hast. „Volle Länge“ holt die normale zurück'],
       ['Auf einem leeren Feld anfangen und zur Seite ziehen', 'Ton setzen und seine Länge gleich selbst bestimmen'],
       ['Von einem leeren Feld in eine andere Zeile ziehen, oder neben dem Raster anfangen', 'Kasten: Alle Töne der gewählten Klangfarbe darin auswählen'],
       ['`Shift` + ziehen', 'Kasten von überall aus, auch auf einem Feld oder Ton. Kommt zur Auswahl dazu'],

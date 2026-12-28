@@ -2254,6 +2254,65 @@ export const CHECKS = {
     same(await note(), 4, step, 'kurzen Ton aufgezogen');
   },
 
+  'Neue Töne werden so lang wie der zuletzt benutzte oder wie ausgewählt': async (page) => {
+    await synthBaustein(page, 'Hoover');
+    const at = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    const box = async (row, s) => (await page.$(at(row, s))).boundingBox();
+    // Der neueste Ton steht immer an einer eigenen Stelle.
+    const put = async (row, s) => { await scrolled(page); await page.click(at(row, s)); return (await savedBaustein(page)).notes.find((n) => n.s === s); };
+    const chosen = () => page.$eval('.ed-new-len select', (el) => el.selectedOptions[0].textContent);
+    const drag = async (row, from, to, key) => {
+      const [a, b] = [await box(row, from), await box(row, to)];
+      if (key) await page.keyboard.down(key);
+      await page.mouse.move(a.x + a.width - 3, a.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width, b.y + 10, { steps: 5 });
+      await page.mouse.up();
+      if (key) await page.keyboard.up(key);
+    };
+    await wait(500); // die Länge wird beim Öffnen gemessen
+    const full = (await put(4, 0)).len;
+    assert.ok(full > 2);
+    assert.equal(await chosen(), 'Volle Länge');
+
+    // Gekürzt: Die nächsten werden genauso.
+    await drag(4, full - 1, 0);
+    assert.equal(await chosen(), '1 Step');
+    assert.equal((await put(6, 1)).len, 1);
+    assert.equal((await put(8, 2)).len, 1);
+    // Gestaucht, auch krumm.
+    await drag(8, 2, 3, 'Shift');
+    const model = (await savedBaustein(page)).notes.find((n) => n.s === 2);
+    assert.ok(model.len === 2 && model.fit);
+    assert.match(await chosen(), /^Wie zuletzt: .* s · ×/);
+    const same = await put(10, 4);
+    assert.deepEqual([same.len, same.fit], [model.len, model.fit]);
+    // Ein Klick auf einen anderen Ton übernimmt dessen Länge, ausgewählt geht es auch, und zurück zur vollen.
+    await scrolled(page);
+    await page.click(at(4, 0));
+    assert.equal(await chosen(), '1 Step');
+    await page.select('.ed-new-len select', '4');
+    assert.equal((await put(12, 6)).len, 4);
+    // Im Feld „Edit“ eingetippt.
+    await scrolled(page);
+    await page.click(at(12, 6));
+    await scrolled(page);
+    await page.$eval('.tune-size input', (el) => { el.value = '0.25'; el.dispatchEvent(new Event('change')); });
+    await page.keyboard.press('Escape');
+    await scrolled(page);
+    const typed = await put(14, 8), step = 60 / (await saved(page)).tempo / 4;
+    assert.ok(Math.abs(typed.len * step - 0.25) < 0.002 && !typed.fit, JSON.stringify(typed));
+    // Andere Klangfarben behalten ihre eigene Länge.
+    await page.click('.ed-add-btn');
+    await press(page, 'Rave-Stab', '.ed-adds');
+    await scrolled(page);
+    assert.equal(await chosen(), 'Volle Länge');
+    await press(page, 'Hoover', '.ed-sounds');
+    assert.match(await chosen(), /^Wie zuletzt/);
+    await page.select('.ed-new-len select', '');
+    assert.equal((await put(4, 12)).len, full);
+  },
+
   'Linken Rand eines Tons ziehen: Der Rest bleibt stehen und klingt wie vorher': async (page) => {
     await synthBaustein(page, 'Hoover');
     const cell = async (s) => (await page.$(`.ed-notes .ed-row:nth-child(4) .cell:nth-child(${s + 2})`)).boundingBox();
@@ -2303,6 +2362,7 @@ export const CHECKS = {
     await drag(0, 4, { left: true, key: 'Shift' });
     await same(4, 4, fit / 4, fit / 2, 'links gestaucht');
     // Einen Ton derselben Höhe davor überdeckt er nicht.
+    await page.select('.ed-new-len select', '');
     await page.click('.ed-notes .ed-row:nth-child(4) .cell:nth-child(2)');
     await drag(4, 0, { left: true, key: 'Shift' });
     assert.equal((await notes()).length, 2, 'der Ton davor ist weg');
