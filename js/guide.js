@@ -259,6 +259,7 @@ const SECTIONS = [
       ['Grüne Griffe', 'Anfang und Ende zuschneiden. Doppelklick: zurück. Genauer mit `←` `→`. Weiße Punkte: ein- und ausfaden'],
       ['„Happy Hardcore“', 'Macht aus deiner Stimme die hohen, schnellen Rave-Stimmen. Am besten langsam und lang gezogen singen'],
       ['Schalter am Effekt', 'Effekt an / aus. Seine Regler erscheinen, wenn er an ist'],
+      ['„＋ Mischung merken“', 'Merkt sich deine Effekte unter einem Namen. Bei jeder anderen Aufnahme reicht dann ein Klick unter „Deine Mischungen“. Zuschnitt und Fades bleiben dabei, wie sie sind'],
       ['Beim Anhören an den Reglern drehen', 'Du hörst die Änderung sofort'],
       ['„Verwerfen“', 'Weg damit. „↶ Letzte Aufnahme zurückholen“ holt sie wieder'],
       ['„In Bibliothek speichern“', 'Erst jetzt kommt die Aufnahme zu „Eigene Sounds“'],
