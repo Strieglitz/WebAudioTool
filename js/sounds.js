@@ -21,6 +21,7 @@ export class Sound {
     this.takes = {};    // Aufnahmen: { raw: ohne Effekte, fx }. Der fertige Klang liegt bei sampleBuffers.
     this.tempo = 150;   // für Effekte, die im Takt laufen
     this.kitBuffers = new Map(); // ausgerechnete Sounds aus dem Baukasten
+    this.tails = new Map();      // ausgerechnete Töne, deren Anfang abgeschnitten ist (siehe _tail)
     this.kitTails = {};          // was von ihnen gerade noch klingt
     this.owner = null;           // mitgehörter Baustein, zu dem die nächsten Klänge gehören (siehe silence)
     this.beat = null;            // Takt für Pumpen und Zerhacken: { at: Zeit eines Beats, sec: Länge }. null = mit dem Klang fängt ein Beat an
@@ -134,14 +135,18 @@ export class Sound {
   }
 
   // Wie laut ein Ton wann ist, für das Bild im Raster: `count` Werte von 0 bis 1 vom Anschlag bis zum Ende seiner Länge. Parameter wie bei playNote().
-  async noteShape(id, p, dur, tune, fit, count) {
+  // Fehlt der Anfang, bleibt die Kurve so hoch, wie sie im ganzen Ton war.
+  async noteShape(id, p, dur, tune, fit, count, skip) {
     const rate = this.ctx?.sampleRate || 44100;
+    const all = behind(dur, fit, skip), first = Math.round((count * all.gone) / dur);
+    if (skip && this.ctx) this.prepareNote(id, p, dur, tune, fit, skip); // gleich wird er auch zu hören sein
+    count += first;
     const s = new Sound();
-    s.setupDry(new OfflineAudioContext(1, Math.ceil(dur * rate), rate));
+    s.setupDry(new OfflineAudioContext(1, Math.ceil(all.dur * rate), rate));
     s.out.connect(s.ctx.destination);
     s.tempo = this.tempo;
     s.kitBuffers = this.kitBuffers; // einmal ausgerechnet, gleich fürs Bild und zum Hören
-    s.playNote(id, p, dur, 0, 1, tune, undefined, Infinity, fit);
+    s.playNote(id, p, all.dur, 0, 1, tune, undefined, Infinity, all.fit);
     const d = (await s.ctx.startRendering()).getChannelData(0);
     const levels = new Array(count).fill(0);
     for (let i = 0; i < d.length; i++) {
@@ -149,7 +154,7 @@ export class Sound {
       levels[k] = Math.max(levels[k], Math.abs(d[i]));
     }
     const peak = Math.max(...levels) || 1;
-    return levels.map((v) => v / peak);
+    return levels.slice(first).map((v) => v / peak);
   }
 
   // Eigenes Sample aus den Bytes einer Klang-Datei vorbereiten. Gibt den AudioBuffer zurück (wirft bei kaputter Datei).
@@ -347,14 +352,17 @@ export class Sound {
   // tune: Klang-Regler für diesen Schlag (siehe tune.js), fehlt = Original. fx: Effekte (siehe live-fx.js).
   // until: zu dieser Zeit abschneiden. skip: die ersten Sekunden weglassen, das geht nur bei Klang-Dateien, alles andere bleibt dann still.
   // fit: die ganze Klang-Datei in so viele Sekunden stauchen (oder ziehen). Sie läuft dann schneller und wird höher, wie bei einer Schallplatte.
-  play(id, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, skip = 0, fit = undefined) {
+  // head: dieser Anteil der Klang-Datei fehlt am Anfang.
+  play(id, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, skip = 0, fit = undefined, head = 0) {
     const ctx = this.ensure();
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const from = sourceOf(id, tune);
     const smp = this.sampleBuffers[from.id];
     const pitch = pitchFactor(from.tune) * (smp ? this._pace(id, tune, smp, fit) : 1), len = lengthFactor(from.tune), hard = from.tune?.hard;
-    if (skip && !(smp && skip * pitch < smp.duration * Math.min(1, len))) return;
-    if (smp) { this._sample(ctx, t, smp, pitch, len, this._cut(this._target(id, gain, hard, 'sample', fx, t, smp.duration / pitch), t, until, skip > 0), skip * pitch); return; }
+    const offset = skip * pitch + (smp && head ? head * this._natural(id, tune, smp) * pitchFactor(from.tune) : 0);
+    if (skip && !smp) return;
+    if (offset && !(offset < smp.duration * Math.min(1, len))) return;
+    if (smp) { this._sample(ctx, t, smp, pitch, len, this._cut(this._target(id, gain, hard, 'sample', fx, t, smp.duration / pitch), t, until, offset > 0), offset); return; }
     if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._cut(this._target(id, gain, hard, KITS[from.kit].cat, fx, t, RING_SEC * len), t, until)); return; }
     const def = DRUM_BY_ID[from.id];
     if (!def) return; // Sample noch nicht geladen
@@ -365,22 +373,27 @@ export class Sound {
 
   // Wie viel schneller muss eine Klang-Datei laufen, damit sie in fit Sekunden passt? Die Stille an ihrem Ende zählt nicht mit.
   _pace(id, tune, smp, fit) {
-    if (!fit) return 1;
+    return fit ? this._natural(id, tune, smp) / fit : 1;
+  }
+
+  // So viele Sekunden dauert eine Klang-Datei ungestaucht, ohne die Stille an ihrem Ende.
+  _natural(id, tune, smp) {
     const { tune: all } = sourceOf(id, tune);
-    return (waveOf(id, tune)?.seconds ?? (smp.duration * Math.min(1, lengthFactor(all))) / pitchFactor(all)) / fit;
+    return waveOf(id, tune)?.seconds ?? (smp.duration * Math.min(1, lengthFactor(all))) / pitchFactor(all);
   }
 
   // Sound aus dem Baukasten. Ein neuer Schlag schneidet den vorigen vom selben Sound ab, sonst werden lange Kicks matschig.
-  // dur: Länge des Tons, nur bei Synths. Die klingen natürlich aus. pace: siehe renderKit().
-  _kit(ctx, t, id, { kit, params }, pitch, len, to, dur, pace) {
+  // dur: Länge des Tons, nur bei Synths. Die klingen natürlich aus. pace: siehe renderKit(). gone: so viele Sekunden vom Anfang weglassen.
+  _kit(ctx, t, id, { kit, params }, pitch, len, to, dur, pace, gone = 0) {
     const before = this.kitTails[id];
     if (!playsNotes(kit) && before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
     const src = ctx.createBufferSource();
     src.buffer = this._kitBuffer(ctx, kit, params, pitch, len, dur, pace);
+    if (gone >= src.buffer.duration) return;
     const gain = ctx.createGain();
     src.connect(gain).connect(to);
-    src.start(t);
-    const end = t + src.buffer.duration;
+    src.start(t, gone);
+    const end = t + src.buffer.duration - gone;
     this.kitTails[id] = { gain, start: t, end };
     if (KITS[kit].cat !== 'hat') return;
     // Wie bei den eingebauten: Kurze Hi-Hats schneiden offene ab. Noch längere sind Becken, die klingen durch.
@@ -433,9 +446,12 @@ export class Sound {
 
   // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden. until: siehe play().
   // fit: ein Ton, der sonst so viele Sekunden lang wäre, wird in dur gestaucht (oder gezogen). Alles darin läuft schneller, die Tonhöhe bleibt.
-  playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, fit = undefined) {
+  // skip: so viele Sekunden fehlen am Anfang, gezählt wie bei fit im eigenen Tempo des Tons. dur und fit zählen nur, was davon übrig ist.
+  playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, fit = undefined, skip = 0) {
     const ctx = this.ensure();
     const from = sourceOf(soundId, tune);
+    const heard = { dur, fit }, whole = behind(dur, fit, skip), { gone } = whole;
+    ({ dur, fit } = whole);
     const { stretch, pace, full, all } = fitted(dur, lengthFactor(from.tune), fit);
     const syn = SYNTH_BY_ID[from.id];
     // Selbst gebaut oder ein eingebauter, der im Baukasten gemacht ist.
@@ -445,13 +461,34 @@ export class Sound {
       const start = Math.max(time ?? ctx.currentTime, ctx.currentTime);
       // Auf Millisekunden gerundet, damit gleich lange Töne nur einmal ausgerechnet werden.
       const sec = fit ? full : Math.max(0.05, Math.round(dur * 1000) / 1000);
-      this._kit(ctx, start, soundId, { kit, params }, pitch, stretch, this._cut(this._target(soundId, gain, from.tune?.hard, KITS[kit].cat, fx, start, fit ? all : (sec + RING_SEC) * stretch), start, until), sec, fit && pace);
+      this._kit(ctx, start, soundId, { kit, params }, pitch, stretch, this._cut(this._target(soundId, gain, from.tune?.hard, KITS[kit].cat, fx, start, (fit ? all : (sec + RING_SEC) * stretch) - gone), start, until, gone > 0), sec, fit && pace, gone);
       return;
     }
     if (!syn) return;
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
+    const to = this._cut(this._target(soundId, gain, from.tune?.hard, syn.type, fx, t, all - gone), t, until, gone > 0);
+    if (gone) {
+      if (this.unheard) return;
+      // Ist er noch nicht ausgerechnet, kommt er etwas später dazu, aber an der richtigen Stelle.
+      const play = (buffer) => {
+        const src = ctx.createBufferSource(), late = Math.max(0, ctx.currentTime - t);
+        if (late >= buffer.duration) return;
+        src.buffer = buffer;
+        src.connect(to);
+        src.start(t + late, late);
+      };
+      const tail = this._tail(from, p, heard.dur, heard.fit, skip);
+      if (tail.buffer) play(tail.buffer); else tail.ready.then(play);
+      return;
+    }
+    this._synth(ctx, t, from, p, { stretch, pace, full }, to);
+  }
+
+  // Eingebauter Synth, der live gespielt wird. Die Zeiten kommen aus fitted().
+  _synth(ctx, t, from, p, { stretch, pace, full }, to) {
+    const syn = SYNTH_BY_ID[from.id];
     const f = syn.root * Math.pow(2, p / 12) * pitchFactor(from.tune);
-    this.dest = this._cut(this._target(soundId, gain, from.tune?.hard, syn.type, fx, t, all), t, until);
+    this.dest = to;
     const len = Math.max(0.05, full * stretch);
     if (syn.engine) {
       const params = tuneParams('synth', syn.params, 1, stretch);
@@ -459,16 +496,56 @@ export class Sound {
     } else this['_syn_' + from.id](ctx, t, f, len, pace, full * pace - len, stretch);
   }
 
+  // Ein live gespielter Synth kann nicht mittendrin anfangen. Fehlt sein Anfang, wird er einmal ganz ausgerechnet und nur der Rest behalten.
+  // Gibt { buffer, ready } zurück. buffer fehlt, solange noch gerechnet wird.
+  _tail(from, p, heard, heardFit, skip) {
+    const rate = this.ctx.sampleRate;
+    const key = JSON.stringify([from, p, Math.round(heard * 1e4), heardFit, skip, rate]);
+    let tail = this.tails.get(key);
+    if (tail) { this.tails.delete(key); this.tails.set(key, tail); return tail; }
+    const { dur, fit, gone } = behind(heard, heardFit, skip);
+    const times = fitted(dur, lengthFactor(from.tune), fit), first = Math.round(gone * rate);
+    // Hinter dem Raster klingt auch ein sehr langsamer Ton in normalem Tempo aus.
+    const sec = Math.max(gone + 0.05, Math.min(times.all, (dur + RING_SEC) * Math.max(1, times.stretch / times.pace)));
+    const s = new Sound(), ctx = new OfflineAudioContext(1, Math.ceil(sec * rate), rate);
+    s.setupDry(ctx);
+    s._synth(ctx, 0, from, p, times, ctx.destination);
+    tail = { seconds: sec - gone };
+    tail.ready = ctx.startRendering().then((all) => {
+      const buffer = ctx.createBuffer(1, all.length - first, rate);
+      buffer.copyToChannel(all.getChannelData(0).subarray(first), 0);
+      return (tail.buffer = buffer);
+    });
+    this.tails.set(key, tail);
+    if (!(this.ctx instanceof OfflineAudioContext)) {
+      let seconds = 0;
+      for (const x of this.tails.values()) seconds += x.seconds;
+      for (const [old, x] of this.tails) {
+        if (seconds <= KIT_SECONDS || old === key) break;
+        this.tails.delete(old);
+        seconds -= x.seconds;
+      }
+    }
+    return tail;
+  }
+
+  // Einen Ton, dessen Anfang fehlt, schon vor dem Spielen ausrechnen. Fertig, wenn das Promise fertig ist. Parameter wie bei playNote().
+  async prepareNote(id, p, dur, tune, fit, skip) {
+    const from = sourceOf(id, tune), syn = SYNTH_BY_ID[from.id];
+    if (skip && syn && !from.kit && !syn.kit) await this._tail(from, p, dur, fit, skip).ready;
+  }
+
   // Bis wann ein Schlag oder Ton mit seinen Effekten höchstens zu hören ist. Parameter wie bei play() und playNote().
-  hitEnd(id, time, tune, fx, until = Infinity, skip = 0, fit = undefined) {
+  hitEnd(id, time, tune, fx, until = Infinity, skip = 0, fit = undefined, head = 0) {
     const from = sourceOf(id, tune), len = lengthFactor(from.tune), smp = this.sampleBuffers[from.id];
-    const sec = smp ? (smp.duration * Math.min(1, len)) / pitchFactor(from.tune) / this._pace(id, tune, smp, fit) - skip : skip ? 0 : RING_SEC * len;
+    const sec = smp ? ((smp.duration * Math.min(1, len)) / pitchFactor(from.tune) - head * this._natural(id, tune, smp)) / this._pace(id, tune, smp, fit) - skip : skip ? 0 : RING_SEC * len;
     return sec > 0 ? Math.min(time + sec, until) + CUT_SEC + sendSeconds(fx, this.tempo) : time;
   }
 
-  noteEnd(id, dur, time, tune, fx, until = Infinity, fit = undefined) {
-    const { all } = fitted(dur, lengthFactor(sourceOf(id, tune).tune), fit);
-    return Math.min(time + all, until) + CUT_SEC + sendSeconds(fx, this.tempo);
+  noteEnd(id, dur, time, tune, fx, until = Infinity, fit = undefined, skip = 0) {
+    const whole = behind(dur, fit, skip);
+    const { all } = fitted(whole.dur, lengthFactor(sourceOf(id, tune).tune), whole.fit);
+    return Math.min(time + all - whole.gone, until) + CUT_SEC + sendSeconds(fx, this.tempo);
   }
 
   // ---------- Bass und Synth ----------
@@ -1040,11 +1117,21 @@ const HARDNESS = {
 // Rauschen wird beim Höherstellen nur halb so weit verschoben, sonst wäre es schnell unhörbar hoch.
 const brighter = (freq, pitch) => Math.min(16000, freq * Math.sqrt(pitch));
 
+// So viel mal so lange dauert ein gestauchter Ton (über 1 = langsamer).
+const paceOf = (dur, fit) => (fit ? Math.max(1 / 64, Math.min(256, Math.max(0.05, dur) / fit)) : 1);
+
+// Der ganze Ton, von dem am Anfang skip fehlt und dur übrig ist. gone: So viele Sekunden davon sind beim Einsatz schon vorbei.
+function behind(dur, fit, skip) {
+  if (!skip) return { dur, fit, gone: 0 };
+  const gone = skip * paceOf(dur, fit);
+  return { dur: dur + gone, fit: fit && fit + skip, gone };
+}
+
 // Länge und Geschwindigkeit eines Tons: full Sekunden im Raster, der Ton selbst wird um stretch verlängert. all: so lange klingt er höchstens.
 // Gestaucht (fit) wird alles zusammen langsamer oder schneller, auch das Ausklingen hinter dem Ton. So bleibt der Verlauf im Raster derselbe.
 function fitted(dur, stretch, fit) {
   if (!fit) return { stretch, pace: 1, full: dur, all: (dur + RING_SEC) * stretch };
-  const pace = Math.max(1 / 64, Math.min(256, Math.max(0.05, dur) / fit)), slow = stretch * pace;
+  const pace = paceOf(dur, fit), slow = stretch * pace;
   return { stretch: slow, pace, full: fit, all: fit * slow + RING_SEC * Math.max(1, slow) };
 }
 

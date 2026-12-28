@@ -290,7 +290,7 @@ export class Editor {
     this.fitAtEdge = localStorage.getItem(FIT_KEY) === '1';
     this.sizeModes = [...r.querySelectorAll('.ed-size')];
     for (const box of this.sizeModes) {
-      box.title = 'Was passiert, wenn du am rechten Rand eines Sounds ziehst:\nAbschneiden: Er hört dort einfach auf. Ein gestauchter bleibt so schnell, wie er ist.\nStauchen: Was du vom Sound siehst, passt ganz hinein und läuft dafür schneller (oder langsamer). Töne behalten ihre Tonhöhe, Klang-Dateien werden höher.\nShift gedrückt halten: solange gilt der andere Modus.';
+      box.title = 'Was passiert, wenn du am linken oder rechten Rand eines Sounds ziehst:\nAbschneiden: Er hört dort einfach auf. Ein gestauchter bleibt so schnell, wie er ist.\nStauchen: Was du vom Sound siehst, passt ganz hinein und läuft dafür schneller (oder langsamer). Töne behalten ihre Tonhöhe, Klang-Dateien werden höher.\nShift gedrückt halten: solange gilt der andere Modus.';
       box.innerHTML = `<span>Am Rand ziehen</span><span class="size-modes">${SIZE_MODES}</span>`;
       for (const btn of box.querySelectorAll('button')) btn.addEventListener('click', () => {
         this.fitAtEdge = !!btn.dataset.fit;
@@ -1250,17 +1250,22 @@ export class Editor {
             this._eraseNote(p, s);
           }
           if (e.button) return;
-          const end = this._noteEndAt(p, s, cell, e.clientX);
-          if (!end) { this._notePress(p, s, e); return; }
+          const end = this._noteEndAt(p, s, cell, e.clientX), note = end || this._noteStartAt(p, s, cell, e.clientX);
+          if (!note) { this._notePress(p, s, e); return; }
           this._stopPhrase();
-          this._startResize({ note: end, s: end.s, len: end.len, fit: end.fit, part: end.fit || end.len * stepSeconds(this.song), shift: e.shiftKey }, e.clientX);
+          this._startResize({ note, left: !end, s: note.s, len: note.len, fit: note.fit, skip: note.skip, part: note.fit || note.len * stepSeconds(this.song), shift: e.shiftKey }, e.clientX);
         });
-        const atEnd = (note) => {
-          cell.classList.toggle('at-end', !!note);
-          for (const [n, { el }] of this.blocks) el.classList.toggle('at-end', n === note);
+        const atEdge = (end, start) => {
+          for (const [name, note] of [['at-end', end], ['at-start', start]]) {
+            cell.classList.toggle(name, !!note);
+            for (const [n, { el }] of this.blocks) el.classList.toggle(name, n === note);
+          }
         };
-        cell.addEventListener('pointermove', (e) => atEnd(this._noteEndAt(p, s, cell, e.clientX)));
-        cell.addEventListener('pointerleave', () => atEnd(null));
+        cell.addEventListener('pointermove', (e) => {
+          const end = this._noteEndAt(p, s, cell, e.clientX);
+          atEdge(end, end ? null : this._noteStartAt(p, s, cell, e.clientX));
+        });
+        cell.addEventListener('pointerleave', () => atEdge(null, null));
         row.appendChild(cell);
         rowCells.push(cell);
       }
@@ -1756,15 +1761,22 @@ export class Editor {
     return off <= Math.min(12, width * 0.35, (end(note) - note.s) * width * 0.5) && off >= -5 ? note : null;
   }
 
+  // Dasselbe für seinen linken Rand.
+  _noteStartAt(p, s, cell, x) {
+    const note = this.baustein.notes.find((n) => n.sound === this.curSound && n.p === p && n.s === s);
+    const off = x - cell.getBoundingClientRect().left;
+    return note && off <= Math.min(10, this._cellWidth() * 0.25 * Math.min(1, note.len)) ? note : null;
+  }
+
   // Bis zu welchem Step kann dieser Ton klingen? Schluss ist, wo dieselbe Tonhöhe neu angeschlagen wird.
   _roomFor(note, p = note.p) {
     return this.baustein.notes.reduce((m, n) => (n !== note && n.sound === note.sound && n.p === p && n.s > note.s ? Math.min(m, n.s) : m), Infinity);
   }
 
-  // Am Ende eines Tons oder einer Klang-Datei gezogen. d: { note oder id, s, und wie er vorher war: len, fit (wie im Baustein gespeichert),
+  // Am Rand eines Tons oder einer Klang-Datei gezogen. d: { note oder id, left: am linken Rand, s, und wie er vorher war: len, fit, skip (wie im Baustein gespeichert),
   // part: was dann im Raster zu sehen ist, als fit geschrieben }.
   _startResize(d, x) {
-    this.noteResize = { ...d, x, moved: false };
+    this.noteResize = { ...d, x, end: d.s + d.len, moved: false };
     this.root.classList.add('resizing');
   }
 
@@ -1779,6 +1791,18 @@ export class Editor {
     if (!d.moved && Math.abs(e.clientX - d.x) < 3) return; // nur geklickt
     const cells = this.noteCells[0] || this.drumCells[0], width = this._cellWidth();
     const right = (s) => cells[s].getBoundingClientRect().right;
+    if (d.left) {
+      // Der Anfang springt von Step zu Step, das Ende bleibt stehen.
+      const [min, max] = this._startRoom(d), left = (at) => Math.abs(cells[at].getBoundingClientRect().left - e.clientX);
+      let to = min;
+      for (let at = min; at <= max; at++) if (left(at) < left(to)) to = at;
+      d.moved = true;
+      d.last = { clientX: e.clientX };
+      if (d.id) this._sizeHit(d.id, d.s, d.end - to, this.fitNow, d, to);
+      else this._sizeNotes([d.note], d.end - to, this.fitNow, d, to);
+      d.s = to;
+      return;
+    }
     let s = d.s;
     while (s < b.steps - 1 && right(s) < e.clientX) s++;
     const off = (e.clientX - right(s)) / width;
@@ -1794,6 +1818,35 @@ export class Editor {
     else this._sizeNotes([d.note], len, this.fitNow, d);
   }
 
+  // Auf welchen Steps darf der gezogene Sound anfangen? Beim Abschneiden nicht weiter links, als er Anfang hat, und nie auf dem davor oder danach.
+  _startRoom({ note, id, s: at, end, len, part, skip = 0 }) {
+    const b = this.baustein;
+    let min = 0, max = Math.min(b.steps, Math.ceil(end - 1e-3)) - 1;
+    if (note) {
+      for (const n of b.notes) if (n !== note && n.sound === note.sound && n.p === note.p && n.s < at) min = Math.max(min, Math.ceil(n.s + n.len - 1e-3));
+    } else {
+      b.pattern[id].forEach((on, s) => {
+        if (on && s < at) min = Math.max(min, s + 1);
+        if (on && s > at) max = Math.min(max, s - 1);
+      });
+    }
+    if (!this.fitNow) min = Math.max(min, Math.ceil(end - len * (1 + skip / part) - 1e-3));
+    return [Math.min(min, max), max];
+  }
+
+  // Was vom Sound übrig ist, wenn er statt from.len jetzt len Steps lang ist: { fit, skip }, wie im Baustein gespeichert.
+  // Gestaucht steckt alles darin, was vorher zu sehen war. Abgeschnitten läuft er so schnell wie vorher, am linken Rand fehlt dann mehr oder weniger vom Anfang.
+  _cutTo(from, len, fit) {
+    const part = fit ? from.part : (from.part * len) / from.len;
+    return { part, fit: fit || from.fit ? part : 0, skip: (from.skip || 0) + (from.left ? from.part - part : 0) };
+  }
+
+  // Wandert der Anfang eines Sounds, ziehen Markierung und offene Regler mit.
+  _followStart(id, from, to) {
+    const t = this.tuning;
+    if (t?.id === id && t.step === from) t.step = to;
+  }
+
   _stopResize() {
     this.noteResize = null;
     this.root.classList.remove('resizing');
@@ -1801,35 +1854,59 @@ export class Editor {
 
   // Neue Länge für Töne. from: beim Ziehen am Rand der Stand davor (siehe _startResize). Dann staucht fit genau das, was vom Ton zu sehen war,
   // und ohne fit läuft ein schon gestauchter weiter so schnell wie vorher. Ohne from geht es um den ganzen Ton in seinem eigenen Tempo.
-  _sizeNotes(notes, len, fit, from) {
+  // s: neuer Anfang, wenn am linken Rand gezogen wurde.
+  _sizeNotes(notes, len, fit, from, s) {
     for (const n of notes) {
-      const full = from?.part ?? this._fullSec(n);
+      const full = this._fullSec(n);
+      if (s !== undefined && s !== n.s) {
+        if (this.noteSel.delete(noteKey(n))) this.noteSel.add(noteKey({ ...n, s }));
+        this._followStart(n.sound, n.s, s);
+        n.s = s;
+      }
       n.len = Math.min(len, this._roomFor(n) - n.s);
-      if (fit) n.fit = full;
-      else if (from?.fit) n.fit = (from.fit * n.len) / from.len;
-      else delete n.fit;
+      const now = from ? this._cutTo(from, n.len, fit) : { fit: fit && full, skip: n.skip };
+      if (now.fit) n.fit = now.fit; else delete n.fit;
+      if (now.skip > 5e-4) n.skip = now.skip; else delete n.skip;
     }
     this._notesChanged(notes);
   }
 
   // Dasselbe für einen Schlag mit einer Klang-Datei. Abgeschnitten kann er nicht länger werden als die Datei.
-  _sizeHit(id, s, len, fit, from) {
+  _sizeHit(id, s, len, fit, from, to = s) {
     const b = this.baustein, own = (b.hitSizes[id] ||= {});
     const whole = waveOf(id, hitTune(b, id, s))?.seconds / stepSeconds(this.song);
-    if (fit) own[s] = { len, fit: from?.part ?? own[s]?.fit ?? 1 };
-    else if (from?.fit) {
-      const most = from.len / from.fit; // so lang wäre die ganze Datei in diesem Tempo
-      own[s] = { len: Math.min(len, most), fit: Math.min(1, len / most) };
-    } else if (len < whole - 1e-3) own[s] = { len };
-    else delete own[s];
+    const old = own[s], rest = 1 - ((from || old)?.skip || 0); // so viel der Datei ist hinter ihrem Anfang noch da
+    let now;
+    if (from) {
+      // Länger als bis zum Ende der Datei geht nur gestaucht.
+      if (!fit && !from.left) len = Math.min(len, (from.len * rest) / from.part);
+      now = this._cutTo(from, len, fit);
+    } else {
+      if (!fit) len = Math.min(len, whole * rest);
+      now = { part: len / whole, fit: fit && (old?.fit ?? rest), skip: old?.skip };
+    }
+    if (!now.fit && !(now.skip > 1e-4) && !(now.part < 1 - 1e-4)) delete own[s];
+    else own[s] = { len, ...(now.fit && { fit: now.fit }), ...(now.skip > 1e-4 && { skip: now.skip }) };
+    if (to !== s) {
+      const [size, tune, fx] = [own, b.hitTunes[id], b.hitFx[id]].map((x) => x?.[s]), on = b.pattern[id][s];
+      this._putHit(b, id, s, 0, {});
+      this._putHit(b, id, to, on, { hitTunes: tune, hitFx: fx, hitSizes: size });
+      if (this.hitSel.delete(hitKey(id, s))) this.hitSel.add(hitKey(id, to));
+      this._followStart(id, s, to);
+    }
     normalize(b);
     resolveAll(this.song);
+    if (to !== s) {
+      this._paintHits();
+      this._paintTuneHits();
+      this._paintFx();
+    }
     this._blocksSoon();
     this.onChange();
   }
 
   // So viele Sekunden dauert der ganze Sound eines Tons. Wurde er schon länger gezogen, zählt das.
-  _fullSec(n) { return n.fit || Math.max(n.len * stepSeconds(this.song), this.fullSec[n.sound] ?? NOTE_SEC); }
+  _fullSec(n) { return n.fit || Math.max(n.len * stepSeconds(this.song), (this.fullSec[n.sound] ?? NOTE_SEC) - (n.skip || 0)); }
 
   // Die Länge im Raster, samt Ausklingen darin.
   _noteText(n) {
@@ -1845,13 +1922,19 @@ export class Editor {
       return {
         get: () => {
           const [n] = this._tunedNotes();
-          return n && { sec: n.len * one, fit: !!n.fit, text: `${text(n.len)}${n.fit ? ` · ${this._noteText(n).split(' · ')[1]} so schnell` : ''}` };
+          return n && { sec: n.len * one, fit: !!n.fit, skip: n.skip, text: `${text(n.len)}${n.fit ? ` · ${this._noteText(n).split(' · ')[1]} so schnell` : ''}` };
         },
         set: (sec, fit) => {
           const notes = this._tunedNotes();
           if (!notes.length) return;
           const len = sec === undefined ? notes[0].len : sec / one; // beim Umschalten bleibt der Ton im Raster, wie er ist
           this._sizeNotes(notes, Math.max(MIN_SEC / one, len), fit);
+        },
+        // Gestaucht passt der Anfang mit in dieselbe Länge, sonst fängt der Ton einfach wieder vorn an.
+        whole: () => {
+          const notes = this._tunedNotes();
+          for (const n of notes) { if (n.fit && n.skip) n.fit += n.skip; delete n.skip; }
+          this._notesChanged(notes);
         },
       };
     }
@@ -1861,9 +1944,16 @@ export class Editor {
     return {
       get: () => {
         const { speed } = shown(), fit = !!speed;
-        return b.pattern[id][step] && { sec: now(), fit, text: `${text(now() / one)}${fit ? ` · ${paceText(speed)} so schnell` : ''}` };
+        return b.pattern[id][step] && { sec: now(), fit, skip: b.hitSizes[id]?.[step]?.skip, text: `${text(now() / one)}${fit ? ` · ${paceText(speed)} so schnell` : ''}` };
       },
       set: (sec = now(), fit) => this._sizeHit(id, step, Math.max(MIN_SEC, sec) / one, fit),
+      whole: () => {
+        const size = b.hitSizes[id]?.[step], sec = now();
+        if (!size) return;
+        if (size.fit) size.fit += size.skip || 0;
+        delete size.skip;
+        this._sizeHit(id, step, sec / one, !!size.fit);
+      },
     };
   }
 
@@ -1901,7 +1991,7 @@ export class Editor {
 
   _paintBlocks() {
     const b = this.baustein, one = stepSeconds(this.song);
-    const atEnd = [...this.blocks].find(([, { el }]) => el.classList.contains('at-end'))?.[0];
+    const [atEnd, atStart] = ['at-end', 'at-start'].map((name) => [...this.blocks].find(([, { el }]) => el.classList.contains(name))?.[0]);
     for (const old of this.root.querySelectorAll('.sound-block')) old.remove();
     this.blocks.clear();
     this.hitBlocks.clear();
@@ -1911,6 +2001,7 @@ export class Editor {
       if (!row?.[n.s]) continue;
       const block = soundBlock({ s: n.s, len: n.len, steps: b.steps, text: this._noteText(n), level: noteLevel(n) });
       block.el.classList.toggle('at-end', n === atEnd);
+      block.el.classList.toggle('at-start', n === atStart);
       row[n.s].parentElement.appendChild(block.el);
       this.blocks.set(n, block);
       this._shape(n).then(block.draw);
@@ -1929,23 +2020,25 @@ export class Editor {
         const text = secondsText(wave.seconds) + (wave.speed ? ` · ${paceText(wave.speed)}` : '');
         const { el, draw } = soundBlock({ s, len, steps: b.steps, text });
         draw(Array.from({ length: count }, (_, k) => wave.level((k / count) * wave.seconds, ((k + 1) / count) * wave.seconds)));
-        const grip = document.createElement('i');
-        grip.className = 'sound-block-grip';
-        grip.title = `${inst.name}: ${text}. Ziehen: kürzer oder länger`;
         const erase = () => this._set(inst, s, 0, false);
-        grip.addEventListener('contextmenu', (e) => this._eraseMenu(e, erase));
-        grip.addEventListener('pointerdown', (e) => {
-          e.preventDefault();
-          grip.releasePointerCapture?.(e.pointerId);
-          if (e.button === 2) {
-            this._startErase();
-            this.paint = 0;
-            erase();
-          }
-          if (e.button) return;
-          this._startResize({ id: inst.id, s, len, fit: size?.fit, part: size?.fit || (len * one) / waveOf(inst.id, tune).seconds, shift: e.shiftKey }, e.clientX);
-        });
-        el.appendChild(grip);
+        for (const left of [true, false]) {
+          const grip = document.createElement('i');
+          grip.className = `sound-block-grip ${left ? 'left' : 'right'}`;
+          grip.title = `${inst.name}: ${text}. Ziehen: ${left ? 'vorn abschneiden' : 'kürzer oder länger'}`;
+          grip.addEventListener('contextmenu', (e) => this._eraseMenu(e, erase));
+          grip.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            grip.releasePointerCapture?.(e.pointerId);
+            if (e.button === 2) {
+              this._startErase();
+              this.paint = 0;
+              erase();
+            }
+            if (e.button) return;
+            this._startResize({ id: inst.id, left, s, len, fit: size?.fit, skip: size?.skip, part: size?.fit || (len * one) / waveOf(inst.id, tune).seconds, shift: e.shiftKey }, e.clientX);
+          });
+          el.appendChild(grip);
+        }
         cell.parentElement.appendChild(el);
         this.hitBlocks.set(hitKey(inst.id, s), el);
         this._showHitMark(cell, inst.id, s);
@@ -1958,12 +2051,12 @@ export class Editor {
   // Audio-Kurve eines Tons, einmal ausgerechnet. Immer nur eine zur Zeit, und nicht mehr, wenn sie inzwischen niemand braucht.
   _shape(n) {
     const tune = noteTune(this.baustein, n), dur = Math.round(n.len * stepSeconds(this.song) * 1e4) / 1e4;
-    const key = JSON.stringify([sourceOf(n.sound, tune), n.p, dur, n.fit]);
+    const key = JSON.stringify([sourceOf(n.sound, tune), n.p, dur, n.fit, n.skip]);
     if (!this.shapes.has(key)) {
       if (this.shapes.size > 300) this.shapes.clear();
-      const { sound, p, fit, len } = n;
+      const { sound, p, fit, len, skip } = n;
       const shape = (this.shaping || Promise.resolve()).then(() => {
-        if (this.wanted.has(key)) return this.sound.noteShape(sound, p, dur, tune, fit, pointsFor(len));
+        if (this.wanted.has(key)) return this.sound.noteShape(sound, p, dur, tune, fit, pointsFor(len), skip);
         this.shapes.delete(key);
         return [0];
       });
@@ -2410,19 +2503,19 @@ export class Editor {
   // Gesetzte Töne zusammen anspielen, so wie sie im Baustein klingen.
   _previewNotes(notes) {
     const b = this.baustein;
-    for (const n of notes) this._previewNote(n.p, n.len, noteLevel(n), noteTune(b, n), this._live(noteFx(b, n)), n.sound, n.fit);
+    for (const n of notes) this._previewNote(n.p, n.len, noteLevel(n), noteTune(b, n), this._live(noteFx(b, n)), n.sound, n.fit, n.skip);
   }
 
-  _previewNote(p, steps, level = 1, tune = this.baustein.tunes[this.curSound], fx = this._startFx(), id = this.curSound, fit = undefined) {
+  _previewNote(p, steps, level = 1, tune = this.baustein.tunes[this.curSound], fx = this._startFx(), id = this.curSound, fit = undefined, skip = undefined) {
     const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
-    this.sound.playNote(id, p, steps * sec, undefined, level * soundLevel(this.baustein, id), tune, fx, undefined, fit);
+    this.sound.playNote(id, p, steps * sec, undefined, level * soundLevel(this.baustein, id), tune, fx, undefined, fit, skip);
   }
 
   // Einen gesetzten Schlag anspielen, so wie er im Baustein klingt.
   _previewHit(id, s) {
     const b = this.baustein, size = b.hitSizes[id]?.[s];
     const sec = size && size.len * stepSeconds(this.song);
-    this.sound.play(id, undefined, 1, hitTune(b, id, s), this._live(hitFx(b, id, s)), size && size.fit !== 1 ? this.sound.now + sec : undefined, 0, size?.fit && sec / size.fit);
+    this.sound.play(id, undefined, 1, hitTune(b, id, s), this._live(hitFx(b, id, s)), size && size.fit !== 1 ? this.sound.now + sec : undefined, 0, size?.fit && sec / size.fit, size?.skip);
   }
 
   _set(inst, s, v, audible) {

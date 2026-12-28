@@ -19,12 +19,14 @@ export async function bounceSong(song, sound, { onProgress = () => {}, stopped =
   const rate = live === 48000 ? live : 44100;
   // Ausgerechnete Baukasten-Sounds passen nur zu ihrer Abtastrate.
   const kitBuffers = live === rate ? sound.kitBuffers : new Map();
+  const tails = new Map();
   const newSound = () => {
     const s = new Sound();
     s.setVolumes(song.volumes, song.muted);
     s.tempo = song.tempo;
     s.sampleBuffers = sound.sampleBuffers;
     s.kitBuffers = kitBuffers;
+    s.tails = tails;
     return s;
   };
 
@@ -42,6 +44,7 @@ export async function bounceSong(song, sound, { onProgress = () => {}, stopped =
       const s = newSound();
       s.setupDry(ctx);
       s.out.connect(ctx.destination);
+      await Promise.all(piece.events.map(({ note: n }) => n && s.prepareNote(n.id, n.p, n.dur, n.tune, n.fit, n.skip)));
       for (const e of piece.events) playEvent(s, e, start);
       // Was danach kommt, ist in diesem Stück nicht zu hören, schneidet aber wie beim Abspielen lange Kicks und offene Hi-Hats ab.
       s.unheard = true;
@@ -81,8 +84,8 @@ function songEvents(song, sound) {
   const events = [];
   const add = (event) => { if (event.end > event.time) events.push({ ...event, beat: score.beat }); };
   const score = {
-    play(id, time, gain, tune, fx, until, skip, fit) { add({ time, until, end: sound.hitEnd(id, time, tune, fx, until, skip, fit), hit: { id, gain, tune, fx, skip, fit } }); },
-    playNote(id, p, dur, time, gain, tune, fx, until, fit) { add({ time, until, end: sound.noteEnd(id, dur, time, tune, fx, until, fit), note: { id, p, dur, gain, tune, fx, fit } }); },
+    play(id, time, gain, tune, fx, until, skip, fit, head) { add({ time, until, end: sound.hitEnd(id, time, tune, fx, until, skip, fit, head), hit: { id, gain, tune, fx, skip, fit, head } }); },
+    playNote(id, p, dur, time, gain, tune, fx, until, fit, skip) { add({ time, until, end: sound.noteEnd(id, dur, time, tune, fx, until, fit, skip), note: { id, p, dur, gain, tune, fx, fit, skip } }); },
   };
   const player = new Player(score, song);
   player.mode = 'song';
@@ -94,8 +97,8 @@ function songEvents(song, sound) {
 
 function playEvent(s, { time, until, beat, hit, note }, start) {
   s.beat = { ...beat, at: beat.at - start };
-  if (hit) s.play(hit.id, time - start, hit.gain, hit.tune, hit.fx, until - start, hit.skip, hit.fit);
-  else s.playNote(note.id, note.p, note.dur, time - start, note.gain, note.tune, note.fx, until - start, note.fit);
+  if (hit) s.play(hit.id, time - start, hit.gain, hit.tune, hit.fx, until - start, hit.skip, hit.fit, hit.head);
+  else s.playNote(note.id, note.p, note.dur, time - start, note.gain, note.tune, note.fx, until - start, note.fit, note.skip);
 }
 
 function pieces(events) {
