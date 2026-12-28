@@ -54,7 +54,7 @@ export const STYLES = [
     tricks: [
       { name: 'Kick verschluckt', rows: ['kick_909', 'rumble', 'openhat', 'hat', 'clap_909'], fill: { kick_909: ['x...x...x...x...', 'x...x...x...x...', 'x...x...x...x...', 'x...x...........'] }, text: 'Am Ende von Takt 4 fehlen zwei Kicks. Auf der Eins ist sie wieder da und wirkt doppelt so schwer.' },
       { name: 'Nur die Kick fehlt', rows: ['rumble', 'openhat', 'hat', 'syn_metal'], text: 'Alles läuft weiter, nur ohne Kick. Vier oder acht Takte davon sind die kleinste Pause, die es gibt.' },
-      { name: 'Alle drei Felder', rows: ['kick_909', 'rumble', 'hat', 'syn_metal'], fill: { syn_metal: ['x..x..x..x..x..x', '..x..x..x..x..x.', '.x..x..x..x..x..', 'x..x..x..x..x..x'] }, text: 'Das Metall wandert über den geraden Beat. Ein einfaches Muster, das sich trotzdem ständig verändert.' },
+      { name: 'Drei, drei, zwei', rows: ['kick_909', 'rumble', 'hat', 'syn_metal'], fill: { syn_metal: 'x..x..x.x..x..x.' }, tones: { syn_metal: [0] }, text: 'Das Metall zählt drei, drei, zwei Felder und trifft die Kick bei Beat 1 und 3 wieder. Immer derselbe Ton, dadurch wird es zum Groove statt zur Melodie.' },
     ],
     hear: ['Wie lange läuft der Loop, bis sich überhaupt etwas ändert?', 'Welcher Sound kommt als Nächstes dazu, und nach wie vielen Takten?', 'Was bleibt übrig, wenn die Kick weg ist?'],
     listen: ['Jeff Mills The Bells', 'I Hate Models Daydream', 'Rebekah hard techno set'],

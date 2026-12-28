@@ -3209,6 +3209,104 @@ export const CHECKS = {
     assert.deepEqual(await hits(), [...beats, ...beats.map((s) => s + 96)], 'Kopieren über den sichtbaren Bereich hinaus geht nicht');
   },
 
+  'Muster am Griff nach rechts weiterziehen': async (page) => {
+    await synthBaustein(page, 'Rave-Stab');
+    for (const name of ['Kick', 'Clap']) {
+      await page.click('.ed-add-btn');
+      await press(page, name, '.ed-adds');
+    }
+    await page.select('.ed-len select', '32');
+    await page.setViewport({ width: 1500, height: 1500 });
+    await scrolled(page);
+    const hit = (row, s) => `.ed-drums .ed-row:nth-child(${row + 1}) .cell:nth-child(${s + 2})`;
+    const note = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    const at = async (sel, fy = 0.4) => { const c = await (await page.$(sel)).boundingBox(); return [c.x + c.width * 0.4, c.y + c.height * fy]; };
+    const grab = async () => {
+      await page.waitForSelector('.fill-grip');
+      const g = await (await page.$('.fill-grip')).boundingBox();
+      return [g.x + g.width / 2, g.y + g.height / 2];
+    };
+    // Zieht am Griff bis zu diesem Kästchen.
+    const pull = async (to) => {
+      await page.mouse.move(...await grab());
+      await page.mouse.down();
+      await page.mouse.move(...await at(to), { steps: 12 });
+      await page.mouse.up();
+      await scrolled(page);
+    };
+    const box = async (from, to) => {
+      await page.keyboard.down('Shift');
+      await page.mouse.move(...await at(from));
+      await page.mouse.down();
+      await page.mouse.move(...await at(to, 0.8), { steps: 10 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+    };
+    const row = async (id) => ((await savedBaustein(page)).pattern[id] || []).flatMap((v, s) => (v ? [s] : []));
+    const every = (gap, to, from = 0) => Array.from({ length: Math.floor((to - from) / gap) + 1 }, (_, i) => from + i * gap);
+
+    // Zwei Schläge setzen, ohne sie auszuwählen, und den Rest ziehen.
+    assert.equal(await page.$('.fill-grip'), null);
+    await page.click(hit(1, 0));
+    await page.click(hit(1, 2));
+    await pull(hit(1, 21));
+    assert.deepEqual(await row('kick'), every(2, 20), 'gleiche Abstände gehen nicht weiter');
+    assert.equal(await page.$('.ed-drums .cell.marked'), null);
+    await ctrl(page, 'z');
+    assert.deepEqual(await row('kick'), [0, 2], 'Weiterziehen ist nicht ein Schritt');
+
+    // Zurückziehen nimmt wieder weg, Esc bricht ab.
+    await page.mouse.move(...await at(hit(1, 5)));
+    await page.mouse.move(...await grab());
+    await page.mouse.down();
+    await page.mouse.move(...await at(hit(1, 30)), { steps: 10 });
+    await page.mouse.move(...await at(hit(1, 8)), { steps: 10 });
+    assert.deepEqual(await row('kick'), every(2, 8));
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual(await row('kick'), [0, 2], 'Esc bricht nicht ab');
+
+    // Doppelklick füllt bis zum Ende. Danach ist kein Platz mehr, also auch kein Griff.
+    await page.mouse.move(...await at(hit(1, 6)));
+    await page.mouse.click(...await grab(), { count: 2 });
+    assert.deepEqual(await row('kick'), every(2, 30));
+    await page.waitForFunction(() => !document.querySelector('.fill-grip'));
+    await ctrl(page, 'z');
+    assert.deepEqual(await row('kick'), [0, 2]);
+
+    // Eine Figur aus einem Takt wiederholt sich jeden Takt, mit Clap und eigener Lautstärke. Was schon da ist, bleibt.
+    await page.click(hit(1, 2), { button: 'right' });
+    for (const s of [4, 8, 10, 12, 19]) await page.click(hit(1, s));
+    await page.click(hit(2, 4));
+    await page.click(hit(1, 10));
+    const bar = await (await page.$('.ed-hit-levels .level:nth-child(12)')).boundingBox();
+    await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height * 0.7);
+    const quieter = (await savedBaustein(page)).hitVolumes.kick[10];
+    assert.ok(quieter < 1);
+    await page.keyboard.press('Escape');
+    await scrolled(page);
+    await box(hit(1, 0), hit(2, 13));
+    await pull(hit(1, 31));
+    const figure = [0, 4, 8, 10, 12];
+    assert.deepEqual(await row('kick'), [...figure, 16, 19, 20, 24, 26, 28], 'die Figur wiederholt sich nicht im Takt');
+    assert.deepEqual(await row('clap'), [4, 20]);
+    assert.deepEqual((await savedBaustein(page)).hitVolumes.kick, { 10: quieter, 26: quieter });
+    assert.equal((await page.$$('.ed-drums .cell.marked')).length, 12, 'die Kopien sind nicht mit ausgewählt');
+
+    // Töne: zwei verschiedene Höhen, einmal ausgewählt.
+    await page.keyboard.press('Escape');
+    await page.select('.ed-new-len select', '2');
+    await page.click(note(4, 0));
+    await page.click(note(6, 2));
+    await scrolled(page);
+    await box(note(4, 0), note(6, 3));
+    await hears(page, 'weitergezogene Töne', async () => { await pull(note(6, 15)); await page.click('.ed-play'); });
+    await page.click('.ed-play');
+    const notes = (await savedBaustein(page)).notes;
+    assert.deepEqual(notes.map((n) => n.s), every(2, 14));
+    assert.ok(notes.every((n, i) => n.len === 2 && n.p === notes[i % 2].p) && notes[0].p !== notes[1].p, JSON.stringify(notes));
+  },
+
   'Kasten über Drums und Töne: beides zusammen ziehen und kopieren': async (page) => {
     await synthBaustein(page, 'Rave-Stab');
     for (const name of ['Kick', 'Clap']) {
@@ -3681,6 +3779,80 @@ export const CHECKS = {
     await page.reload();
     await page.waitForSelector('#sound-list .sound-card');
     await hears(page, 'Gespeicherte Aufnahme', () => page.click('#sound-list .sound-card .card-title'));
+  },
+
+  'Eigene Effekt-Mischung merken und bei anderen Aufnahmen benutzen': async (page) => {
+    const MIX = '.own-mixes', PICK = '.own-mix .btn';
+    const store = async () => {
+      await page.click('#rec .kit-store');
+      await page.waitForFunction(() => !document.querySelector('#rec').open);
+    };
+    const newest = () => page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')).at(-1).fx);
+    const effects = ({ from, to, fadeIn, fadeOut, ...rest }) => rest;
+    const names = () => page.$$eval(PICK, (all) => all.map((b) => b.textContent));
+    const active = () => page.$eval(PICK, (b) => b.classList.contains('active'));
+    const keep = async (name) => {
+      await press(page, 'Mischung merken', MIX);
+      await page.type('.fxmix-form input', name);
+    };
+
+    await record(page, 2500); // das Test-Mikrofon in Chrome piept nur ab und zu
+    assert.ok(await page.$eval('.fxmix-keep', (b) => b.disabled), 'ohne Effekte gibt es nichts zu merken');
+    await press(page, 'Monster', '#rec .kit-starts');
+    // Ein Regler steht anders als bei „Monster“, und der Anfang ist zugeschnitten.
+    await page.focus('.rec-fx .kit-group:nth-child(2) input[type=range]');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    await page.focus('.rec-raw .kit-grip.start');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight', { delay: 20 });
+    // Esc schließt nur das Feld.
+    await keep('Weg');
+    await page.keyboard.press('Escape');
+    assert.ok(await page.$eval('#rec', (d) => d.open) && await page.$eval('.fxmix-form', (f) => f.hidden), 'Esc im Namensfeld');
+    assert.deepEqual(await names(), []);
+    await keep('Meine Stimme');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await names(), ['Meine Stimme']);
+    assert.ok(await active(), 'die gemerkte Mischung ist gerade eingestellt');
+    assert.equal(await page.$eval('#rec .kit-save .kit-name', (i) => i.value), 'Meine Aufnahme', 'der Name der Aufnahme bleibt');
+    await store();
+    const first = await newest();
+    assert.equal(first.drive, 38);
+    assert.ok(first.from > 0);
+
+    // Nach dem Neuladen: neue Aufnahme mit eigenem Zuschnitt, dann ein Klick.
+    await page.reload();
+    await page.waitForSelector('#sound-list .sound-card');
+    await record(page, 2500);
+    assert.ok(!await active());
+    await page.focus('.rec-raw .kit-grip.end');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft', { delay: 20 });
+    const end = Number(await page.$eval('.rec-raw .kit-grip.end', (g) => g.getAttribute('aria-valuenow')));
+    await page.click(PICK);
+    await page.waitForFunction(() => document.querySelector('.rec-out .rec-label').textContent.startsWith('Mit Effekten'));
+    assert.ok(await active());
+    await resultOk(page, 'Eigene Mischung');
+    await hears(page, 'Eigene Mischung', () => page.click('.rec-once'));
+    await store();
+    const second = await newest();
+    assert.deepEqual(effects(second), effects(first), 'genau dieselben Effekte');
+    assert.equal(second.to, end, 'der Zuschnitt bleibt');
+    assert.notEqual(second.from, first.from);
+
+    // Ersetzen, löschen und zurückholen. Fertige Aufnahmen ändern sich dabei nicht.
+    await press(page, 'Edit', '#sound-list');
+    await page.waitForFunction(() => /\d s/.test(document.querySelector('.rec-out .rec-label')?.textContent));
+    await press(page, 'Helium', '#rec .kit-starts');
+    await keep('Meine Stimme');
+    assert.equal(await text(page, '.fxmix-form [type=submit]'), 'Ersetzen');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await names(), ['Meine Stimme']);
+    assert.ok(await active());
+    await page.click('.own-mix .mini-btn');
+    assert.deepEqual(await names(), []);
+    await page.click('.fxmix-back');
+    assert.deepEqual(await names(), ['Meine Stimme']);
+    assert.ok(await active(), 'zurückgeholt mit den neuen Werten');
+    assert.deepEqual(await newest(), second);
   },
 
   'Klang-Datei hochladen': async (page) => {

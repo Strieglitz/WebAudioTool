@@ -3,6 +3,7 @@
 // Gespeicherte Aufnahmen und hochgeladene Klang-Dateien öffnen direkt die zweite. Die Aufnahme selbst wird nie verändert, nur ihre Effekte (fx.js).
 
 import { EFFECTS, FX_PRESETS, cleanFx, fxCut, fxFades, randomFx, renderFx } from './fx.js';
+import { listMixes, mixOf, removeMix, saveMix } from './fx-mixes.js';
 import { fadeCurve } from './dsp.js';
 import { peakOf } from './dsp.js';
 import { drawWave } from './preview.js';
@@ -84,6 +85,7 @@ export class RecPanel {
       this._commit(true);
       return;
     }
+    if (e.key === 'Escape' && e.target.closest?.('.fxmix-form')) { e.preventDefault(); this._mixForm(false); return; } // nur das Feld schließen, nicht das Fenster
     if (e.key !== ' ' || e.target.closest?.(TEXT_KEYS)) return;
     e.preventDefault();
     if (e.repeat) return;
@@ -233,6 +235,7 @@ export class RecPanel {
       <div class="rec-zoom"><span class="muted">Ansicht</span></div>
       <div class="kit-view rec-out"><canvas title="Klicken: anhören"></canvas><span class="rec-label"></span><div class="sound-playhead" hidden></div></div>
       <div class="kit-starts"><span class="muted">Fertige Mischungen</span></div>
+      <div class="kit-starts own-mixes"><span class="muted">Deine Mischungen</span></div>
       <div class="kit-groups rec-fx"></div>
       <form class="kit-save">
         <label>Name <input class="kit-name" type="text" maxlength="${NAME_MAX}" spellcheck="false" autocomplete="off"></label>
@@ -264,13 +267,14 @@ export class RecPanel {
       b.textContent = text;
       b.title = title;
       b.addEventListener('click', onClick);
-      $('.kit-starts').appendChild(b);
+      $('.kit-starts:not(.own-mixes)').appendChild(b);
       return b;
     };
-    const cut = () => ({ from: this.fx.from, to: this.fx.to, fadeIn: this.fx.fadeIn, fadeOut: this.fx.fadeOut });
-    for (const p of FX_PRESETS) button(p.name, p.fx.on.length ? `Effekte wie bei „${p.name}“ einstellen` : 'Alle Effekte aus', () => this._jump({ ...this.fx, ...p.fx, ...cut() }));
+    for (const p of FX_PRESETS) button(p.name, p.fx.on.length ? `Effekte wie bei „${p.name}“ einstellen` : 'Alle Effekte aus', () => this._jump({ ...this.fx, ...p.fx }));
     button('Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', () => this._jump(randomFx(this.fx)));
     this.undoBtn = button('↶ Zurück', 'Letzte Änderung zurücknehmen', () => this._undo());
+    this.lostMix = null;
+    this._paintMixes();
 
     this.cards = EFFECTS.map((e) => this._card(e));
     $('.rec-fx').append(...this.cards.map((c) => c.card));
@@ -301,6 +305,93 @@ export class RecPanel {
     this.opened = JSON.stringify(fx);
     $('.kit-share').addEventListener('click', () => this._share());
     this._apply();
+  }
+
+  // ---------- Eigene Mischungen ----------
+
+  // Alle gemerkten Mischungen als Knöpfe, dahinter „Mischung merken“.
+  _paintMixes() {
+    const row = this.$('.own-mixes');
+    row.replaceChildren(row.firstElementChild);
+    const button = (cls, text, title, onClick) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = cls;
+      b.textContent = text;
+      b.title = title;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    this.mixes = listMixes().map(({ name, fx }) => {
+      const pick = button('btn small', name, `Genau die Effekte von „${name}“ einstellen. Zuschnitt und Fades bleiben, wie sie sind`, () => this._jump({ ...this.fx, ...fx }));
+      const drop = button('mini-btn', '✕', `Mischung „${name}“ löschen. Sounds, die sie schon haben, bleiben, wie sie sind`, () => {
+        removeMix(name);
+        this.lostMix = { name, fx };
+        this._paintMixes();
+      });
+      drop.setAttribute('aria-label', `Mischung „${name}“ löschen`);
+      const box = document.createElement('span');
+      box.className = 'own-mix';
+      box.append(pick, drop);
+      row.appendChild(box);
+      return { pick, sound: soundOf(fx) };
+    });
+    this.keepBtn = button('btn small ghost fxmix-keep', '＋ Mischung merken', 'Die Effekte, die gerade an sind, unter einem Namen merken und bei anderen Aufnahmen wieder auswählen', () => this._mixForm(true));
+    row.append(this.keepBtn, this._mixFormEl());
+    if (this.lostMix) {
+      const { name, fx } = this.lostMix;
+      row.appendChild(button('btn small ghost fxmix-back', `↶ „${name}“ zurückholen`, 'Doch nicht löschen', () => this._keepMix(name, fx)));
+    }
+    this._markMixes();
+  }
+
+  _mixFormEl() {
+    const form = document.createElement('form');
+    form.className = 'fxmix-form';
+    form.hidden = true;
+    form.innerHTML = `<input class="fxmix-name" type="text" maxlength="${NAME_MAX}" spellcheck="false" autocomplete="off" aria-label="Name der Mischung" placeholder="Name der Mischung">
+      <button class="btn small" type="submit">Merken</button>
+      <button class="btn small ghost" type="button">Abbrechen</button>
+      <span class="rec-problem" role="status"></span>`;
+    const [input, ok, cancel] = form.elements;
+    const name = () => input.value.trim();
+    input.addEventListener('input', () => {
+      const known = listMixes().some((m) => m.name === name());
+      ok.textContent = known ? 'Ersetzen' : 'Merken';
+      ok.title = known ? 'Diese Mischung gibt es schon. Sie bekommt die neuen Werte' : '';
+    });
+    cancel.addEventListener('click', () => this._mixForm(false));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!name()) { input.focus(); return; }
+      try { this._keepMix(name(), this.fx); } catch { form.querySelector('.rec-problem').textContent = 'Der Browser hat keinen Platz mehr.'; }
+    });
+    return form;
+  }
+
+  _mixForm(open) {
+    const form = this.$('.fxmix-form');
+    form.reset();
+    form.elements[1].textContent = 'Merken';
+    form.hidden = !open;
+    this.keepBtn.hidden = open;
+    if (open) form.elements[0].focus(); else this.keepBtn.focus();
+  }
+
+  _keepMix(name, fx) {
+    saveMix(name, fx);
+    if (this.lostMix?.name === name) this.lostMix = null;
+    this._paintMixes();
+  }
+
+  // Hervorheben, welche Mischung gerade eingestellt ist. Ohne Effekte gibt es nichts zu merken.
+  _markMixes() {
+    const now = soundOf(this.fx);
+    for (const { pick, sound } of this.mixes) {
+      pick.classList.toggle('active', sound === now);
+      pick.setAttribute('aria-pressed', String(sound === now));
+    }
+    this.keepBtn.disabled = !this.fx.on.length;
   }
 
   // Ein Effekt: Schalter, kurze Erklärung, und erst wenn er an ist seine Regler.
@@ -383,6 +474,7 @@ export class RecPanel {
       }
     }
     this.undoBtn.disabled = !this.history.length;
+    this._markMixes();
     this.$('.rec-plain').hidden = !this.fx.on.length;
     this._draw();
     this.rendered = this._render();
@@ -631,6 +723,12 @@ export class RecPanel {
       this.$('.rec-problem').textContent = err.message;
     } finally { this.saving = false; }
   }
+}
+
+// Was man von einer Mischung hört: nur die Regler der Effekte, die an sind. Zum Vergleichen.
+function soundOf(fx) {
+  const mix = mixOf(fx);
+  return JSON.stringify(EFFECTS.filter((e) => mix.on.includes(e.id)).map((e) => [e.id, ...e.knobs.map((k) => mix[k.key])]));
 }
 
 function sizeCanvas(canvas, w, h) {
