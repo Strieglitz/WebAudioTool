@@ -21,6 +21,7 @@ import { COL_GAP, placeStep, stepColumns } from './step-columns.js';
 import { paceText, pointsFor, secondsText, soundBlock } from './sound-block.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
 import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
+import { resetButton } from './reset-button.js';
 import { cleanTune, combineTunes, lengthFactor, tuneText } from './tune.js';
 import { listLibrary, waveOf } from './samples.js';
 import { byFolder, listFolders } from './sound-folders.js';
@@ -928,13 +929,15 @@ export class Editor {
 
   _renderHitLevels(g) {
     const b = this.baustein;
-    this.hitLevelCells = this._levelRow(g, {
+    ({ cells: this.hitLevelCells, showResets: this.showHitResets } = this._levelRow(g, {
       className: 'ed-hit-levels',
-      title: 'Lautstärke pro Schlag für die Drum, die du zuletzt angeklickt hast. Balken hoch- oder runterziehen: lauter oder leiser. Seitlich weiterziehen: mehrere. Die Linie ist 100 %. Doppelklick: zurück auf 100 %.',
+      title: 'Lautstärke pro Schlag für die Drum, die du zuletzt angeklickt hast. Balken hoch- oder runterziehen: lauter oder leiser. Seitlich weiterziehen: mehrere. Die Linie ist 100 %. ↺ darunter oder Doppelklick: zurück auf 100 %.',
       at: (s) => (b.pattern[this.curDrum]?.[s] ? [s] : []),
+      all: () => Array.from({ length: b.steps }, (_, s) => s).filter((s) => b.pattern[this.curDrum]?.[s]),
+      level: (s) => hitLevel(b, this.curDrum, s),
       set: (steps, v) => this._setHitLevel(this.curDrum, steps, v),
       play: (steps) => { for (const s of steps) this._previewHit(this.curDrum, s); },
-    });
+    }));
     this._paintHitLevels();
   }
 
@@ -964,6 +967,7 @@ export class Editor {
     cell.classList.toggle('on', on);
     cell.style.setProperty('--h', (v / MAX_LEVEL) * 100 + '%');
     cell.title = on ? `Lautstärke dieses Schlags: ${percent(v)}` : '';
+    this.showHitResets();
   }
 
   // Kästchen eines Schlags. Ein Punkt in der Ecke: dieser Schlag hat eigene Klang-Regler. Bunter Streifen unten: eigene Effekte.
@@ -1523,32 +1527,56 @@ export class Editor {
   // Zeile „Lautstärke“ unter dem Ton-Raster: ein Balken pro Ton der gewählten Klangfarbe. Töne, die zusammen anfangen, teilen sich einen.
   // Hoch- oder runterziehen macht den Ton lauter oder leiser, seitlich weiterziehen malt über mehrere Töne.
   _renderLevels(g) {
-    this.levelCells = this._levelRow(g, {
+    ({ cells: this.levelCells, showResets: this.showNoteResets } = this._levelRow(g, {
       className: 'ed-levels', text: 'Volume pro Ton',
-      title: 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Töne, die zusammen anfangen, gehen gemeinsam. Doppelklick: zurück auf 100 %.',
+      title: 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Töne, die zusammen anfangen, gehen gemeinsam. ↺ darunter oder Doppelklick: zurück auf 100 %.',
       at: (s) => this._group(this.curSound, s),
+      all: () => this.baustein.notes.filter((n) => n.sound === this.curSound),
+      level: noteLevel,
       set: (notes, v) => this._setNoteLevel(notes, v),
       play: (notes) => this._previewNotes(notes),
-    });
+    }));
   }
 
   // Zeile mit einem Lautstärke-Balken pro Step, für Töne und für Schläge. at(Step): was dort laut oder leise sein kann (Liste),
-  // set(Liste, Wert), play(Liste): nach dem Loslassen anspielen. Gibt die Balken zurück.
-  _levelRow(g, { className, text = '', title, at, set, play }) {
+  // all(): alles in dieser Zeile, level(Ding): sein Wert, set(Liste, Wert), play(Liste): nach dem Loslassen anspielen.
+  // Gibt die Balken zurück und showResets(): zeigt ↺ unter jedem Balken, der nicht auf 100 % steht, und vorne ↺ für alle.
+  _levelRow(g, { className, text = '', title, at, all, level, set, play }) {
     const row = document.createElement('div');
     row.className = `ed-row level-row ${className}`;
     const label = document.createElement('span');
     label.className = 'ed-label ed-levels-label';
     label.textContent = text;
     label.title = title;
-    row.appendChild(label);
+    const resetAll = resetButton('Alle Volume-Balken', '100 %', () => set(all(), 1));
+    resetAll.el.classList.add('level-reset-all');
+    resetAll.el.textContent = '↺ Alle';
+    resetAll.el.title = 'Alle Balken in dieser Zeile zurück auf 100 %';
+    const head = document.createElement('div');
+    head.className = 'level-head';
+    head.append(label, resetAll.el);
+    row.appendChild(head);
+    const resets = [];
     const cells = Array.from({ length: this.baustein.steps }, (_, s) => {
       const cell = document.createElement('div');
       cell.className = 'level';
       placeStep(cell, s);
+      resets[s] = resetButton('Volume', '100 %', () => set(at(s), 1));
+      resets[s].el.className = 'level-reset';
+      cell.appendChild(resets[s].el);
       row.appendChild(cell);
       return cell;
     });
+    const showResets = () => {
+      const off = (items) => items.some((x) => level(x) !== 1);
+      let last = null; // ein langer Ton geht über mehrere Balken, ↺ steht nur unter dem ersten
+      resets.forEach((back, s) => {
+        const items = at(s);
+        back.show(items[0] !== last && off(items));
+        last = items[0];
+      });
+      resetAll.show(off(all()));
+    };
     let changed = null; // zuletzt verändert, während gezogen wird
     const under = (e) => at(cells.findIndex((c) => e.clientX < c.getBoundingClientRect().right));
     const apply = (e) => {
@@ -1576,7 +1604,7 @@ export class Editor {
       if (e.clientX >= cells[0].getBoundingClientRect().left) set(under(e), 1);
     });
     g.appendChild(row);
-    return cells;
+    return { cells, showResets };
   }
 
   _setNoteLevel(notes, v) {
@@ -1758,6 +1786,7 @@ export class Editor {
       c.style.setProperty('--h', (noteLevel(n) / MAX_LEVEL) * 100 + '%');
       c.title = `Lautstärke ${more ? 'dieser Töne' : 'dieses Tons'}: ${percent(noteLevel(n))}`;
     });
+    this.showNoteResets?.();
     this._paintMarks();
   }
 
