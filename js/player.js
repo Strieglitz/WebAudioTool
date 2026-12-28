@@ -271,8 +271,8 @@ export class Player {
         add(bausteine[clip.baustein], step - clip.start * STEPS_PER_BEAT, speedOf(clip), volumeOf(clip), cut, clip);
       }
       owner = null;
-      // Sound-Ebene: einzelne Schläge direkt im Song.
-      if (!this.solo) for (const inst of INSTRUMENTS) if (this.song.free[inst.id][step]) hitAt(inst.id, 0, 1);
+      // Sound-Ebene: einzelne Schläge direkt im Song. Der Beispiel-Track in der Referenz kennt die eigenen Sounds des offenen Songs nicht.
+      if (!this.solo) for (const inst of INSTRUMENTS) if (this.song.free[inst.id]?.[step]) hitAt(inst.id, 0, 1);
     }
     const sec = this.secPerStep;
     const inBeat = (this.mode === 'clips' ? step % this.clipLoop.len : step) % STEPS_PER_BEAT;

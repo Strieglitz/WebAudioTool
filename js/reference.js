@@ -12,6 +12,7 @@ import { CATEGORIES } from './library.js';
 import { sectionColor } from './sections.js';
 import { STYLES } from './reference-data.js';
 import { CHAPTERS } from './techno-guide-data.js';
+import { RefSong } from './ref-song.js';
 
 const STEPS = 16;
 const BARS = 4; // so viele Takte laufen im Kreis
@@ -63,14 +64,15 @@ function stepScenes({ steps }) {
 }
 
 export class Reference {
-  // onOpen: der Song soll anhalten.
-  constructor({ button: openButton, dialog, onOpen }) {
+  // onOpen: der Song soll anhalten. onOwnSong: den Beispiel-Track als eigenen Song öffnen.
+  constructor({ button: openButton, dialog, onOpen, onOwnSong }) {
     Object.assign(this, { openButton, dialog, onOpen });
     this.sound = new Sound();
     this.player = new Player(this.sound, { tempo: 0 });
+    this.example = new RefSong({ onBack: () => this._show(this.last.get(STYLES)), onOwnSong: () => { dialog.close(); onOwnSong(); } });
     this.player.onStart = this.player.onStop = () => this._paint();
     openButton.addEventListener('click', () => this.toggle());
-    dialog.addEventListener('close', () => this.player.stop());
+    dialog.addEventListener('close', () => { this.player.stop(); this.example.stop(); });
     // Klick neben das Fenster schließt es.
     dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
   }
@@ -87,7 +89,7 @@ export class Reference {
 
   // Tasten, solange die Referenz offen ist. Esc schließt sie von selbst.
   key(e) {
-    if (e.key === ' ') { e.preventDefault(); this._togglePlay(); }
+    if (e.key === ' ') { e.preventDefault(); (this.example.el.isConnected ? this.example : this)._togglePlay(); }
     else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey) this.toggle();
   }
 
@@ -127,8 +129,17 @@ export class Reference {
 
   // ---------- Auswahl ----------
 
+  _showExample() {
+    this.player.stop();
+    this.dialog.style.setProperty('--c', '#e6e9f0');
+    this.dialog.replaceChildren(this._head(), this.example.el);
+    this.dialog.scrollTop = 0;
+    this.example.show();
+  }
+
   _show(style) {
     this.player.stop();
+    this.example.stop();
     this.style = style;
     this.player.song.tempo = style.bpm;
     this.sound.setTempo(style.bpm);
@@ -156,15 +167,18 @@ export class Reference {
 
   // ---------- Anzeige ----------
 
-  _build() {
-    const { style, dialog } = this;
-    dialog.style.setProperty('--c', style.color);
+  _head() {
     const head = el('div', 'kit-head');
-    const close = button('btn ghost small', '✕', () => dialog.close());
+    const close = button('btn ghost small', '✕', () => this.dialog.close());
     close.title = 'Schließen (Esc)';
     close.setAttribute('aria-label', 'Referenz schließen');
     head.append(el('h2', '', 'Referenz: So sind Tracks gebaut'), close);
+    return head;
+  }
 
+  _build() {
+    const { style, dialog } = this;
+    dialog.style.setProperty('--c', style.color);
     const guide = CHAPTERS.includes(style);
     const top = el('div', 'ref-top');
     for (const [name, pages] of [['Techno-Guide', CHAPTERS], ['Stile', STYLES]]) {
@@ -173,6 +187,9 @@ export class Reference {
       b.setAttribute('aria-pressed', String(pages.includes(style)));
       top.append(b);
     }
+    const example = button('btn ref-example', 'Beispiel-Track', () => this._showExample());
+    example.title = 'Ein ganzer Track von Intro bis Outro, jeder Abschnitt erklärt. Zum Anhören und Umbauen.';
+    top.append(example);
     (this.last ||= new Map()).set(guide ? CHAPTERS : STYLES, style);
 
     const tabs = el('div', guide ? 'ref-chapters' : 'ref-tabs');
@@ -199,7 +216,7 @@ export class Reference {
     // Alles, was man anklicken und hören kann, mit seinem Knopf. Der Text dazu steht unter der jeweiligen Gruppe.
     this.scenes = [];
     this.texts = [];
-    const page = [head, top, tabs, el('p', 'ref-text', style.text)];
+    const page = [this._head(), top, tabs, el('p', 'ref-text', style.text)];
     if (style.origin) page.push(el('p', 'ref-origin muted', `${style.range}. Woher: ${style.origin}`));
     page.push(bar);
     if (style.takes) page.push(this._takes('', style.takes, 'Klick eine Fassung an. Läuft der Loop schon, wechselt sie mittendrin.'));
