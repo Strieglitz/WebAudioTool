@@ -11,7 +11,8 @@ const NAME_MAX = 24;
 
 // id, name, color: der Sound. scope: Text, wofür die Regler gelten. before: Regler, die schon darunter liegen (die der Spur bei einem Schlag).
 // hits: Leiste zum Auswählen eines einzelnen Schlags, steht unter der Überschrift.
-// size: { get, set(Sekunden, gestaucht) }, nur bei einem einzelnen Ton oder Schlag mit eigener Länge. get gibt { sec, fit, text } zurück.
+// size: { get, set(Sekunden, gestaucht) }, nur bei einem einzelnen Ton oder Schlag mit eigener Länge. get gibt { sec, fit, skip, text } zurück.
+//   skip: so viele Sekunden fehlen am Anfang. whole(): den Anfang zurückholen.
 // build: { text, title, open } für den Knopf zum Umbauen, nur bei Sounds aus dem Baukasten, Aufnahmen und Klang-Dateien.
 // get/set: die Regler selbst. listen: einmal anspielen. onSave(tune, name): speichern, gibt einen Hinweis-Text zurück.
 export function tunePanel({ size, hits, id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, build, onClose }) {
@@ -28,6 +29,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
         <label title="So lang ist dieser Sound. Kommazahlen gehen auch, unabhängig von den Steps.">Länge
           <input type="number" min="0.05" step="0.01"> s</label>
         <span class="tune-size-text muted"></span>
+        <button class="btn small tune-start" type="button" title="Der Anfang wurde am linken Rand abgeschnitten. Damit fängt der Sound wieder ganz vorn an." hidden>Anfang zurückholen</button>
         <span class="size-modes">
           <button type="button" data-fit="" title="Der Sound läuft in seinem normalen Tempo und hört nach dieser Länge einfach auf.">Abschneiden</button>
           <button type="button" data-fit="1" title="Der ganze Sound passt in diese Länge und läuft dafür schneller (oder langsamer). Töne behalten ihre Tonhöhe, Klang-Dateien werden höher.">Stauchen</button>
@@ -117,7 +119,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
   }
 
   if (size) {
-    const input = $('.tune-size input'), modes = [...el.querySelectorAll('.tune-size button')];
+    const input = $('.tune-size input'), modes = [...el.querySelectorAll('.size-modes button')], whole = $('.tune-start');
     $('.tune-size').hidden = false;
     // Auch von außen: Die Länge kann sich beim Ziehen im Raster oder mit dem Tempo ändern.
     el.showSize = () => {
@@ -125,6 +127,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
       if (!now) return;
       if (document.activeElement !== input) input.value = String(Math.round(now.sec * 1000) / 1000);
       $('.tune-size-text').textContent = `= ${now.text}`;
+      whole.hidden = !now.skip;
       for (const btn of modes) {
         btn.classList.toggle('on', !!btn.dataset.fit === now.fit);
         btn.setAttribute('aria-pressed', String(!!btn.dataset.fit === now.fit));
@@ -138,6 +141,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
     input.addEventListener('blur', () => el.showSize());
     for (const btn of modes) btn.addEventListener('click', () => { btn.blur(); size.set(undefined, !!btn.dataset.fit); listen(false); });
+    whole.addEventListener('click', () => { whole.blur(); size.whole(); listen(false); });
     el.showSize();
   }
   if (build) {

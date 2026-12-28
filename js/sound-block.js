@@ -1,4 +1,4 @@
-// Bild eines Sounds im Raster: seine Audio-Kurve, wie lang er ist, und rechts der Griff für die Länge.
+// Bild eines Sounds im Raster: seine Audio-Kurve, wie lang er ist, und links und rechts die Griffe zum Kürzen und Längerziehen.
 // Es liegt genau über seinen Kästchen und endet auch mitten in einem. Klicks gehen durch bis aufs Kästchen.
 
 import { STEPS_PER_BAR } from './data.js';
@@ -25,6 +25,7 @@ export function soundBlock({ s, len, steps, text, level = 1 }) {
   const cells = last - s + 1, bars = Math.floor(last / STEPS_PER_BAR) - Math.floor(s / STEPS_PER_BAR);
   const gaps = (cells - 1 + bars) * COL_GAP + bars * BAR_GAP;
   el.style.right = `calc((100% - ${gaps}px) * ${(last + 1 - end) / cells})`;
+  el.style.setProperty('--step', `${100 / (end - s)}%`); // Breite eines Kästchens darin
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('aria-hidden', 'true');
@@ -32,7 +33,9 @@ export function soundBlock({ s, len, steps, text, level = 1 }) {
   const label = document.createElement('span');
   label.className = 'sound-block-len';
   label.textContent = text;
-  el.append(svg, label);
+  const start = document.createElement('i');
+  start.className = 'sound-block-start';
+  el.append(svg, start, label);
   const draw = (levels) => {
     const n = Math.max(1, Math.round((levels.length * (end - s)) / len));
     svg.setAttribute('viewBox', `0 0 ${n} 100`);
