@@ -32,7 +32,7 @@ const button = (className, text, onClick) => {
 };
 
 // Eingebauter Sound mit Farbe und seinem Fach in der Bibliothek.
-function soundOf(id) {
+export function soundOf(id) {
   const def = DRUM_BY_ID[id] || SYNTH_BY_ID[id];
   const cat = CATEGORIES.find((c) => c.id === (def.cat || def.type));
   return { name: def.name, color: def.color || cat.color, cat: cat.name, tonal: !!def.type };
@@ -85,6 +85,16 @@ export class Reference {
     if (!this.style) this._show(STYLES[0]);
     this.dialog.showModal();
     this.dialog.scrollTop = 0;
+  }
+
+  // Gleich bei einem bestimmten Teil öffnen und ihn abspielen.
+  openAt(style, section) {
+    this.onOpen();
+    this._show(style);
+    this._setSection(section);
+    this.dialog.showModal();
+    this.gridBox.scrollIntoView(); // Raster und Aufbau mit dem Teil stehen weiter unten
+    this._play();
   }
 
   // Tasten, solange die Referenz offen ist. Esc schließt sie von selbst.

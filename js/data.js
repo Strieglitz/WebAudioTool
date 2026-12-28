@@ -350,7 +350,7 @@ export function hydrateAside(raw) {
 }
 
 // Takt, an dem der letzte Baustein, Abschnitt oder Schlag der Sound-Ebene aufhört.
-function contentBars(song) {
+export function contentBars(song) {
   let beats = 0;
   for (const c of song.clips) beats = Math.max(beats, c.start + placeBeats(song, c));
   for (const row of Object.values(song.free || {})) {

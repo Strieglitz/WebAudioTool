@@ -35,6 +35,7 @@ body {
   border: none;
   cursor: pointer;
 }
+.scaffold-btn { height: 26px; border-top: 1px solid #13161d; }
 .section-add:hover { color: #ffffff; background: #1f2330; }
 .track-head {
   display: flex;
@@ -136,6 +137,28 @@ body {
   touch-action: none;
 }
 #timeline.dragging { cursor: grabbing; }
+
+/* Song-Gerüst: Hinweise zum Abschnitt am Startpunkt. Feste Höhe, damit beim Abspielen nichts springt. */
+.plan-bar { display: grid; align-content: center; gap: 0.45rem; box-sizing: border-box; min-height: 7rem; padding: 0.55rem 0.75rem; border-bottom: 1px solid #232733; border-left: 4px solid var(--sc); background: #13161d; font-size: 13px; }
+.plan-bar[hidden] { display: none; }
+.plan-top { display: flex; align-items: center; gap: 0.7rem; }
+.plan-name { font-size: 15px; color: var(--sc); white-space: nowrap; }
+.plan-text { min-width: 0; }
+.plan-top .btn { margin-left: auto; white-space: nowrap; }
+.plan-top > .muted { margin-right: auto; }
+.plan-chips, .plan-next { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.4rem; }
+.plan-chips .muted:not(:first-child) { margin-left: 0.8rem; }
+.plan-chip { font: inherit; font-size: 12px; font-weight: 600; padding: 0.15rem 0.55rem; border-radius: 4px; cursor: pointer; }
+.plan-chip.on { color: #10121a; background: var(--c); border: 1px solid var(--c); }
+.plan-chip.off { color: #9aa3b8; background: none; border: 1px dashed #3a4152; text-decoration: line-through; }
+.plan-chip:hover { filter: brightness(1.2); }
+.scaffold { width: min(52rem, calc(100vw - 1.5rem)); }
+.scaffold p { margin-top: 0; font-size: 13px; }
+.scaffold .ref-block { cursor: default; }
+.plan-tabs, .plan-choice, .plan-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.plan-choice .muted { width: 3.5rem; font-size: 13px; }
+.plan-tabs .plan-tab { color: var(--c); border-color: var(--c); font-weight: 600; }
+.plan-tabs .plan-tab.on { color: #10121a; background: var(--c); }
 
 .overview {
   display: flex;

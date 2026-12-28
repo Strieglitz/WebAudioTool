@@ -1151,6 +1151,116 @@ export const CHECKS = {
     assert.deepEqual((await saved()).slice(0, 2), [['Mein Intro', 0, 8], ['Teil 2', 8, 16]]);
   },
 
+  'Song-Gerüst: leerer Song bekommt Abschnitte, Hinweise und Tempo': async (page) => {
+    await page.click('#song-btn');
+    await page.click('#song-new');
+    await page.keyboard.press('Escape');
+    if (await page.$eval('#song-panel', (el) => !el.hidden)) await page.click('#song-btn');
+    assert.ok(await page.$eval('#plan-bar', (el) => el.hidden), 'ohne Gerüst sind Hinweise zu sehen');
+    await page.click('.scaffold-btn');
+    await page.waitForSelector('#scaffold[open]');
+    assert.deepEqual(await page.$$eval('.plan-tab', (all) => all.map((x) => x.textContent)), REFERENCE_STYLES);
+    await press(page, 'Hardtech', '#scaffold');
+    await press(page, 'Einfügen', '#scaffold');
+    let song = await saved(page);
+    assert.equal(song.tempo, 160);
+    assert.equal(song.sections[0].name, 'Intro');
+    song.sections.forEach((s, i) => assert.equal(s.from, song.sections[i - 1]?.to ?? 0, 'zwischen den Abschnitten ist eine Lücke'));
+    const chips = (kind) => page.$$eval(`.plan-chip.${kind}`, (all) => all.map((x) => x.textContent));
+    const name = () => text(page, '.plan-name');
+    assert.equal(await name(), 'Intro');
+    assert.ok((await chips('on')).includes('Tek-Kick'));
+    assert.ok((await chips('off')).includes('Rave-Stab'));
+    assert.match(await text(page, '.plan-next'), /Als Nächstes.*Aufbau.*dazu:/);
+    await hears(page, 'Sound im Hinweis', () => page.click('.plan-chip.on'));
+
+    // Der Hinweis geht mit dem Startpunkt mit, und nach dem Neuladen ist er noch da.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const box = await (await page.$('#timeline')).boundingBox();
+    const x = (bar) => box.x + (bar * box.width) / song.songBars;
+    const pause = song.sections.find((s) => s.name === 'Pause');
+    await page.mouse.click(x(pause.from + 1), box.y + 38);
+    assert.equal(await name(), 'Pause');
+    assert.ok((await chips('off')).includes('Tek-Kick'), 'in der Pause bleibt die Kick weg');
+
+    // Umbenennen über die Knöpfe nimmt die passenden Hinweise mit.
+    await page.mouse.click(x(pause.from + 1), box.y + 10);
+    await press(page, 'Outro', '#section-panel');
+    await page.keyboard.press('Escape');
+    assert.equal(await name(), 'Outro');
+    assert.ok((await chips('on')).includes('Tek-Kick'));
+
+    // In der Referenz nachhören, danach ist der Song wie vorher.
+    await hears(page, 'Teil in der Referenz', () => press(page, 'In der Referenz anhören', '#plan-bar'));
+    assert.match(await text(page, '.ref-part'), /^Outro: /);
+    await page.keyboard.press('Escape');
+
+    // Hinweise weg, Abschnitte bleiben, Strg+Z holt sie zurück.
+    const count = song.sections.length;
+    await page.click('.plan-top .mini-btn');
+    song = await saved(page);
+    assert.deepEqual([song.sections.length, song.sections.some((s) => s.plan)], [count, false]);
+    assert.ok(await page.$eval('#plan-bar', (el) => el.hidden));
+    await ctrl(page, 'z');
+    assert.ok(await page.$eval('#plan-bar', (el) => !el.hidden), 'Strg+Z bringt die Hinweise nicht zurück');
+
+    // Einen Sound aus den Hinweisen in die Zeitleiste ziehen.
+    await page.evaluate(() => {
+      const data = new DataTransfer(), canvas = document.querySelector('#timeline'), r = canvas.getBoundingClientRect();
+      const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + 4, clientY: r.top + 90 }));
+      fire(document.querySelector('.plan-chip[data-id="kick_tek"]'), 'dragstart');
+      fire(canvas, 'dragover');
+      fire(canvas, 'drop');
+    });
+    song = await saved(page);
+    assert.deepEqual(song.clips.map((c) => [c.track, c.start]), [['e1', 0]]);
+    assert.equal(song.bausteine[song.clips[0].baustein].solo, 'kick_tek');
+  },
+
+  'Song-Gerüst: ein Song mit Inhalt bleibt, wie er ist': async (page) => {
+    await savedOnce(page);
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1')), key = `webaudiotool.song.${current}`;
+      const song = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), sections: [{ name: 'Mein Teil', from: 2, to: 6 }] });
+      window.addEventListener('pagehide', () => localStorage.setItem(key, song), { once: true });
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const before = await saved(page);
+    const rest = ({ sections, songBars, ...song }) => song;
+    const names = (song) => song.sections.map((s) => s.name);
+
+    // Mit eigenen Abschnitten kommt das Gerüst von allein dahinter.
+    await page.click('.scaffold-btn');
+    await press(page, 'Gabber', '#scaffold');
+    assert.doesNotMatch(await text(page, '.plan-note'), /ersetzt/);
+    await press(page, 'Einfügen', '#scaffold');
+    let now = await saved(page);
+    assert.deepEqual(rest(now), rest(before), 'außer den Abschnitten hat sich etwas geändert');
+    assert.deepEqual(now.sections[0], before.sections[0]);
+    const end = Math.max(...before.clips.map((c) => c.start / 4));
+    assert.ok(now.sections[1].from > end, 'das Gerüst liegt nicht hinter dem Inhalt');
+
+    // Entfernen lässt den eigenen Abschnitt stehen.
+    await page.click('.scaffold-btn');
+    await press(page, 'Gerüst entfernen', '#scaffold');
+    now = await saved(page);
+    assert.deepEqual(now, before, 'nach dem Entfernen ist der Song nicht wie vorher');
+
+    // Ab Takt 1: Die Abschnitte werden ersetzt, angekündigt und mit Strg+Z zurückzuholen.
+    await page.click('.scaffold-btn');
+    await press(page, 'Ab Takt 1', '#scaffold');
+    assert.match(await text(page, '.plan-note'), /ersetzt/);
+    await press(page, 'Einfügen', '#scaffold');
+    now = await saved(page);
+    assert.deepEqual(rest(now), rest(before));
+    assert.ok(!names(now).includes('Mein Teil'));
+    assert.equal(now.sections[0].from, 0);
+    await ctrl(page, 'z');
+    assert.deepEqual((await saved(page)).sections, before.sections);
+  },
+
   'Abschnitt mit Strg samt Bausteinen verschieben': async (page) => {
     // Song mit 64 Takten, „Pause“ von Takt 20 bis 28. Zahlen sind Takte ab 0.
     const clips = { davor: [16, 4], ragtHinein: [18, 4], drin: [22, 1], ragtHinaus: [27, 4], danach: [28, 4] };

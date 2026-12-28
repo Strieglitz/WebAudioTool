@@ -6,6 +6,7 @@
 //   fx = Effekte wie im Baustein (live-fx.js).
 // Ein Abschnitt: rows = was darin spielt, bars = Länge in Takten, energy = 0 bis 1.
 //   color = eigene Farbe, sonst entscheidet der Name (sections.js).
+//   Songs merken sich beim Gerüst (scaffold.js) id vom Stil und Name vom Teil. Heißt er später anders, fehlen dort die Hinweise.
 //   fill = eigene Muster nur für diesen Abschnitt, tones = eigene Tonhöhen, gap = am Ende eine Viertel Stille.
 // Dazu pro Stil: origin = woher er kommt, steps = in dieser Reihenfolge nachbauen ([neue Sounds, Text]),
 //   tricks = typische Kniffe zum Anhören, geschrieben wie Abschnitte, hear = worauf man beim Reinhören achten kann.
