@@ -2133,12 +2133,13 @@ export const CHECKS = {
     // Mitten im Ziehen, ohne die Maus zu bewegen: gedrückt wechselt es, losgelassen wieder zurück.
     await grab(3);
     await pull(2);
-    assert.ok(!(await note()).fit);
+    const all = n.fit, near = (a, b) => Math.abs(a - b) < 0.001;
+    assert.ok(near((await note()).fit, (all * 2) / 3), 'abgeschnitten ändert er sein Tempo');
     await page.keyboard.down('Shift');
     n = await note();
-    assert.ok(n.len === 2 && n.fit, `Shift beim Ziehen: ${JSON.stringify(n)}`);
+    assert.ok(n.len === 2 && near(n.fit, all), `Shift beim Ziehen: ${JSON.stringify(n)}`);
     await page.keyboard.up('Shift');
-    assert.ok(!(await note()).fit, 'nach dem Loslassen bleibt es gestaucht');
+    assert.ok(near((await note()).fit, (all * 2) / 3), 'nach dem Loslassen bleibt der ganze Sound drin');
     await page.mouse.up();
 
     // Ist Stauchen eingestellt, schneidet Shift ab. Ein Klick mit Shift löscht nichts.
@@ -2153,8 +2154,55 @@ export const CHECKS = {
     await page.mouse.up();
     await page.keyboard.up('Shift');
     n = await note();
-    assert.ok(n.len === 1 && !n.fit, `mit Shift nicht abgeschnitten: ${JSON.stringify(n)}`);
+    assert.ok(n.len === 1 && near(n.fit, all / 3), `mit Shift nicht abgeschnitten: ${JSON.stringify(n)}`);
     assert.equal(await mode(), 'Stauchen');
+  },
+
+  'Gestauchten Ton abschneiden und den Rest wieder aufziehen': async (page) => {
+    await synthBaustein(page, 'Hoover');
+    const cell = async (s) => (await page.$(`.ed-notes .ed-row:nth-child(4) .cell:nth-child(${s + 2})`)).boundingBox();
+    const note = async () => (await savedBaustein(page)).notes[0];
+    const drag = async (from, to, key) => {
+      const [a, b] = [await cell(from - 1), await cell(to - 1)];
+      if (key) await page.keyboard.down(key);
+      await page.mouse.move(a.x + a.width - 3, a.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width, b.y + 10, { steps: 5 });
+      await page.mouse.up();
+      if (key) await page.keyboard.up(key);
+    };
+    const same = (n, len, fit, what) => assert.ok(n.len === len && Math.abs((n.fit ?? 0) - fit) < 0.001, `${what}: ${JSON.stringify(n)} statt ${len}, ${fit}`);
+    await wait(500); // die Länge wird beim Öffnen gemessen
+    await page.click('.ed-notes .ed-row:nth-child(4) .cell:nth-child(2)');
+    const { len } = await note(), step = 60 / (await saved(page)).tempo / 4;
+    await drag(len, 16, 'Shift');
+    const all = (await note()).fit;
+    same(await note(), 16, len * step, 'aufgezogen');
+
+    // Wie Gabor: in der Mitte durchschneiden, dann die erste Hälfte wieder auf die volle Länge ziehen.
+    await hears(page, 'abgeschnittener Ton', () => drag(16, 8));
+    same(await note(), 8, all / 2, 'abgeschnitten');
+    await drag(8, 16, 'Shift');
+    same(await note(), 16, all / 2, 'wieder aufgezogen');
+    // Ohne Shift länger: im selben Tempo kommt mehr vom Sound dazu.
+    await drag(16, 4);
+    await drag(4, 8);
+    same(await note(), 8, all / 4, 'im selben Tempo länger');
+
+    // Im Feld „Edit“ gibt es das normale Tempo und den ganzen Sound zurück.
+    await page.click('.ed-notes .ed-row:nth-child(4) .cell:nth-child(2)');
+    await scrolled(page);
+    await press(page, 'Abschneiden', '.tune-size');
+    same(await note(), 8, 0, 'normales Tempo');
+    await press(page, 'Stauchen', '.tune-size');
+    assert.ok((await note()).fit > all / 2, 'nicht der ganze Sound');
+    await press(page, 'Abschneiden', '.tune-size');
+    await page.keyboard.press('Escape');
+
+    // Auch ein nie gestauchter Ton wird so aufgezogen, wie man ihn sieht.
+    await drag(8, 1);
+    await drag(1, 4, 'Shift');
+    same(await note(), 4, step, 'kurzen Ton aufgezogen');
   },
 
   'Länge einer Klang-Datei im Raster ziehen, abschneiden und stauchen': async (page) => {
@@ -2186,12 +2234,26 @@ export const CHECKS = {
     await drag(4);
     assert.deepEqual(await size(), { len: 4, fit: 1 });
     assert.match(await label(), / · ×\d,\d$/);
+    // Abgeschnitten bleibt sie so schnell, und wieder aufgezogen wird nur, was übrig ist.
+    const speed = async () => (await label()).split(' · ')[1], before = await speed();
+    await press(page, 'Abschneiden', '.ed-sec-drums');
+    await hears(page, 'gestauchte und gekürzte Datei', () => drag(2));
+    assert.deepEqual(await size(), { len: 2, fit: 0.5 });
+    assert.equal(await speed(), before);
+    await drag(12);
+    assert.deepEqual(await size(), { len: 4, fit: 1 }, 'mehr als die ganze Datei geht nicht');
+    await drag(2);
+    await press(page, 'Stauchen', '.ed-sec-drums');
+    await drag(4);
+    assert.deepEqual(await size(), { len: 4, fit: 0.5 });
     // Ein Klick auf den Griff trifft das Kästchen darunter.
     const grip = await (await page.$('.ed-drums .sound-block-grip')).boundingBox();
     await page.mouse.click(grip.x + 5, grip.y + 10);
     assert.equal(Object.values((await savedBaustein(page)).pattern)[0].filter((v) => v).length, 2);
     await hears(page, 'Baustein mit gestauchter Datei', () => page.click('.ed-play'));
     await page.click('.ed-play');
+    const song = await savedOnce(page);
+    assert.deepEqual(Object.values(Object.values(song.bausteine).at(-1).hitSizes)[0][0], { len: 4, fit: 0.5 }, 'nach dem Neuladen');
   },
 
   'Gestauchte Sounds enden pünktlich, behalten ihre Tonhöhe und sind ganz drin': async (page) => {
@@ -2238,7 +2300,7 @@ export const CHECKS = {
       const calls = [];
       const player = new Player({ play: (...a) => calls.push(a), playNote: (...a) => calls.push(a) }, null);
       const b = normalize({ name: 'x', steps: 16, instruments: ['stab'], notes: [{ s: 0, p: 0, len: 4.5, sound: 'stab', fit: 0.9 }] });
-      Object.assign(b, { hits: [{ id: 'kick', s: 0, v: 1, size: { len: 6 } }, { id: 'clap', s: 0, v: 1, size: { len: 6, fit: 1 } }], hitsAt: [], resolvedNotes: [{ ...b.notes[0], vol: 1 }], notesAt: [] });
+      Object.assign(b, { hits: [{ id: 'kick', s: 0, v: 1, size: { len: 6 } }, { id: 'clap', s: 0, v: 1, size: { len: 6, fit: 1 } }, { id: 'snare', s: 0, v: 1, size: { len: 6, fit: 0.5 } }], hitsAt: [], resolvedNotes: [{ ...b.notes[0], vol: 1 }], notesAt: [] });
       player.song = { tempo: 150, tracks: [], free: new Proxy({}, { get: () => [] }), bausteine: { b }, clips: [{ baustein: 'b', start: 0, from: 2, to: 16, speed: 2 }] };
       player.mode = 'song';
       player._schedule(0, 0);
@@ -2254,7 +2316,7 @@ export const CHECKS = {
     });
     assert.deepEqual(bad, []);
     assert.ok(file.rest < 0.001 && file.inside > 0.1 && Math.abs(file.pitch - 2) < 0.1, JSON.stringify(file));
-    assert.deepEqual(files, { kick: { until: 0.2, skip: 0.1, fit: 0 }, clap: { until: null, skip: 0.1, fit: 0.3 }, stab: { dur: 0.125, fit: 0.5 } });
+    assert.deepEqual(files, { kick: { until: 0.2, skip: 0.1, fit: 0 }, clap: { until: null, skip: 0.1, fit: 0.3 }, snare: { until: 0.2, skip: 0.1, fit: 0.6 }, stab: { dur: 0.125, fit: 0.5 } });
   },
 
   'Kasten von außerhalb des Rasters aufziehen, mit Shift von überall': async (page) => {
