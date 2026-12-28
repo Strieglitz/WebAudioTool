@@ -4987,6 +4987,34 @@ export const CHECKS = {
     await hears(page, 'der Beispiel-Track als eigener Song', () => page.click('#play'));
   },
 
+  'Referenz: echter Track nennt Künstler und Lizenz, ist zu hören und als eigener Song zu öffnen': async (page) => {
+    await savedOnce(page);
+    const bad = await page.evaluate(async () => {
+      const { REMAKE_LESSONS, superiorMachine } = await import('./js/superior-machine.js');
+      const { DRUM_BY_ID, SYNTH_BY_ID } = await import('./js/instruments.js');
+      const song = superiorMachine(), out = [];
+      if (REMAKE_LESSONS.length !== song.sections.length) out.push('nicht jeder Abschnitt ist erklärt');
+      for (const [id, b] of Object.entries(song.bausteine)) for (const s of b.instruments) if (!DRUM_BY_ID[s] && !SYNTH_BY_ID[s]) out.push(`${id}: ${s} gibt es nicht`);
+      for (const text of REMAKE_LESSONS.map((l) => l.tryIt)) for (const [, name] of text.matchAll(/„([^“]+)“/g)) {
+        if (![...Object.values(song.bausteine), ...song.tracks].some((x) => x.name === name)) out.push(`„${name}“ gibt es nicht`);
+      }
+      return out;
+    });
+    assert.deepEqual(bad, []);
+    await page.click('#ref-btn');
+    await press(page, 'Echter Track', '#ref');
+    assert.match(await text(page, '.rs-credit'), /PP_RhuM, Superior Machine.*CC BY 4\.0.*verändert/s);
+    assert.deepEqual(await page.$$eval('.rs-credit a', (all) => all.map((a) => new URL(a.href).host)), ['pprhum.bandcamp.com', 'creativecommons.org']);
+    await hears(page, 'Abschnitt Acid', async () => { await (await page.$$('.rs-sec'))[3].click(); });
+    await press(page, 'Alle Stile', '#ref');
+    await quiet(page, 'zurück bei den Stilen');
+    await press(page, 'Echter Track', '#ref');
+    await press(page, 'Als eigenen Song öffnen', '#ref');
+    await page.waitForFunction(() => !document.querySelector('#ref').open);
+    assert.match(await text(page, '#song-btn'), /Superior Machine \(Nachbau, PP_RhuM/);
+    await hears(page, 'der Nachbau als eigener Song', () => page.click('#play'));
+  },
+
   'Referenz: Schnelldurchlauf geht durch den ganzen Aufbau': async (page) => {
     const bad = await page.evaluate(async () => {
       const { STYLES } = await import('./js/reference-data.js');

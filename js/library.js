@@ -111,6 +111,8 @@ export const SYNTH_VARIANTS = [
     engine: 'synth', params: { osc: [['sawtooth', 1, 0, 0.6], ['square', 0.5, 5, 0.4]], drive: 6, lp: [900, 900, 0.1], q: 7, wobble: [9, 650], sub: 0.4, attack: 0.008, release: 0.03, gain: 0.38 } },
   { id: 'bass_acidhard', type: 'bass', name: 'Hard-Acid', color: '#d8ff3e', root: 110, tip: 'Acid, aber richtig verzerrt: schreit und kratzt.',
     engine: 'synth', params: { osc: [['square', 1, 0, 0.8]], drive: 14, lp: [4200, 380, 0.22], q: 16, attack: 0.003, release: 0.02, gain: 0.20 } },
+  { id: 'bass_zap', type: 'bass', name: 'Acid-Zap', color: '#5dff9e', root: 110, tip: 'Pfeift bei jedem Ton von oben nach unten, fast wie ein Laser. Auf einem einzigen Ton lassen und mit dem Rhythmus spielen.',
+    engine: 'synth', params: { osc: [['sawtooth', 1, 0, 0.5]], lp: [1450, 370, 0.27], q: 28, attack: 0.003, release: 0.03, max: 0.4, gain: 0.6 } },
 
   { id: 'syn_screech', type: 'synth', group: 'fx', name: 'Screech', color: '#ff6b57', root: 220, tip: 'Schriller, kreischender Ton aus dem Hardstyle. Sparsam einsetzen.',
     engine: 'synth', params: { osc: [['sawtooth', 1, -9, 0.5], ['square', 1.5, 9, 0.35]], drive: 12, glide: [0.6, 0.06], lp: [1200, 5200, 0.18], q: 9, attack: 0.004, release: 0.04, gain: 0.16 } },
