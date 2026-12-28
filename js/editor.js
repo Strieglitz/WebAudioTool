@@ -68,8 +68,8 @@ export function coloredOption(b, id) {
 }
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare });
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
@@ -151,6 +151,7 @@ export class Editor {
         <button class="ed-fx btn" type="button" aria-expanded="false">Effekte</button>
         <span class="ed-spacer"></span>
         <select class="ed-replace btn ghost" title="Jedes Vorkommen dieses Bausteins (im Song und in allen anderen Bausteinen) durch einen anderen ersetzen"></select>
+        <button class="ed-share btn ghost" type="button" title="Diesen Baustein als Text mit allen Werten, um Claude im Chat danach zu fragen">Für Claude</button>
         <button class="ed-dup btn ghost" type="button" title="Eigenständige Kopie anlegen, die man getrennt ändern kann">Kopie anlegen</button>
         <button class="ed-del btn ghost" type="button">Löschen</button>
         <button class="ed-close btn ghost" type="button" title="Schließen (Esc)">✕</button>
@@ -213,6 +214,7 @@ export class Editor {
     };
     this.volInput.addEventListener('input', () => setVol(Number(this.volInput.value) / 100));
     this.volInput.addEventListener('dblclick', () => setVol(1));
+    r.querySelector('.ed-share').addEventListener('click', () => this.onShare(this.id));
     this.delBtn = r.querySelector('.ed-del');
     this.drumGrid = r.querySelector('.ed-drums');
     this.noteGrid = r.querySelector('.ed-notes');

@@ -13,7 +13,7 @@ const SILENT = 1e-4; // leiser zählt am Ende des Songs als Stille
 
 // sound: von ihm kommen Klang-Dateien, Lautstärken und Tempo.
 // onProgress(0 bis 1), stopped(): true bricht ab, dann kommt null zurück.
-// Sonst { sides: [links, rechts], rate, seconds } oder { silent: true }, wenn gar nichts zu hören ist.
+// Sonst { sides: [links, rechts], dry: dasselbe vor dem Kompressor, rate, seconds } oder { silent: true }, wenn gar nichts zu hören ist.
 export async function bounceSong(song, sound, { onProgress = () => {}, stopped = () => false } = {}) {
   const live = sound.create().sampleRate;
   const rate = live === 48000 ? live : 44100;
@@ -76,7 +76,7 @@ export async function bounceSong(song, sound, { onProgress = () => {}, stopped =
   if (!end) return { silent: true };
   end = Math.min(total, end + Math.round(0.05 * rate));
   onProgress(1);
-  return { sides: sides.map((d) => d.subarray(0, end)), rate, seconds: end / rate };
+  return { sides: sides.map((d) => d.subarray(0, end)), dry: [0, 1].map((c) => mix.getChannelData(c).subarray(0, end)), rate, seconds: end / rate };
 }
 
 // Alle Schläge und Töne des Songs in der Reihenfolge, in der sie gespielt werden: { play | playNote: Parameter, time, end, beat }.

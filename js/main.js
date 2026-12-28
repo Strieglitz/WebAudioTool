@@ -1,4 +1,4 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
@@ -30,6 +30,8 @@ import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
 import { cleanFx } from './fx.js';
 import { bounceSong } from './bounce.js';
+import { bausteinFeedback, songFeedback, soundFeedback } from './feedback.js';
+import { FeedbackPanel } from './feedback-panel.js';
 import { encodeWav } from './recorder.js';
 import { Along } from './along.js';
 import { History, bindHistory } from './history.js';
@@ -56,6 +58,29 @@ sound.onLoaded = (id, buffer) => {
   timeline.requestDraw();
   for (const canvas of library.querySelectorAll('.card-curve')) drawCard(canvas);
 };
+
+// ---------- Feedback-Export für Claude ----------
+
+// Kommt vor allem, was auf Tasten hört: Solange das Fenster offen ist, soll nichts anderes reagieren.
+const feedback = new FeedbackPanel({
+  dialog: document.getElementById('feedback'),
+  onFile: (text, title) => download(new Blob([text], { type: 'text/plain' }), '.feedback.txt', title),
+});
+// Erst wenn alle Klang-Dateien da und auf das Tempo gerechnet sind, stimmt die Messung.
+const soundsReady = () => Promise.all([loadSongSamples(), tempoReady]);
+function shareSong() {
+  player.stop();
+  feedback.open(async (options) => { await soundsReady(); return songFeedback(song, sound, options); });
+}
+function shareBaustein(id) {
+  player.stop();
+  feedback.open(async (options) => { await soundsReady(); return bausteinFeedback(song, id, sound, options); });
+}
+// meta und playId wie bei soundFeedback()
+function shareSound(meta, options) {
+  player.stop();
+  feedback.open((more) => soundFeedback(song, meta, sound, { ...options, ...more }));
+}
 
 // ---------- Speichern (kurz verzögert, damit nicht bei jedem Klick geschrieben wird) ----------
 
@@ -633,6 +658,7 @@ const editor = new Editor({
   },
   onRecord: () => openRecorder(),
   onLayout: () => along.layout(),
+  onShare: shareBaustein,
 });
 
 // ---------- Mithören: andere Bausteine beim Anhören mitlaufen lassen ----------
@@ -866,6 +892,7 @@ const kitPanel = new KitPanel({
   getTempo: () => song.tempo,
   getBaustein: () => editor.baustein,
   onSave: saveKitSound,
+  onShare: shareSound,
 });
 
 // meta: ein gebauter Sound zum Umbauen, fehlt = neuer.
@@ -916,6 +943,7 @@ const recPanel = new RecPanel({
   getTempo: () => song.tempo,
   getBaustein: () => editor.baustein,
   onSave: saveRecording,
+  onShare: shareSound,
   onLeave: () => soundNote('Deine Aufnahme ist noch nicht gespeichert. Sie wartet unter „Eigene Sounds“ bei „Aufnehmen“, bis du die Seite schließt.'),
 });
 
@@ -1797,11 +1825,13 @@ document.getElementById('song-export').addEventListener('click', async () => {
   showSongMsg(`Gespeichert als „${name}" (im Download-Ordner).`);
 });
 
-// Datei mit dem Namen des Songs herunterladen. Gibt ihren Namen zurück.
-function download(blob, ending) {
+document.getElementById('song-feedback').addEventListener('click', () => { setPanel(false); shareSong(); });
+
+// Datei mit dem Namen des Songs (oder title) herunterladen. Gibt ihren Namen zurück.
+function download(blob, ending, title = song.name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  const safe = song.name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'song';
+  const safe = title.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'song';
   a.download = safe + ending;
   document.body.appendChild(a);
   a.click();
@@ -1845,11 +1875,11 @@ songFile.addEventListener('change', async () => {
   if (!file) return;
   try {
     const text = await file.text();
-    const base = file.name.replace(/\.json$/i, '').replace(/\.webaudiotool$/i, '');
+    const base = file.name.replace(/\.(json|txt)$/i, '').replace(/\.(webaudiotool|feedback)$/i, '');
     flushSave();
     const id = importSong(text, base);
     // Klang-Dateien eigener Samples aus der Datei in die Browser-Datenbank legen.
-    const parsed = JSON.parse(text);
+    const parsed = parseSongFile(text);
     const data = parsed.sampleData;
     if (data && typeof data === 'object') {
       for (const [sid, b64] of Object.entries(data)) {

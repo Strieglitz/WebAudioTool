@@ -28,8 +28,8 @@ const normalOf = (k) => (k.min < 0 ? 0 : k.start);
 const knobText = (k, v) => (k.text ? k.text(v) : `${v} ${k.unit}`);
 
 export class RecPanel {
-  constructor({ dialog, sound, player, getTempo, getBaustein, onSave, onLeave }) {
-    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, onSave, onLeave });
+  constructor({ dialog, sound, player, getTempo, getBaustein, onSave, onShare, onLeave }) {
+    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, onSave, onShare, onLeave });
     this.draft = null;    // angefangene, noch nicht gespeicherte Aufnahme: { raw, fx }
     this.trash = null;    // zuletzt verworfene, zum Zurückholen
     this.withBeat = false;
@@ -239,6 +239,7 @@ export class RecPanel {
         <label class="kit-use"><input type="checkbox" checked><span></span></label>
         <button class="btn kit-store" type="submit"></button>
         <button class="btn ghost kit-copy" type="button">Als neuen Sound speichern</button>
+        <button class="btn ghost kit-share" type="button" title="Alle Werte dieses Sounds als Text, um Claude im Chat danach zu fragen">Für Claude</button>
         <span class="rec-problem" role="status"></span>
       </form>`);
     const { $ } = this;
@@ -297,6 +298,8 @@ export class RecPanel {
     $('.kit-copy').title = `„${meta?.name}“ bleibt, wie sie ist`;
     $('.kit-save').addEventListener('submit', (e) => { e.preventDefault(); this._save(meta?.id, use()); });
     $('.kit-copy').addEventListener('click', () => this._save(undefined, use()));
+    this.opened = JSON.stringify(fx);
+    $('.kit-share').addEventListener('click', () => this._share());
     this._apply();
   }
 
@@ -600,6 +603,16 @@ export class RecPanel {
   _drop() {
     this.trash = { raw: this.raw, fx: this.fx };
     this.draft = null;
+  }
+
+  // Erst warten, bis der Klang zum jetzigen Stand fertig ausgerechnet ist.
+  async _share() {
+    await this.rendered;
+    const { meta, fx, out } = this;
+    if (!out) return;
+    this.sound.sampleBuffers[DRAFT] = out.buffer;
+    this.onShare({ id: meta?.id, name: this.$('.kit-name').value.trim() || meta?.name || 'Meine Aufnahme', fx, tune: meta?.tune },
+      { playId: DRAFT, tune: meta?.tune, unsaved: !meta || JSON.stringify(fx) !== this.opened });
   }
 
   async _save(id, use) {

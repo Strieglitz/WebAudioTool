@@ -1097,6 +1097,17 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .bounce h2 { margin-top: 0.9rem; font-size: 1.15rem; }
 .bounce p { font-size: 13px; }
 .bounce progress { display: block; width: calc(100% - 2.4rem); accent-color: #2e9a68; }
+.feedback { width: min(46rem, calc(100vw - 1.5rem)); }
+.feedback p { font-size: 13px; }
+.feedback progress { display: block; width: calc(100% - 2.4rem); accent-color: #2e9a68; }
+.feedback textarea {
+  display: block; box-sizing: border-box; width: calc(100% - 2.4rem); height: min(26rem, 50vh); padding: 0.6rem; resize: vertical;
+  font: 12px/1.45 ui-monospace, Consolas, monospace; color: #c7cddb; background: #0e1015; border: 1px solid #3a4152; border-radius: 6px;
+}
+.feedback [hidden] { display: none; }
+.fb-msg { font-size: 13px; color: #7ee0a1; }
+.fb-msg.bad { color: #ff8fa3; }
+.kit-share { margin-left: auto; }
 .kit-view { position: relative; overflow: hidden; background: #0e1015; border-radius: 8px; line-height: 0; user-select: none; -webkit-user-select: none; }
 .kit-view canvas { cursor: pointer; }
 .kit-handle {
