@@ -2891,6 +2891,52 @@ export const CHECKS = {
     assert.deepEqual([await notes(), await resets('.ed-levels'), await allShown('.ed-levels')], [[1, 1, 1], [], false]);
   },
 
+  'Volume für einen einzelnen Ton im Akkord': async (page) => {
+    await synthBaustein(page, 'Sub-Bass');
+    const at = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    for (const row of [4, 6, 8]) await page.click(at(row, 0));
+    await page.click(at(6, 8));
+    await scrolled(page);
+    const levels = async () => (await savedBaustein(page)).notes.map((n) => n.v ?? 1);
+    const label = () => text(page, '.ed-levels .ed-label');
+    const pull = async (s, v) => {
+      await scrolled(page);
+      const r = await (await page.$(`.ed-levels .level:nth-child(${s + 2})`)).boundingBox();
+      await page.mouse.click(r.x + r.width / 2, r.y + r.height * (1 - v / 1.5));
+    };
+    const bar = () => page.$eval('.ed-levels .level:nth-child(2)', (c) => [c.classList.contains('own'), Math.round(parseFloat(c.style.getPropertyValue('--h')) * 1.5), c.style.getPropertyValue('--others').split('linear').length - 1]);
+    // Ohne Markierung gehen alle drei gemeinsam.
+    await pull(0, 0.6);
+    assert.deepEqual([await levels(), await label(), await bar()], [[0.6, 0.6, 0.6, 1], 'Volume pro Ton', [false, 60, 0]]);
+    // Angeklickt: nur dieser. Der Balken zeigt seinen Wert, ein Strich den der anderen.
+    await page.click(at(6, 0));
+    const name = await text(page, '.ed-notes .ed-row:nth-child(6) .ed-label');
+    await pull(0, 1.2);
+    assert.deepEqual([await levels(), await label(), await bar()], [[0.6, 1.2, 0.6, 1], `Volume: ${name}`, [true, 120, 1]]);
+    await page.click(at(8, 0));
+    assert.deepEqual(await bar(), [true, 60, 1], 'der Balken folgt dem angeklickten Ton');
+    // Andere Steps gehen weiter wie immer.
+    await pull(8, 0.4);
+    assert.deepEqual(await levels(), [0.6, 1.2, 0.6, 0.4]);
+    // ↺ und Doppelklick gelten auch nur für ihn.
+    await scrolled(page);
+    await page.click('.ed-levels .level:nth-child(2) .level-reset');
+    assert.deepEqual(await levels(), [0.6, 1.2, 1, 0.4]);
+    // Zwei mit Shift: beide.
+    await page.keyboard.down('Shift');
+    await page.click(at(4, 0));
+    await page.keyboard.up('Shift');
+    assert.equal(await label(), 'Volume: 2 Töne');
+    await pull(0, 0.8);
+    assert.deepEqual(await levels(), [0.8, 1.2, 0.8, 0.4]);
+    // Esc: wieder alle, und „↺ Alle“ setzt alles zurück.
+    await page.keyboard.press('Escape');
+    assert.equal(await label(), 'Volume pro Ton');
+    await scrolled(page);
+    await page.click('.ed-levels .level-reset-all');
+    assert.deepEqual(await levels(), [1, 1, 1, 1]);
+  },
+
   'Tonleiter: Drums und eigene Klang-Dateien auf verschiedenen Höhen': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
     await page.$eval('#editor input[type=file]', (el, wav) => {

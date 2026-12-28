@@ -192,7 +192,7 @@ const SECTIONS = [
       ['Klick auf einen Ton, dann unten „Länge“', 'Die Länge genau in Sekunden eintippen'],
       ['„Clear“', 'Alle Töne der gewählten Klangfarbe löschen'],
       ['„Clear all“', 'Alle Töne von Bass und Synth in diesem Baustein löschen'],
-      ['Balken unter dem Raster ziehen', 'Einzelnen Ton lauter / leiser. Töne, die zusammen anfangen, gehen gemeinsam. Seitlich weiterziehen: mehrere. ↺ darunter oder Doppelklick: 100 %, „↺ Alle“: die ganze Zeile'],
+      ['Balken unter dem Raster ziehen', 'Einzelnen Ton lauter / leiser. Töne, die zusammen anfangen, gehen gemeinsam. Nur einen davon: erst den Ton anklicken, dann gilt der Balken nur für ihn. `Esc`: wieder für alle. Seitlich weiterziehen: mehrere. ↺ darunter oder Doppelklick: 100 %, „↺ Alle“: die ganze Zeile'],
     ] },
     { name: 'Sound verändern', rows: [
       ['„Edit“ am Instrument', 'Öffnet unten die Regler: tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein. `Esc` schließt sie'],

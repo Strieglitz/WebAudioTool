@@ -1078,8 +1078,8 @@ export class Editor {
 
   // Die Töne, für die eine Leiste mit einem Balken pro Step an dieser Stelle gilt: die, die hier zuletzt angefangen haben und noch klingen.
   // Fangen mehrere zusammen an (ein Akkord), gehören sie alle dazu, der längste zuerst.
-  _group(id, s) {
-    const here = this.baustein.notes.filter((n) => n.sound === id && s >= n.s && s < n.s + n.len);
+  _group(id, s, notes = this.baustein.notes) {
+    const here = notes.filter((n) => n.sound === id && s >= n.s && s < n.s + n.len);
     const start = Math.max(...here.map((n) => n.s));
     return here.filter((n) => n.s === start).sort((x, y) => y.len - x.len);
   }
@@ -1525,12 +1525,13 @@ export class Editor {
   }
 
   // Zeile „Lautstärke“ unter dem Ton-Raster: ein Balken pro Ton der gewählten Klangfarbe. Töne, die zusammen anfangen, teilen sich einen.
+  // Ist einer davon markiert, gilt der Balken nur für ihn.
   // Hoch- oder runterziehen macht den Ton lauter oder leiser, seitlich weiterziehen malt über mehrere Töne.
   _renderLevels(g) {
     ({ cells: this.levelCells, showResets: this.showNoteResets } = this._levelRow(g, {
       className: 'ed-levels', text: 'Volume pro Ton',
-      title: 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Töne, die zusammen anfangen, gehen gemeinsam. ↺ darunter oder Doppelklick: zurück auf 100 %.',
-      at: (s) => this._group(this.curSound, s),
+      title: 'Balken hoch- oder runterziehen: diesen Ton lauter oder leiser machen. Die Linie ist 100 %. Töne, die zusammen anfangen, gehen gemeinsam. Nur einen davon: erst den Ton oben anklicken. ↺ darunter oder Doppelklick: zurück auf 100 %.',
+      at: (s) => this._levelGroup(s),
       all: () => this.baustein.notes.filter((n) => n.sound === this.curSound),
       level: noteLevel,
       set: (notes, v) => this._setNoteLevel(notes, v),
@@ -1605,6 +1606,39 @@ export class Editor {
     });
     g.appendChild(row);
     return { cells, showResets };
+  }
+
+  // Die Töne, für die der Balken an diesem Step gilt: die markierten, die hier klingen. Klingt hier keiner, wie immer alle, die zusammen anfangen.
+  _levelGroup(s) {
+    const marked = this._group(this.curSound, s, this.markedNotes);
+    return marked.length ? marked : this._group(this.curSound, s);
+  }
+
+  // Die Balken unter dem Ton-Raster. Weiß umrandet: gilt nur für markierte Töne. Striche: so laut sind die anderen Töne, die mit anfangen.
+  _paintLevels() {
+    const row = this.levelCells[0]?.parentElement;
+    if (!row) return;
+    const marked = this.markedNotes, height = (n) => (noteLevel(n) / MAX_LEVEL) * 100;
+    const label = row.querySelector('.ed-label');
+    label.classList.toggle('own', marked.length > 0);
+    label.textContent = !marked.length ? 'Volume pro Ton'
+      : `Volume: ${marked.length === 1 ? rowText(marked[0].p) : `${marked.length} Töne`}`;
+    this.levelCells.forEach((c, s) => {
+      const group = this._levelGroup(s), n = group[0], own = marked.includes(n);
+      c.classList.toggle('on', !!n);
+      c.classList.toggle('own', own);
+      c.classList.toggle('tie', !!n && s > n.s);
+      c.classList.toggle('end', !!n && s < n.s + n.len - 1);
+      c.title = '';
+      c.style.removeProperty('--others');
+      if (!n) return;
+      c.style.setProperty('--h', height(n) + '%');
+      const others = new Set(this._group(this.curSound, s).map(height).filter((h) => h !== height(n)));
+      if (others.size) c.style.setProperty('--others', [...others].map((h) => `linear-gradient(#ffffff, #ffffff) 0 ${100 - h}% / 100% 2px no-repeat`).join(', '));
+      const names = group.map((x) => `${rowText(x.p)} ${percent(noteLevel(x))}`).join(', ');
+      c.title = own ? `Nur markiert: ${names}` : `Lautstärke: ${names}${group.length > 1 ? '. Nur einen davon regeln: den Ton oben anklicken.' : ''}`;
+    });
+    this.showNoteResets();
   }
 
   _setNoteLevel(notes, v) {
@@ -1737,10 +1771,6 @@ export class Editor {
       c.style.removeProperty('--ghost');
       c.title = '';
     }
-    for (const c of this.levelCells) {
-      c.classList.remove('on', 'tie', 'end');
-      c.title = '';
-    }
     const cells = new Map(); // Kästchen -> alle Töne, die dort klingen
     for (const n of b.notes) {
       const r = this.pitches.indexOf(n.p);
@@ -1778,15 +1808,6 @@ export class Editor {
       }
       c.title = notes.map((n) => `${SYNTH_BY_ID[n.sound].name} · ${pitchText(n.p)} · ${percent(noteLevel(n))} · ${this._noteText(n)}${n.tune ? ' · ' + tuneText(n.tune) : ''}${n.fx ? ' · ' + fxText(n.fx) : ''}`).join('\n');
     }
-    this.levelCells.forEach((c, s) => {
-      const [n, more] = this._group(this.curSound, s);
-      if (!n) return;
-      c.classList.add('on');
-      shape(c, n, s);
-      c.style.setProperty('--h', (noteLevel(n) / MAX_LEVEL) * 100 + '%');
-      c.title = `Lautstärke ${more ? 'dieser Töne' : 'dieses Tons'}: ${percent(noteLevel(n))}`;
-    });
-    this.showNoteResets?.();
     this._paintMarks();
   }
 
@@ -1805,6 +1826,7 @@ export class Editor {
       const row = this.noteCells[this.pitches.indexOf(n.p)];
       for (const c of row?.slice(n.s, Math.ceil(n.s + n.len)) ?? []) c.classList.add('marked');
     }
+    this._paintLevels();
   }
 
   // Gibt zurück, ob etwas markiert war (für Esc).
