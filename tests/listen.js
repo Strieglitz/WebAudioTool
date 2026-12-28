@@ -6,16 +6,20 @@ export function listenIn() {
   const ears = new Map();
   AudioNode.prototype.connect = function (to, ...rest) {
     if (to instanceof AudioDestinationNode && !(this.context instanceof OfflineAudioContext)) {
-      if (!ears.has(this.context)) ears.set(this.context, this.context.createAnalyser());
-      connect.call(this, ears.get(this.context));
+      if (!ears.has(this.context)) ears.set(this.context, { ear: this.context.createAnalyser(), last: 0 });
+      ears.get(this.context).ear.fftSize = 32768;
+      connect.call(this, ears.get(this.context).ear);
     }
     return connect.call(this, to, ...rest);
   };
   setInterval(() => {
-    for (const ear of ears.values()) {
-      const d = new Float32Array(ear.fftSize);
-      ear.getFloatTimeDomainData(d);
-      for (const v of d) window.heard = Math.max(window.heard, Math.abs(v));
+    // Alles seit dem letzten Mal, mindestens 2048 Werte. Rechnet die Seite gerade länger, gehen kurze Klänge sonst verloren.
+    for (const [ctx, e] of ears) {
+      const d = new Float32Array(e.ear.fftSize), now = ctx.currentTime;
+      e.ear.getFloatTimeDomainData(d);
+      const fresh = Math.min(d.length, 2048 + Math.ceil((now - e.last) * ctx.sampleRate));
+      e.last = now;
+      for (const v of d.subarray(d.length - fresh)) window.heard = Math.max(window.heard, Math.abs(v));
     }
   }, 20);
 }
