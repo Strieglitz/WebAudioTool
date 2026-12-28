@@ -2,6 +2,7 @@
 // Jede Änderung gilt sofort.
 
 import { COLORS } from './data.js';
+import { replan } from './scaffold.js';
 import { MAX_NAME, PRESETS, sectionColor, sectionText } from './sections.js';
 
 export class SectionPanel {
@@ -52,6 +53,7 @@ export class SectionPanel {
       this.input,
       row('section-names', ...PRESETS.map(([name]) => button('btn small', name, `„${name}“ nennen`, () => {
         this.section.name = name;
+        replan(this.section, name);
         delete this.section.color; // die übliche Farbe zu diesem Namen
         this.input.value = name;
         this.input.focus();

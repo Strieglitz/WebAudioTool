@@ -74,6 +74,13 @@ const SECTIONS = [
       ['Mitte ziehen', 'Verschieben, wenn daneben Platz ist. Die Bausteine bleiben, wo sie sind'],
       ['`Strg` + Mitte ziehen', 'Verschieben und alle Bausteine mitnehmen, die darin liegen oder hineinragen'],
     ] },
+    { name: 'Song-Gerüst (Starthilfe)', rows: [
+      ['„+ Song-Gerüst“', 'Stil wählen, dann liegt sein typischer Aufbau als leere Abschnitte im Song. Bausteine werden dabei nie verändert'],
+      ['Blasse Balken im leeren Abschnitt', 'Diese Sounds spielen dort typischerweise. Eine Lücke heißt: bleibt hier weg. Sobald ein Baustein im Abschnitt liegt, verschwinden sie'],
+      ['Leiste unter der Zeitleiste', 'Hinweise zum Abschnitt am grünen Startpunkt, beim Abspielen zu dem, der gerade läuft. Sounds darin anklicken: anhören, in die Zeitleiste ziehen: einsetzen'],
+      ['✕ in dieser Leiste', 'Hinweise ausblenden, die Abschnitte bleiben'],
+      ['„Gerüst entfernen“ im Fenster', 'Alle Abschnitte aus dem Gerüst löschen, deine eigenen bleiben'],
+    ] },
     { name: 'Auswählen', rows: [
       ['Klick', 'Einen Baustein auswählen'],
       ['Ausgewählte Bausteine', 'Leuchten unten in der Bibliothek auf. Zieht man dort einen davon auf „Mithören“, kommen alle mit'],

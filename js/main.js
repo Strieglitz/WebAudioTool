@@ -25,6 +25,8 @@ import { Player, trackOwner } from './player.js';
 import { laneHead, laneOpen, setTrackCurve, trackStripes, usedFx } from './track-fx.js';
 import { Guide } from './guide.js';
 import { Reference } from './reference.js';
+import { PlanBar, ScaffoldPanel } from './scaffold-panel.js';
+import { dropPlans, insertScaffold, isEmpty, removeScaffold } from './scaffold.js';
 import { KitPanel } from './kit-panel.js';
 import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
@@ -94,6 +96,7 @@ function changed() {
   timeline.requestDraw();
   if (editor.id) editor.refresh();
   updateStart(); // ein Abschnitt im Loop kann anders heißen oder weg sein
+  showPlan();
   along.render();
   updateTrackPlays();
   renderLibrary();
@@ -183,7 +186,13 @@ function renderHeads() {
     if (x < 0 || x > timeline.width) timeline.centerOn(bar * BEATS_PER_BAR);
     sectionPanel.open(s);
   });
-  heads.firstChild.append(addSection);
+  const scaffold = document.createElement('button');
+  scaffold.type = 'button';
+  scaffold.className = 'section-add scaffold-btn';
+  scaffold.textContent = '+ Song-Gerüst';
+  scaffold.title = 'Starthilfe: Intro, Aufbau, Pause und Drop als leere Abschnitte einfügen, passend zum Stil';
+  scaffold.addEventListener('click', () => scaffoldPanel.open());
+  heads.firstChild.append(addSection, scaffold);
   if (song.soundLane.pos === 'top') heads.appendChild(soundHead());
   for (const t of song.tracks) {
     const head = document.createElement('div');
@@ -537,6 +546,35 @@ function jumpSong() {
   updateTransport();
 }
 
+// ---------- Song-Gerüst: leere Abschnitte mit Hinweisen ----------
+
+const scaffoldPanel = new ScaffoldPanel({
+  dialog: document.getElementById('scaffold'),
+  getSong: () => song,
+  onInsert: (style, options) => {
+    if (isEmpty(song)) {
+      song.tempo = tempoInput.value = style.bpm;
+      tempoChanged();
+    }
+    insertScaffold(song, style, options);
+    fitLength(song);
+    timeline.setStart(options.from * BEATS_PER_BAR);
+    changed();
+    timeline.fit();
+  },
+  onRemove: () => { removeScaffold(song); changed(); },
+});
+const planBar = new PlanBar({
+  root: document.getElementById('plan-bar'),
+  getSong: () => song,
+  onListen: (id) => (isSynth(id) ? sound.playNote(id, 0, NOTE_SEC) : sound.play(id)),
+  onReference: ({ style, part }) => reference.openAt(style, part),
+  onHide: () => { dropPlans(song); changed(); },
+});
+function showPlan(beat = player.mode === 'song' && timeline.playBeat != null ? timeline.playBeat : timeline.cursorBeat) {
+  planBar.show(Math.floor(beat / BEATS_PER_BAR));
+}
+
 let looping = false; // siehe loopSection()
 let sectionPanel = null; // kommt gleich nach der Zeitleiste
 const timeline = new Timeline({
@@ -824,7 +862,7 @@ async function placeFiles(files, { track, start }) {
 }
 
 document.addEventListener('dragstart', (e) => {
-  soundDrag = (e.target.closest ? e.target : e.target.parentElement)?.closest('.sound-card')?.dataset.id || null; // ist Text markiert, meldet Firefox den Text statt der Karte
+  soundDrag = (e.target.closest ? e.target : e.target.parentElement)?.closest('.sound-card, .plan-chip')?.dataset.id || null; // ist Text markiert, meldet Firefox den Text statt der Karte
   ownFolders.showDrag();
 });
 document.addEventListener('dragend', () => { soundDrag = null; setSoundGhost(null); ownFolders.showDrag(); });
@@ -1106,6 +1144,7 @@ function rewind() {
 rewindBtn.addEventListener('click', rewind);
 
 function updatePosition(beat) {
+  showPlan(beat);
   const bar = Math.floor(beat / BEATS_PER_BAR) + 1;
   const beatNo = Math.floor(beat - (bar - 1) * BEATS_PER_BAR) + 1;
   posLabel.textContent = `Takt ${bar} · Beat ${beatNo} · ${fmtTime(beat * 60 / song.tempo)}`;
@@ -1171,6 +1210,7 @@ const zoomCenter = (f) => timeline.zoomAt(f, timeline.width / 2);
 window.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select, [contenteditable]')) return;
   if (bounceBox.open) return; // solange exportiert wird, darf sich nichts am Song ändern
+  if (scaffoldPanel.dialog.open) return;
   if (reference.open) { reference.key(e); return; } // sonst würde hinter dem Fenster der Song bedient
   if (e.key === ' ') {
     e.preventDefault();

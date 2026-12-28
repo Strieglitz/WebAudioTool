@@ -1,5 +1,5 @@
 // Abschnitte im Song: Intro, Aufbau, Drop … Nur Beschriftung, am Klang ändern sie nichts.
-// Ein Abschnitt ist { name, from, to, color? } in ganzen Takten (ab 0, `to` gehört nicht mehr dazu).
+// Ein Abschnitt ist { name, from, to, color?, plan? } (plan: aus dem Song-Gerüst, siehe scaffold.js) in ganzen Takten (ab 0, `to` gehört nicht mehr dazu).
 // Sie liegen sortiert und ohne Überlappung in song.sections.
 
 import { BEATS_PER_BAR } from './data.js';
@@ -31,6 +31,7 @@ export function cleanSections(list, songBars) {
     out.push({
       name: String(s.name || 'Abschnitt').slice(0, MAX_NAME), from, to,
       ...(/^#[0-9a-f]{6}$/i.test(s.color) && { color: s.color }),
+      ...(typeof s.plan?.style === 'string' && typeof s.plan.part === 'string' && { plan: { style: s.plan.style, part: s.plan.part } }),
     });
   }
   return out;

@@ -4,6 +4,7 @@
 //
 // Kommt im Tool etwas dazu, das man hört, gehört es hier in den Text. In den Daten steht es von selbst.
 
+import { planOf } from './scaffold.js';
 import { bounceSong } from './bounce.js';
 import { BEATS_PER_BAR, STEPS_PER_BAR, STEPS_PER_BEAT, lengthFull, soundCounts, songFile } from './data.js';
 import { EFFECTS, cleanFx } from './fx.js';
@@ -234,6 +235,8 @@ export async function songFeedback(song, sound, options) {
     `${song.tempo} BPM · Inhalt bis ${pos(beats)} (${clock((beats * 60) / song.tempo)} Minuten) · ${song.clips.length} Clips · ${Object.keys(song.bausteine).length} Bausteine`];
   if (levelText(song, 'master')) lines.push(`Gesamtlautstärke: ${levelText(song, 'master')}`);
   if (song.sections.length) lines.push(`Abschnitte: ${song.sections.map((s) => `${s.name} ${s.from + 1} → ${s.to + 1}`).join(', ')}`);
+  const planned = [...new Set(song.sections.map((s) => planOf(s)?.style.name).filter(Boolean))];
+  if (planned.length) lines.push(`Abschnitte aus dem Song-Gerüst: ${planned.join(', ')} (Starthilfe aus der Referenz, sie können noch leer sein)`);
   lines.push('', '## Zeitleiste');
   for (const t of song.tracks) {
     const clips = clipLines(song, song.clips.filter((c) => c.track === t.id), name);

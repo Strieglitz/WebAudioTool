@@ -9,6 +9,7 @@
 import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf, dragStart, isSolo, soundCounts } from './data.js';
 import { INSTRUMENTS, SYNTHS } from './instruments.js';
 import { drawSteps } from './preview.js';
+import { planOf, planSounds } from './scaffold.js';
 import { addSectionAt, clipsIn, gapAt, insertSection, moveEdge, moveSection, moveWithClips, sectionAt, sectionColor } from './sections.js';
 import { levelOf, marksOf, valueOf } from './fx-curve.js';
 import { CURVE_FX, curveAt, fxValue } from './live-fx.js';
@@ -911,6 +912,7 @@ export class Timeline {
     this._drawSound(w);
     this._drawGrid(w, h);
     this._drawEnd(w, h);
+    this._drawPlans(w);
     this._drawClips(w);
     this._drawTrackFx(w);
     this._drawBox();
@@ -1209,6 +1211,34 @@ export class Timeline {
       ctx.fillStyle = withAlpha(color, 0.45);
       ctx.fillRect(Math.round(x0), this.tracksTop, 1, h);
     }
+  }
+
+  // Leere Abschnitte aus dem Song-Gerüst: blasse Balken zeigen, was dort spielen könnte. Jeder Sound hat überall dieselbe Zeile,
+  // eine Lücke heißt also: bleibt hier weg. Liegt der erste Baustein im Abschnitt, verschwinden sie dort.
+  _drawPlans(w) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    for (const s of this.song.sections) {
+      const x0 = this._x(s.from * BEATS_PER_BAR), x1 = this._x(s.to * BEATS_PER_BAR);
+      const plan = x1 >= 0 && x0 <= w && planOf(s);
+      if (!plan || clipsIn(this.song, s).length) continue;
+      const sounds = planSounds(plan), rowH = Math.min(30, (this.rowsH - 12) / sounds.length);
+      sounds.forEach(({ name, color, on }, i) => {
+        if (!on) return;
+        const y = this.tracksTop + 6 + i * rowH, h = rowH - 4;
+        ctx.fillStyle = withAlpha(color, 0.14);
+        ctx.fillRect(x0 + 4, y, x1 - x0 - 8, h);
+        ctx.fillStyle = withAlpha(color, 0.5);
+        ctx.fillRect(x0 + 4, y, 3, h);
+        const textX = Math.max(x0, 0) + 13;
+        if (h < 12 || x1 - 6 - textX < ctx.measureText(name).width) return;
+        ctx.fillStyle = withAlpha(color, 0.75);
+        ctx.fillText(name, textX, y + h / 2 + 1);
+      });
+    }
+    ctx.restore();
   }
 
   _drawSections(w) {

@@ -6,6 +6,7 @@
 //   fx = Effekte wie im Baustein (live-fx.js).
 // Ein Abschnitt: rows = was darin spielt, bars = Länge in Takten, energy = 0 bis 1.
 //   color = eigene Farbe, sonst entscheidet der Name (sections.js).
+//   Songs merken sich beim Gerüst (scaffold.js) id vom Stil und Name vom Teil. Heißt er später anders, fehlen dort die Hinweise.
 //   fill = eigene Muster nur für diesen Abschnitt, gap = am Ende eine Viertel Stille.
 
 const ROLL = ['x...x...x...x...', 'x...x...x...x...', 'x.x.x.x.x.x.x.x.', 'xxxxxxxxxxxxxxxx'];
