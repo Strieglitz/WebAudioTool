@@ -35,6 +35,7 @@ const hitKey = (id, s) => `${id}|${s}`;
 const EDGE = 28; // so nah am Rand (px) scrollen lange Raster beim Ziehen mit
 const percent = (v) => Math.round(v * 100) + ' %';
 const GOOD_KEY = 'webaudiotool.onlyGoodPitches';
+const NEW_LENGTHS = [1, 2, 4, 8, 16]; // zur Auswahl für neue Töne, in Steps
 const FIT_KEY = 'webaudiotool.stretchAtEdge';
 const MIN_SEC = 0.05; // kürzer kann kein Ton klingen
 const MAGNET = 7;     // Pixel. So nah an einer Step-Grenze rastet das Ende eines Sounds dort ein
@@ -77,6 +78,7 @@ export class Editor {
     this.shapes = new Map(); // Audio-Kurven der Töne, siehe _shape
     this.blocks = new Map(); // Ton -> sein Bild im Raster
     this.hitBlocks = new Map(); // hitKey -> Bild einer Klang-Datei im Drum-Raster
+    this.newSizes = {};   // Klangfarbe -> { len, fit, skip } für neue Töne, fehlt = volle Länge (siehe _keepSize)
     this.fullSec = {};    // Klangfarbe -> so viele Sekunden klingt ein neuer Ton (siehe _measure)
     this.levelCells = []; // Lautstärke-Balken unter dem Ton-Raster, einer pro Step
     this.noteSel = new Set(); // markierte Töne im Ton-Raster als noteKey, denn die Objekte werden bei jeder Änderung neu gemacht
@@ -172,11 +174,12 @@ export class Editor {
       </div>
       <div class="ed-sec ed-sec-notes">
         <div class="ed-sec-head">
-          <span class="ed-sec-title" title="Klick auf ein leeres Feld: Ton in voller Länge setzen&#10;Klick auf einen Ton: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Kasten über mehrere Töne ziehen: auswählen. Mit Shift von überall aus&#10;Ton ziehen: verschieben, alle markierten gehen mit. Pfeiltasten ↑ ↓: höher oder tiefer&#10;Mit Strg oder Alt ziehen: Kopie, das Original bleibt&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
+          <span class="ed-sec-title" title="Klick auf ein leeres Feld: Ton setzen, so lang wie bei „Neue Töne“ eingestellt&#10;Klick auf einen Ton: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Kasten über mehrere Töne ziehen: auswählen. Mit Shift von überall aus&#10;Ton ziehen: verschieben, alle markierten gehen mit. Pfeiltasten ↑ ↓: höher oder tiefer&#10;Mit Strg oder Alt ziehen: Kopie, das Original bleibt&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
           <div class="ed-sounds"></div>
           <label class="ed-good" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
           </label>
+          <label class="ed-new-len" title="So lang wird ein Ton, wenn du auf ein leeres Feld klickst. Jeder Sound merkt sich seine Länge.&#10;Sie stellt sich auch von selbst um: auf den Ton, den du zuletzt angeklickt, gezogen oder unten eingestellt hast, samt Stauchen.">Neue Töne <select></select></label>
           <div class="ed-size"></div>
           <button class="btn small ghost ed-clear-all" type="button" title="Alle Töne von Bass und Synth in diesem Baustein löschen. Klangfarben und Lautstärken bleiben, Drums auch.">Clear all</button>
         </div>
@@ -287,6 +290,13 @@ export class Editor {
       this.onlyGood = this.goodBox.checked;
       localStorage.setItem(GOOD_KEY, this.onlyGood ? '1' : '0');
       this._renderNotes();
+    });
+    this.newLen = r.querySelector('.ed-new-len select');
+    this.newLen.addEventListener('change', () => {
+      const len = Number(this.newLen.value);
+      if (len) this.newSizes[this.curSound] = { len }; else delete this.newSizes[this.curSound];
+      this.newLen.blur();
+      this._paintNewLen();
     });
     // Was macht Ziehen am rechten Rand? Beide Bereiche zeigen denselben Schalter.
     this.fitAtEdge = localStorage.getItem(FIT_KEY) === '1';
@@ -1205,7 +1215,7 @@ export class Editor {
 
   // ---------- Bass/Synth: Ton-Raster ----------
   // Eine Zeile pro Tonhöhe, oben hoch, unten tief. 0 ist der Grundton.
-  // Klick auf ein leeres Feld setzt einen Ton in voller Länge, zur Seite ziehen bestimmt die Länge selbst.
+  // Klick auf ein leeres Feld setzt einen Ton in der Länge für neue Töne, zur Seite ziehen bestimmt die Länge selbst.
   // Von einem leeren Feld in eine andere Zeile gezogen, von außerhalb der Kästchen (oder mit Shift von überall, dann zusätzlich)
   // entsteht ein Kasten, der Töne markiert.
   // Klick auf einen Ton markiert ihn und zeigt seine Regler, Rechtsklick löscht, wie bei den Bausteinen in der Zeitleiste.
@@ -1221,6 +1231,7 @@ export class Editor {
     this._numbers(g);
     this._renderSoundTabs();
     this._measure(this.curSound);
+    this._paintNewLen();
     const used = new Set(b.notes.map((n) => n.p));
     this.pitches = [];
     for (let p = PITCH_MAX; p >= PITCH_MIN; p--) if (!this.onlyGood || isGoodPitch(p) || used.has(p)) this.pitches.push(p);
@@ -1594,6 +1605,7 @@ export class Editor {
     this._paintMarks();
     if (!off) {
       this._marksTaken();
+      if (!add) this._keepSize(note);
       this._previewPhrase([note]);
     }
     this._showMarked(true);
@@ -1931,12 +1943,14 @@ export class Editor {
           if (!notes.length) return;
           const len = sec === undefined ? notes[0].len : sec / one; // beim Umschalten bleibt der Ton im Raster, wie er ist
           this._sizeNotes(notes, Math.max(MIN_SEC / one, len), fit);
+          this._keepSize(notes[0]);
         },
         // Gestaucht passt der Anfang mit in dieselbe Länge, sonst fängt der Ton einfach wieder vorn an.
         whole: () => {
           const notes = this._tunedNotes();
           for (const n of notes) { if (n.fit && n.skip) n.fit += n.skip; delete n.skip; }
           this._notesChanged(notes);
+          if (notes.length) this._keepSize(notes[0]);
         },
       };
     }
@@ -2089,6 +2103,7 @@ export class Editor {
       return;
     }
     if (!d || !done || !b?.notes.includes(d.note)) return;
+    if (d.moved) this._keepSize(d.note);
     if (!d.moved) this._markNote(d.note, d.shift);
     else if (!this.player.playing) this._previewNotes([d.note]);
   }
@@ -2099,10 +2114,26 @@ export class Editor {
     this.fullSec[id] = Math.min(NOTE_SEC, seconds / lengthFactor(sourceOf(id).tune));
   }
 
+  // Neue Töne dieser Klangfarbe werden ab jetzt wie dieser: gleich lang, genauso gestaucht und mit demselben Anfang.
+  _keepSize({ sound, len, fit, skip }) {
+    if (len === this._fullLen(sound) && !fit && !skip) delete this.newSizes[sound];
+    else this.newSizes[sound] = { len, ...(fit && { fit }), ...(skip && { skip }) };
+    this._paintNewLen();
+  }
+
+  // Auswahl „Neue Töne“: volle Länge, ein paar glatte, und die übernommene, wenn sie nicht dabei ist.
+  _paintNewLen() {
+    const size = this.newSizes[this.curSound], plain = size && !size.fit && !size.skip && NEW_LENGTHS.includes(size.len);
+    const options = [new Option('Volle Länge', ''), ...NEW_LENGTHS.map((n) => new Option(n === 1 ? '1 Step' : `${n} Steps`, String(n)))];
+    if (size && !plain) options.push(new Option(`Wie zuletzt: ${this._noteText(size)}`, 'own'));
+    this.newLen.replaceChildren(...options);
+    this.newLen.value = !size ? '' : plain ? String(size.len) : 'own';
+  }
+
   // Volle Länge eines neuen Tons in Steps, aufgerundet, damit nichts abgeschnitten wird.
-  _fullLen() {
+  _fullLen(id = this.curSound) {
     const sec = 60 / this.song.tempo / STEPS_PER_BEAT;
-    return Math.max(1, Math.ceil((this.fullSec[this.curSound] ?? NOTE_SEC) / sec - 0.05));
+    return Math.max(1, Math.ceil((this.fullSec[id] ?? NOTE_SEC) / sec - 0.05));
   }
 
   // Gedrückt im Ton-Raster. Was daraus wird, zeigt sich erst beim Ziehen oder Loslassen.
@@ -2269,6 +2300,7 @@ export class Editor {
       this._showMarked(false);
       if (d.does === 'pull' && !d.move.heard) this._previewPhrase(this.markedNotes, this.markedHits); // nur zur Seite gezogen, das war bisher still
     } else if (d.does === 'size') {
+      this._keepSize(drawn);
       if (!this.player.playing) this._previewNotes([drawn]);
       this._follow(() => this.noteSel.add(noteKey(drawn)));
       this._paintMarks();
@@ -2279,14 +2311,14 @@ export class Editor {
       this.clearMarks();
       const note = this._placeNote(d.p, d.s);
       this.noteDrag = null;
-      if (!this.player.playing) this._previewNote(note.p, note.len);
+      if (!this.player.playing) this._previewNotes([note]);
       this._follow(() => this.noteSel.add(noteKey(note)));
       this._paintMarks();
     }
   }
 
   _placeNote(p, s) {
-    const note = { s, p, len: this._fullLen(), sound: this.curSound };
+    const note = { s, p, len: this._fullLen(), ...this.newSizes[this.curSound], sound: this.curSound };
     this.baustein.notes = [...this.baustein.notes, note];
     this.noteDrag = { note };
     this._notesChanged();
@@ -2298,6 +2330,7 @@ export class Editor {
     const { note } = this.noteDrag;
     const len = Math.min(Math.max(1, s - note.s + 1), this._roomFor(note) - note.s);
     if (len === note.len) return;
+    if (note.fit) note.fit *= len / note.len; // gestaucht bleibt er so schnell, wie er ist
     note.len = len;
     this._notesChanged();
   }
