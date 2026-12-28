@@ -17,7 +17,8 @@ import { drawPreview } from './preview.js';
 import { tunePanel } from './tune-panel.js';
 import { KITS } from './kits.js';
 import { miniCurve } from './fx-curve.js';
-import { COL_GAP, placeStep, stepColumns } from './step-columns.js';
+import { patternCopies, patternStep } from './pattern-fill.js';
+import { COL_GAP, placeStep, stepColumn, stepColumns } from './step-columns.js';
 import { paceText, pointsFor, secondsText, soundBlock } from './sound-block.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
 import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
@@ -178,7 +179,7 @@ export class Editor {
       <p class="ed-empty" hidden>Noch leer. Über „＋ Hinzufügen“ holst du Drums, Bass, Synths oder eigene Sounds herein.</p>
       <div class="ed-fxview" hidden><div class="ed-fxview-rows"></div><div class="ed-fxview-time"><div class="ed-fxview-head" hidden></div></div></div>
       <div class="ed-sec ed-sec-drums">
-        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick auf ein leeres Kästchen: Schlag setzen, Ziehen malt mehrere&#10;Kasten über mehrere Schläge ziehen: auswählen. Neben oder über dem Raster anfangen, mit Shift überall&#10;Klick auf einen Schlag: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Schlag ziehen: verschieben, alle markierten gehen mit, auch Töne. Mit Strg oder Alt: Kopie&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Töne: Tonleiter dieser Drum, damit wird aus ihr eine Melodie&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Balken unten: Lautstärke pro Schlag&#10;Eigene Klang-Dateien: am rechten Rand ziehen ändert die Länge">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button>
+        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick auf ein leeres Kästchen: Schlag setzen, Ziehen malt mehrere&#10;Kasten über mehrere Schläge ziehen: auswählen. Neben oder über dem Raster anfangen, mit Shift überall&#10;Klick auf einen Schlag: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Schlag ziehen: verschieben, alle markierten gehen mit, auch Töne. Mit Strg oder Alt: Kopie&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Töne: Tonleiter dieser Drum, damit wird aus ihr eine Melodie&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Balken unten: Lautstärke pro Schlag&#10;Weißer Griff am letzten Schlag: nach rechts ziehen führt das Muster weiter. Doppelklick: bis zum Ende&#10;Eigene Klang-Dateien: am rechten Rand ziehen ändert die Länge">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button>
           <label class="ed-good ed-good-drums" title="Zeigt in der Tonleiter nur Höhen, die immer gut zusammen klingen. Ausschalten, um alle zu sehen." hidden>
             <input type="checkbox"> Nur passende Töne
           </label>
@@ -187,7 +188,7 @@ export class Editor {
       </div>
       <div class="ed-sec ed-sec-notes">
         <div class="ed-sec-head">
-          <span class="ed-sec-title" title="Klick auf ein leeres Feld: Ton setzen, so lang wie bei „Neue Töne“ eingestellt&#10;Klick auf einen Ton: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Kasten über mehrere Töne ziehen: auswählen. Mit Shift von überall aus&#10;Ton ziehen: verschieben, alle markierten gehen mit. Pfeiltasten ↑ ↓: höher oder tiefer&#10;Mit Strg oder Alt ziehen: Kopie, das Original bleibt&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit: Sound verändern&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
+          <span class="ed-sec-title" title="Klick auf ein leeres Feld: Ton setzen, so lang wie bei „Neue Töne“ eingestellt&#10;Klick auf einen Ton: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Kasten über mehrere Töne ziehen: auswählen. Mit Shift von überall aus&#10;Ton ziehen: verschieben, alle markierten gehen mit. Pfeiltasten ↑ ↓: höher oder tiefer&#10;Mit Strg oder Alt ziehen: Kopie, das Original bleibt&#10;Am rechten Rand eines Tons ziehen: kürzer oder länger, auch mitten in einen Step (mit Strg/Alt ganz ohne Einrasten)&#10;Weiter oben = höher&#10;Edit: Sound verändern&#10;Weißer Griff an ausgewählten Tönen: nach rechts ziehen führt das Muster weiter&#10;Balken unten: Lautstärke pro Ton">Bass & Synth</span>
           <div class="ed-sounds"></div>
           <label class="ed-good ed-good-notes" title="Zeigt nur Töne, die immer gut zusammen klingen. Ausschalten, um alle Töne zu sehen.">
             <input type="checkbox"> Nur passende Töne
@@ -406,6 +407,15 @@ export class Editor {
     picker.addEventListener('input', () => { paintBaustein(this.baustein, picker.value); this._changed(false); });
     colors.appendChild(picker);
     this.picker = picker;
+
+    // Der Griff zum Weiterziehen erscheint an der Drum-Zeile unter der Maus.
+    this.overDrum = null;
+    const over = (id) => { if (!this._held && id !== this.overDrum) { this.overDrum = id; this._gripsSoon(); } };
+    this.drumGrid.addEventListener('pointerover', (e) => {
+      const row = e.target.closest('.ed-row');
+      over(this._drums()[this.drumCells.findIndex(([cell]) => cell.parentElement === row)]?.id ?? null);
+    });
+    this.drumGrid.addEventListener('pointerleave', () => over(null));
 
     // Malen im Raster: Klicken schaltet um, Ziehen malt weiter mit demselben Wert.
     this.paint = null;
@@ -993,6 +1003,7 @@ export class Editor {
     cell.classList.toggle('marked', on);
     if (id === this.scaleFor) this._paintScale(id, s);
     this.hitBlocks.get(hitKey(id, s))?.classList.toggle('marked', on);
+    this._gripsSoon();
   }
 
   _paintFxMark(cell, fx) {
@@ -1827,6 +1838,7 @@ export class Editor {
       for (const c of row?.slice(n.s, Math.ceil(n.s + n.len)) ?? []) c.classList.add('marked');
     }
     this._paintLevels();
+    this._gripsSoon();
   }
 
   // Gibt zurück, ob etwas markiert war (für Esc).
@@ -1980,6 +1992,7 @@ export class Editor {
     this._stopResize();
     this._stopPhrase();
     this._showPull();
+    this.root.classList.remove('filling');
     if (old?.id !== this.id) return;
     Object.assign(this.baustein, old.data);
     this.noteSel = old.noteSel;
@@ -2486,7 +2499,7 @@ export class Editor {
     const el = e.target;
     const inGrid = el.closest('.ed-sec-drums, .ed-sec-notes');
     if (!inGrid && el !== this.root && !el.matches('.ed-head, .ed-spacer, .ed-add-row, .ed-info')) return;
-    if (el.closest('.cell, .sound-block-grip, input, select')) return;
+    if (el.closest('.cell, .sound-block-grip, .fill-grip, input, select')) return;
     if (el.closest('button, label, .level') && !(e.shiftKey && el.closest('.ed-grid'))) return;
     if (el.matches('.ed-grid-wrap') && e.clientY > el.getBoundingClientRect().top + el.clientHeight) return; // Scrollbalken
     e.stopPropagation();
@@ -2506,6 +2519,12 @@ export class Editor {
   _pressMove(e) {
     const d = this.press;
     this._scrollAtEdge(e);
+    if (d.fill) {
+      if (!d.does && Math.abs(e.clientX - d.x) < 3) return; // nur geklickt
+      d.does = 'fill';
+      this._fillTo(d.fill, this._spotIn([d.fill.cells], e.clientX, e.clientY).s);
+      return;
+    }
     if (d.box !== undefined) {
       if (!d.does && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return; // nur beim Klicken gewackelt
       if (!d.does) this._startBox();
@@ -2583,7 +2602,9 @@ export class Editor {
     this.noteDrag = null;
     this._showPull();
     d.box?.remove();
+    this.root.classList.remove('filling');
     if (!done || !this.baustein) return;
+    if (d.fill) { if (d.does) this._endFill(d.fill); return; }
     if (d.does === 'box' || d.does === 'pull') {
       if (this.markedNotes.length || this.markedHits.length) this._marksTaken();
       this._retune();
@@ -2774,6 +2795,104 @@ export class Editor {
   _retune() {
     if (this.retune && this.tuning) this._renderTuned();
     this.retune = false;
+  }
+
+  // ---------- Muster weiterziehen ----------
+  // Ein kleiner Griff rechts unten am letzten Schlag führt das Muster nach rechts weiter (Abstand siehe pattern-fill.js).
+  // Er gehört zu allem Markierten, auch über mehrere Drums und Töne. An einer Drum-Zeile ohne Markiertes erscheint er,
+  // sobald die Maus darüber ist, und gilt für die ganze Zeile. Doppelklick füllt bis zum Ende.
+  // Was schon da ist, bleibt. Nur auf demselben Step gewinnt die Kopie, wie beim Verschieben.
+
+  _gripsSoon() {
+    if (this.gripsDue) return;
+    this.gripsDue = true;
+    queueMicrotask(() => {
+      this.gripsDue = false;
+      if (this.baustein) this._paintGrips();
+    });
+  }
+
+  _paintGrips() {
+    for (const old of this.root.querySelectorAll('.fill-grip')) old.remove();
+    const hits = this.markedHits, notes = this.markedNotes, b = this.baustein;
+    if (hits.length || notes.length) this._addGrip(hits, notes, true);
+    const i = this._drums().findIndex((inst) => inst.id === this.overDrum), inst = this._drums()[i];
+    if (!inst || !this.drumCells[i] || hits.some((h) => h.inst.id === inst.id)) return;
+    const row = this.drumCells[i].flatMap((cell, s) => (b.pattern[inst.id][s] ? [{ inst, s, cell }] : []));
+    if (row.length) this._addGrip(row, [], false);
+  }
+
+  _addGrip(hits, notes, marked) {
+    const b = this.baustein;
+    const items = [
+      ...hits.map(({ inst: { id }, s }) => {
+        const own = Object.fromEntries(HIT_KEYS.map((key) => [key, b[key][id]?.[s]]));
+        return { s, lane: id, look: JSON.stringify(own), hit: { id, on: b.pattern[id][s], own } };
+      }),
+      ...notes.map((n) => {
+        const { s, p, len, sound, ...look } = n;
+        return { s, lane: `${sound}|${p}`, look: JSON.stringify(look), len, own: len !== this._fullLen(sound), note: n };
+      }),
+    ];
+    const step = patternStep(items);
+    if (!patternCopies(items, step, b.steps - 1).length) return; // rechts ist kein Platz mehr
+    const last = items.reduce((a, x) => (x.s >= a.s ? x : a));
+    const cells = last.note ? this.noteCells[this.pitches.indexOf(last.note.p)] : this.drumCells[this._drums().findIndex((i) => i.id === last.hit.id)];
+    if (!cells) return;
+    const grip = document.createElement('i');
+    grip.className = 'fill-grip';
+    grip.style.gridColumn = `${stepColumn(last.s)} / ${stepColumn(last.s) + 1}`;
+    grip.title = `Nach rechts ziehen: ${marked ? 'Auswahl' : 'Muster dieser Zeile'} weiterführen, alle ${step} Steps. Doppelklick: bis zum Ende`;
+    const start = () => ({ items, step, marked, cells, count: 0, notes: b.notes, drums: structuredClone(only(b, ['pattern', ...HIT_KEYS])) });
+    grip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      grip.releasePointerCapture?.(e.pointerId);
+      if (e.button) return;
+      this._stopPhrase();
+      this.press = { ...this._from(e), fill: start(), does: null };
+      this.root.classList.add('filling');
+    });
+    grip.addEventListener('contextmenu', (e) => e.preventDefault());
+    grip.addEventListener('dblclick', () => {
+      const fill = start();
+      this._fillTo(fill, b.steps - 1);
+      this._endFill(fill);
+    });
+    cells[0].parentElement.appendChild(grip);
+  }
+
+  // Muster bis zu diesem Step weiterführen. Gerechnet wird immer vom Anfang aus, zurückziehen nimmt also wieder weg.
+  _fillTo(f, to) {
+    const b = this.baustein, copies = patternCopies(f.items, f.step, to);
+    if (copies.length === f.count) return;
+    f.count = copies.length;
+    const all = [...f.items.map((item) => ({ item, s: item.s })), ...copies];
+    if (f.marked) {
+      this.noteSel = new Set(all.flatMap(({ item, s }) => (item.note ? [noteKey({ ...item.note, s })] : [])));
+      this.hitSel = new Set(all.flatMap(({ item, s }) => (item.hit ? [hitKey(item.hit.id, s)] : [])));
+    }
+    const now = structuredClone(f.drums);
+    for (const { item: { hit }, s } of copies) if (hit) this._putHit(now, hit.id, s, hit.on, hit.own);
+    Object.assign(b, now);
+    normalize(b);
+    this._paintHits();
+    if (f.items.some((x) => x.note)) {
+      b.notes = [...f.notes, ...copies.flatMap(({ item: { note }, s }) => (note ? [{ ...structuredClone(note), s }] : []))];
+      this._notesChanged();
+    } else {
+      resolveAll(this.song);
+      this._paintFx();
+      this.onChange();
+    }
+    this._blocksSoon();
+    this._paintTuneHits();
+  }
+
+  _endFill(f) {
+    if (f.marked) this._marksTaken();
+    else this._useDrum(f.items[0].hit.id);
+    this._showMarked(false);
+    this._gripsSoon();
   }
 
   // Pfeiltasten: die markierten Töne eine Zeile höher (-1) oder tiefer (1). Sind nur Schläge markiert, wandern sie auf die nächste Drum.
