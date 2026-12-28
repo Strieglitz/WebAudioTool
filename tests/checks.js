@@ -1193,7 +1193,7 @@ export const CHECKS = {
 
     // In der Referenz nachhören, danach ist der Song wie vorher.
     await hears(page, 'Teil in der Referenz', () => press(page, 'In der Referenz anhören', '#plan-bar'));
-    assert.match(await text(page, '.ref-section'), /^Outro: /);
+    assert.match(await text(page, '.ref-part'), /^Outro: /);
     await page.keyboard.press('Escape');
 
     // Hinweise weg, Abschnitte bleiben, Strg+Z holt sie zurück.
@@ -4798,6 +4798,7 @@ export const CHECKS = {
     await page.waitForSelector('.ref-cells i.now');
     await page.keyboard.press('Space');
     for (const row of await page.$$('.ref-listen')) {
+      await row.evaluate((b) => b.scrollIntoView({ block: 'center' })); // am Rand vom Fenster trifft der Klick sonst daneben
       await hears(page, await row.evaluate((b) => b.title), () => row.click());
     }
     // Ein Teil vom Aufbau schaltet genau seine Sounds ein und spielt los.
@@ -4805,7 +4806,7 @@ export const CHECKS = {
       const at = await page.$$eval('.ref-block', (all) => all.findIndex((b) => b.textContent.startsWith('Pause')));
       await (await page.$$('.ref-block'))[at].click();
     });
-    assert.match(await text(page, '.ref-section'), /^Pause: /);
+    assert.match(await text(page, '.ref-part'), /^Pause: /);
     assert.ok(await page.$('.ref-row[data-id].off'), 'in der Pause spielt noch alles');
   }])),
 
@@ -4854,16 +4855,22 @@ export const CHECKS = {
       const { STYLES } = await import('./js/reference-data.js');
       const { notesOf } = await import('./js/reference.js');
       const { DRUM_BY_ID, SYNTH_BY_ID } = await import('./js/instruments.js');
+      const { CHAPTERS } = await import('./js/techno-guide-data.js');
       const out = [];
       for (const s of STYLES) {
+        const built = s.steps.flatMap(([added]) => added).sort().join();
+        if (built !== s.rows.map((r) => r.id).sort().join()) out.push(`${s.name}: Schritt für Schritt ergibt nicht alle Sounds`);
+      }
+      for (const s of [...STYLES, ...CHAPTERS]) {
         const ids = s.rows.map((r) => r.id);
         for (const id of ids) if (!DRUM_BY_ID[id] && !SYNTH_BY_ID[id]) out.push(`${s.name}: ${id} gibt es nicht`);
         for (const r of s.rows) {
           for (const p of [r.p].flat()) if (!/^[x.-]{16}$/.test(p)) out.push(`${s.name} ${r.id}: ${p}`);
           for (let bar = 0; bar < 4; bar++) for (const n of notesOf(r, bar)) if (!(n.p >= -12 && n.p <= 12)) out.push(`${s.name} ${r.id}: Ton ${n.p}`);
         }
-        for (const sec of s.sections) {
-          for (const id of [...sec.rows, ...Object.keys(sec.fill || {})]) if (!ids.includes(id)) out.push(`${s.name} ${sec.name}: ${id} fehlt oben`);
+        for (const sec of [...(s.sections || []), ...(s.takes || []), ...(s.tricks || [])]) {
+          for (let bar = 0; bar < 4; bar++) for (const r of s.rows) for (const n of notesOf(r, bar, sec)) if (!(n.p >= -12 && n.p <= 12)) out.push(`${s.name} ${sec.name} ${r.id}: Ton ${n.p}`);
+          for (const id of [...sec.rows, ...Object.keys(sec.fill || {}), ...Object.keys(sec.tones || {})]) if (!ids.includes(id)) out.push(`${s.name} ${sec.name}: ${id} fehlt oben`);
           for (const p of Object.values(sec.fill || {}).flat()) if (!/^[x.-]{16}$/.test(p)) out.push(`${s.name} ${sec.name}: ${p}`);
         }
       }
@@ -4879,6 +4886,53 @@ export const CHECKS = {
     await page.waitForFunction(() => document.querySelector('.ref-block.on strong').textContent === 'Pause', { timeout: 9000 });
     await page.keyboard.press('Escape');
     await quiet(page, 'nach dem Schließen');
+  },
+
+  'Referenz: Schritt für Schritt, Kniffe und wer wann spielt': async (page) => {
+    const playing = () => page.$$eval('.ref-row[data-id]:not(.off)', (all) => all.map((r) => r.dataset.id));
+    const hits = (id) => page.$$eval(`.ref-row[data-id="${id}"] .ref-cells i`, (all) => all.map((c) => (c.classList.contains('hit') ? 'x' : '.')).join(''));
+    await page.click('#ref-btn');
+    await hears(page, 'erster Schritt', () => page.click('.steps .ref-take:nth-child(1)'));
+    assert.deepEqual(await playing(), ['kick_909']);
+    await page.click('.steps .ref-take:nth-child(2)');
+    assert.deepEqual(await playing(), ['kick_909', 'rumble']);
+    assert.match(await text(page, '.ref-bar .play'), /Stopp/, 'der Loop hält beim Wechseln an');
+    // Ein Kniff läuft über vier Takte und zeigt sie alle.
+    await page.click('.tricks .ref-take:nth-child(1)');
+    const beat = 'x...x...x...x...';
+    assert.equal(await hits('kick_909'), `${beat.repeat(3)}x...x...........`);
+    await page.waitForSelector('.ref-cells i:nth-child(n+17).now');
+    await press(page, 'Nur ein Takt', '#ref');
+    assert.equal((await hits('kick_909')).length, 16);
+    // Unter dem Aufbau steht, was in welchem Teil spielt und was sich ändert.
+    const at = (name) => page.$$eval('.ref-block', (all, n) => all.findIndex((b) => b.querySelector('strong').textContent === n), name);
+    await (await page.$$('.ref-block'))[await at('Aufbau')].click();
+    assert.deepEqual(await page.$$eval('.ref-change', (all) => all.map((c) => c.textContent)), ['+ Rumble-Bass', '+ Dark-Pad']);
+    const rumble = await page.$$eval('.ref-map-cell', (all) => all.slice(7, 14).map((c) => c.classList.contains('plays')));
+    assert.deepEqual(rumble, [false, true, true, false, false, true, true]);
+  },
+
+  'Techno-Guide: jedes Kapitel ist zu hören': async (page) => {
+    await page.click('#ref-btn');
+    await press(page, 'Techno-Guide', '.ref-top');
+    const chapters = await page.$$eval('.ref-chapter strong', (all) => all.map((x) => x.textContent));
+    assert.equal(chapters.length, 9);
+    for (const [i, name] of chapters.entries()) {
+      assert.equal(await text(page, '.ref-chapter.on strong'), name);
+      await hears(page, name, () => page.keyboard.press('Space'));
+      for (const take of await page.$$('.ref-take')) {
+        await take.click();
+        assert.equal(await page.$$eval('.ref-take.on', (all) => all.length), 1);
+        assert.ok((await text(page, '.ref-takes .ref-section')).length > 20, `${name}: Text fehlt`);
+      }
+      assert.match(await text(page, '.ref-bar .play'), /Stopp/);
+      await press(page, i < 8 ? `Weiter: ${chapters[i + 1]}` : 'Weiter zu den Stilen', '#ref');
+      assert.match(await text(page, '.ref-bar .play'), /Anhören/, 'das nächste Kapitel spielt von allein los');
+    }
+    assert.ok(await page.$('.ref-tab.on'));
+    // Zurück im Guide steht man wieder dort, wo man war.
+    await press(page, 'Techno-Guide', '.ref-top');
+    assert.equal(await text(page, '.ref-chapter.on strong'), chapters[8]);
   },
 
   'Rückgängig: viele verschiedene Schritte zurück und wieder vor': async (page) => {
