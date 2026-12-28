@@ -539,6 +539,10 @@ export const CHECKS = {
         const s = new Sound();
         s._setup(new OfflineAudioContext(1, RATE * 5, RATE));
         if (buffer) { s.sampleBuffers.kick = s.ctx.createBuffer(1, RATE * 3.2, RATE); s.sampleBuffers.kick.getChannelData(0).forEach((_, i, d) => { d[i] = Math.sin(i / 20) * (i / d.length) * 0.3; }); }
+        // Töne ohne Anfang müssen vor dem Ausrechnen bereitliegen, wie beim Export.
+        const ready = [];
+        run({ play() {}, playNote: (id, p, dur, t, v, tune, fx, until, fit, skip) => ready.push(s.prepareNote(id, p, dur, tune, fit, skip)) }, { start: 0, ...clip });
+        await Promise.all(ready);
         run(s, { start: 0, ...clip });
         const d = (await s.ctx.startRendering()).getChannelData(0);
         return Array.from({ length: 48 }, (_, k) => Math.sqrt(d.slice(k * SEC * RATE, (k + 1) * SEC * RATE).reduce((m, x) => m + x * x, 0) / (SEC * RATE)));
@@ -569,6 +573,7 @@ export const CHECKS = {
     }
     // Ohne Anfang läuft die Kurve dort weiter, wo sie an dieser Stelle steht.
     for (let k = 3; k < 14; k++) assert.ok(r.takeLeft[k] / r.take[k + 16] > 0.8 && r.takeLeft[k] / r.take[k + 16] < 1.25, 'die Aufnahme setzt an der falschen Stelle ein');
+    for (let k = 3; k < 14; k++) assert.ok(near(r.toneLeft[k], r.tone[k + 16]), `der Ton klingt am Schnitt nicht weiter (Step ${k}: ${r.toneLeft[k]} und ${r.tone[k + 16]})`);
     assert.ok(r.toneLeft[3] > r.tone[3] * 2, 'die Kurve fängt wieder von vorn an');
   },
 
@@ -2346,6 +2351,9 @@ export const CHECKS = {
       const whole = await half({ baustein: 'a' }, 1.1), rest = await half({ baustein: 'b' }, 1.1), later = await half({ baustein: 'b', start: 4, from: 10, to: 16 }, 2);
       if (!(whole[0] > 0.01) || whole.some((v, i) => Math.abs(v - rest[i]) > whole[0] * 0.2)) bad.push(`Export: ${whole} / ${rest}`);
       const cut = await half({ baustein: 'a' }, 1.25);
+      // Dasselbe bei einem Ton, der selbst noch ganz ist: Er klingt am Schnitt weiter und schlägt nicht neu an.
+      const plain = await half({ baustein: 'a', start: 4, from: 10, to: 16 }, 2);
+      if (cut.slice(0, 3).some((v, i) => Math.abs(v - plain[i]) > cut[0] * 0.25)) bad.push(`gekürzter Clip mit ganzem Ton: ${cut} / ${plain}`);
       if (cut.slice(0, 3).some((v, i) => Math.abs(v - later[i]) > cut[0] * 0.25)) bad.push(`gekürzter Clip: ${cut} / ${later}`);
       return bad;
     });
