@@ -159,6 +159,8 @@ const SECTIONS = [
       ['`Shift` + ziehen, oder neben dem Raster anfangen', 'Kasten aufziehen, alle Schläge darin auswählen. Geht über Drums und Töne zusammen'],
       ['Schlag ziehen', 'Verschieben, zur Seite oder auf eine andere Drum. Alles Ausgewählte geht mit, auch Töne von Bass und Synth. `↑` `↓` geht auch'],
       ['`Strg` oder `Alt` halten und einen Schlag ziehen', 'Kopie an eine andere Stelle legen. Klang, Effekte und Länge kommen mit. Sind mehrere ausgewählt, werden alle kopiert'],
+      ['Schlag auswählen, `Strg` + `C`, Maus auf ein anderes Feld, `Strg` + `V`', 'Kopie genau dorthin, samt Länge, Klang und Effekten. Bei aufgeklappten „Tönen“ auch auf eine andere Höhe. Geht mit mehreren, mit Tönen von Bass und Synth und in andere Bausteine. `Strg` + `X` schneidet aus'],
+      ['„Neue Schläge“ bei Aufnahmen und Klang-Dateien', 'Neue Schläge werden so lang wie der, den du zuletzt angeklickt oder gezogen hast. „Volle Länge“ holt die normale zurück'],
       ['Weißer Griff am letzten Schlag, nach rechts ziehen', 'Führt das Muster weiter, z. B. zwei Hi-Hats setzen und den Rest ziehen. Er erscheint, sobald die Maus über der Zeile ist. Gleiche Abstände gehen so weiter, eine Figur wiederholt sich im Takt. Klang, Effekte und Volume kommen mit'],
       ['Schläge oder Töne auswählen, dann am Griff ziehen', 'Ab zwei Ausgewählten: nur diese weiterführen, auch mehrere Drums und Töne zusammen. Ist nur einer ausgewählt, zählt die ganze Zeile'],
       ['Doppelklick auf den Griff', 'Muster bis zum Ende des Bausteins füllen'],
@@ -173,6 +175,7 @@ const SECTIONS = [
       ['Freies Feld anklicken', 'Schlag auf diese Höhe setzen. Gibt es auf dem Step schon einen, wandert er dorthin. Pro Step gibt es einen'],
       ['Von einem freien Feld aus ziehen', 'Eine Melodie malen'],
       ['Schlag ziehen', 'Höher / tiefer oder auf einen anderen Step. Rechtsklick löscht'],
+      ['`Strg` oder `Alt` halten und einen Schlag ziehen', 'Kopie auf einen anderen Step und eine andere Höhe legen, samt Länge, Klang und Effekten. Liegt dort schon einer, ersetzt sie ihn'],
       ['Aufnahmen und Klang-Dateien', 'Höher heißt auch schneller und kürzer, wie bei einer Schallplatte'],
     ] },
     { name: 'Bass & Synth', rows: [
