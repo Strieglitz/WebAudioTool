@@ -6867,6 +6867,45 @@ export const CHECKS = {
     assert.deepEqual(bad, []);
   },
 
+  'Sound-Labor: Platte und Band': async (page) => {
+    const out = await page.evaluate(async () => {
+      const { LabRun, newLink } = await import('./js/lab-fx.js');
+      const rate = 44100, raw = new AudioBuffer({ length: rate, sampleRate: rate }), d = raw.getChannelData(0);
+      for (let i = 0; i < rate; i++) d[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / rate);
+      const run = new LabRun(raw, 150), res = {};
+      // Tonhöhe an einer Stelle: Nulldurchgänge zählen, über 50 ms.
+      const hz = (x, at) => { let n = 0; const from = Math.round(at * rate); for (let i = from; i < from + rate * 0.05; i++) if ((x[i] < 0) !== (x[i + 1] < 0)) n++; return n * 10; };
+      const go = async (id, a, b) => (await run.stages([newLink(id, a, b)])).at(-1).sides[0];
+      const up = await go('spinup', 0.5, 0.4), fwd = await go('forward', 0.4, 0.8), back = await go('rewind', 0.5, 1), scratch = await go('scratch', 0.3, 0.34), still = await go('spinup', 0, 0);
+      res.up = [hz(up, 0.05), hz(up, up.length / rate - 0.1), up.length / rate];
+      res.fwd = [hz(fwd, 0), hz(fwd, fwd.length / rate - 0.06), fwd.length / rate];
+      res.back = [hz(back, 0.5), hz(back, 1.05), hz(back, back.length / rate - 0.5), back.length / rate];
+      res.scratch = [scratch.length / rate, hz(scratch, 0.85)];
+      res.still = still.length / rate;
+      // Knistern ist auch in der Stille da, und links anders als rechts.
+      const [l, r] = (await run.stages([newLink('vinyl', 1, 0.5)])).at(-1).sides;
+      res.vinyl = [Math.max(...l.map((v, i) => Math.abs(v - r[i])))];
+      return res;
+    });
+    const near = (a, b, by) => Math.abs(a - b) <= by;
+    assert.ok(out.up[0] < 200 && near(out.up[1], 440, 20) && out.up[2] > 1.3, `Anlaufen: ${out.up}`);
+    assert.ok(out.fwd[1] > out.fwd[0] * 2 && out.fwd[2] < 0.75, `Vorspulen: ${out.fwd}`);
+    assert.ok(near(out.back[0], 440, 20) && out.back[1] > 700 && near(out.back[2], 440, 20) && out.back[3] > 2.1, `Zurückspulen: ${out.back}`);
+    // Drei Mal ½ Beat bei 150 BPM, dann der Sound von vorn.
+    assert.ok(near(out.scratch[0], 1.6, 0.02) && near(out.scratch[1], 440, 20), `Scratch: ${out.scratch}`);
+    assert.ok(near(out.still, 1, 0.01));
+    assert.ok(out.vinyl[0] > 0.02, `Knistern: ${out.vinyl}`);
+    // Im Fenster: anhängen, hören, speichern.
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    for (const id of ['spinup', 'forward', 'rewind', 'scratch', 'vinyl']) await hears(page, id, () => page.click(`.lab-fx[data-id=${id}] .lab-try`));
+    await press(page, 'Plattenspieler', '#lab .kit-starts');
+    assert.equal((await page.$$('.lab-card')).length, 3);
+    await page.click('#lab .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1'))[0].lab.chain.map((l) => l.id)), ['scratch', 'tape', 'vinyl']);
+  },
+
   'Sound-Labor: ein Effekt trifft nur einen Teil vom Sound': async (page) => {
     const out = await page.evaluate(async () => {
       const { LabRun, newLink } = await import('./js/lab-fx.js');
