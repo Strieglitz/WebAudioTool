@@ -1,5 +1,6 @@
 // Fenster „Aufnahme“: mit dem Mikrofon aufnehmen, gleich anhören, Effekte ausprobieren. Erst „Speichern“ legt sie in die Bibliothek.
 // Zwei Ansichten: bereit (großer Aufnahme-Knopf) und anhören (Welle, Effekte, Speichern).
+// Auf Wunsch läuft beim Aufnehmen ein Teil vom Song mit (siehe rec-track.js).
 // Gespeicherte Aufnahmen und hochgeladene Klang-Dateien öffnen direkt die zweite. Die Aufnahme selbst wird nie verändert, nur ihre Effekte (fx.js).
 
 import { EFFECTS, FX_PRESETS, cleanFx, fxCut, randomFx, renderFx } from './fx.js';
@@ -8,6 +9,7 @@ import { peakOf } from './dsp.js';
 import { PAD, cutGrips, drawCut } from './cut-grips.js';
 import { drawWave } from './preview.js';
 import { encodeWav, findVoice, isSilent, listMics, normalizeTake, startRecording } from './recorder.js';
+import { SHIFT_MAX, beatsIn, cleanPart, countIn, keepSettings, leadSeconds, partSeconds, partStart, partText, recSettings, voiceDelay } from './rec-track.js';
 import { resetButton } from './reset-button.js';
 import { MAX_SECONDS, NAME_MAX, freeName } from './samples.js';
 import { lengthFactor, tuneText } from './tune.js';
@@ -16,6 +18,8 @@ const DRAFT = 'rec_draft'; // Kennung, unter der die Aufnahme klingt, solange da
 const MIC_KEY = 'webaudiotool.mic';
 const LIVE_H = 150, RAW_H = 130, OUT_H = 90;
 const ZOOM = 0.12, ZOOM_MIN = 0.3, ZOOM_MAX = 1.5; // Ansicht „Anfang“ und „Ende“: dieser Teil vom Ganzen, in Sekunden mindestens und höchstens
+const BEFORE = 1;          // Sekunden, so viel bleibt vor dem Teil in der Aufnahme, falls jemand früher einsetzt
+const AFTER = 0.5;         // Sekunden, so lange läuft das Mikrofon nach dem Teil noch weiter
 const TAIL = 1.5;          // Sekunden, so viel hört man beim Bearbeiten in der Ansicht „Ende“
 const RAW_COLOR = '#8a93a8', OUT_COLOR = '#ffd166', REC_COLOR = '#ff4d6d';
 const STEPS_PER_BAR = 16;
@@ -26,9 +30,10 @@ const normalOf = (k) => (k.min < 0 ? 0 : k.start);
 const knobText = (k, v) => (k.text ? k.text(v) : `${v} ${k.unit}`);
 
 export class RecPanel {
-  constructor({ dialog, sound, player, getTempo, getBaustein, onSave, onShare, onLeave }) {
-    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, onSave, onShare, onLeave });
-    this.draft = null;    // angefangene, noch nicht gespeicherte Aufnahme: { raw, fx }
+  // getSong: { id, tempo, bars, sections, part } für „Track dazu“, part = Vorschlag für den Teil. null, wenn der Song leer ist.
+  constructor({ dialog, sound, player, getTempo, getBaustein, getSong, onSave, onShare, onLeave }) {
+    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, getSong, onSave, onShare, onLeave });
+    this.draft = null;    // angefangene, noch nicht gespeicherte Aufnahme: { raw, fx, sync }. sync: nur mit Track aufgenommene (siehe rec-track.js)
     this.trash = null;    // zuletzt verworfene, zum Zurückholen
     this.withBeat = false;
     this.onKey = (e) => this._key(e);
@@ -46,11 +51,12 @@ export class RecPanel {
   open(meta) {
     this.player.stop();
     this.meta = meta;
+    this.part = null; // Teil vom Song, der mitläuft: jedes Mal neu vorgeschlagen
     this.dialog.showModal();
     window.addEventListener('keydown', this.onKey, true);
     // Eine Klang-Datei, die noch nie bearbeitet wurde, hat keine fx.
     if (meta) this._show(this.sound.takes[meta.id]?.raw || this.sound.sampleBuffers[meta.id], cleanFx(meta.fx || { on: [], file: 1 }));
-    else if (this.draft) this._show(this.draft.raw, this.draft.fx);
+    else if (this.draft) this._show(this.draft.raw, this.draft.fx, this.draft.sync);
     else this._ready();
   }
 
@@ -58,14 +64,14 @@ export class RecPanel {
     window.removeEventListener('keydown', this.onKey, true);
     this.opening = null;
     if (this.rec) this._keepTake(this._stopRec());
-    else if (!this.meta && this.raw) this.draft = { raw: this.raw, fx: this.fx };
+    else if (!this.meta && this.raw) this.draft = { raw: this.raw, fx: this.fx, sync: this.sync };
     this._silence();
     this.raw = null;
     if (!this.meta && this.draft) this.onLeave();
   }
 
   _silence() {
-    if (this.player.mode === 'loop') this.player.stop();
+    this.player.stop(); // solange das Fenster offen ist, läuft nur, was es selbst gestartet hat
     this.voice?.stop(0);
     this.voice = null;
     cancelAnimationFrame(this.raf);
@@ -111,6 +117,16 @@ export class RecPanel {
         <div class="rec-state" role="status"></div>
         <canvas hidden></canvas>
         <div class="muted rec-hint">Höchstens ${MAX_SECONDS} Sekunden. Es wird nichts gespeichert, bis du es sagst.</div>
+        <div class="rec-track" hidden>
+          <label class="rec-with"><input type="checkbox"> Track dabei hören</label>
+          <div class="rec-part">
+            <span>Takt <input class="rec-from" type="number" min="1" aria-label="Von Takt"> bis <input class="rec-to" type="number" min="1" aria-label="Bis Takt"></span>
+            <select class="btn small ghost rec-section" aria-label="Abschnitt" title="Einen Abschnitt vom Song nehmen"></select>
+            <button class="btn small rec-listen" type="button" title="Den Teil nur anhören, ohne aufzunehmen"></button>
+            <label title="Vier Klicks, dann geht der Teil los"><input class="rec-count" type="checkbox"> Vorher einzählen</label>
+            <div class="muted rec-part-note"></div>
+          </div>
+        </div>
         <label class="muted rec-mic" hidden>Mikrofon <select class="btn small ghost"></select></label>
         <button class="btn small ghost rec-back" type="button" hidden>↶ Letzte Aufnahme zurückholen</button>
       </div>`);
@@ -118,11 +134,60 @@ export class RecPanel {
     this.$('.rec-btn').addEventListener('click', () => (this.rec ? this._finish() : this._start()));
     this.$('.rec-back').hidden = !this.trash;
     this.$('.rec-back').addEventListener('click', () => {
-      const { raw, fx } = this.trash;
+      const { raw, fx, sync } = this.trash;
       this.trash = null;
-      this._show(raw, fx);
+      this._show(raw, fx, sync);
     });
+    this._fillTrack();
     this._fillMics();
+  }
+
+  // Welcher Teil vom Song mitläuft. Ein leerer Song hat nichts zum Mitlaufen.
+  _fillTrack() {
+    const { $ } = this, song = this.getSong(), box = $('.rec-track');
+    box.hidden = !song;
+    if (!song) return;
+    const { on, count } = recSettings(), list = $('.rec-section');
+    this.part ||= cleanPart(song.part, song);
+    const from = $('.rec-from'), to = $('.rec-to');
+    from.max = to.max = String(song.bars);
+    const paint = () => {
+      const { part } = this, known = song.sections.findIndex((s) => s.from === part.from && cleanPart(s, song).to === part.to);
+      from.value = String(part.from + 1);
+      to.value = String(part.to);
+      list.value = String(known);
+      $('.rec-part-note').textContent = `${partText(part)} · ${partSeconds(part, song.tempo).toFixed(1).replace('.', ',')} s, dann stoppt die Aufnahme von allein. Mit Kopfhörern, sonst ist der Track mit drauf.`;
+      this._paintListen();
+    };
+    const pick = (part) => { this.player.stop(); this.part = cleanPart(part, song); paint(); };
+    list.replaceChildren(new Option('Abschnitt…', '-1'), ...song.sections.map((s, i) => new Option(`${s.name} · ${partText(s)}`, String(i))));
+    list.hidden = !song.sections.length;
+    list.addEventListener('change', () => { if (list.value !== '-1') pick(song.sections[list.value]); list.blur(); });
+    // Rückt der Anfang weiter, bleibt der Teil so lang, wie er war.
+    from.addEventListener('change', () => { const a = Number(from.value) - 1; pick({ from: a, to: a + this.part.to - this.part.from }); });
+    to.addEventListener('change', () => pick({ from: this.part.from, to: Number(to.value) }));
+    for (const input of [from, to]) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+    $('.rec-listen').addEventListener('click', () => {
+      if (this.player.playing) this.player.stop(); else this.player.playPart(this.part);
+      this._paintListen();
+    });
+    const sw = $('.rec-with input'), counts = $('.rec-count');
+    sw.checked = on;
+    counts.checked = count;
+    counts.addEventListener('change', () => { keepSettings({ count: counts.checked }); counts.blur(); });
+    sw.addEventListener('change', () => {
+      keepSettings({ on: sw.checked });
+      $('.rec-part').hidden = !sw.checked;
+      if (!sw.checked) this.player.stop();
+      sw.blur();
+    });
+    $('.rec-part').hidden = !on;
+    paint();
+  }
+
+  _paintListen() {
+    const btn = this.$('.rec-listen');
+    if (btn) btn.textContent = this.player.playing ? '■ Stopp' : '► Teil anhören';
   }
 
   _state(text, bad = false) {
@@ -146,11 +211,19 @@ export class RecPanel {
     this._silence();
     const token = this.opening = {};
     this._state('Mikrofon wird geöffnet. Fragt der Browser nach, erlaube es.');
-    const levels = [];
+    const levels = [], song = this.getSong(), { on, count } = recSettings();
+    // Mit Track: der Teil fängt erst an, wenn wirklich etwas vom Mikrofon kommt.
+    const track = song && on ? { part: this.part ||= cleanPart(song.part, song), tempo: song.tempo, song: song.id, count, start: null } : null;
+    const seconds = track ? leadSeconds(count, song.tempo) + partSeconds(track.part, song.tempo) + 3 : undefined;
     let rec, problem;
     try {
       rec = await startRecording(this.sound.ensure(), localStorage.getItem(MIC_KEY), {
-        onLevel: (v, sec) => { levels.push(v); this._live(levels, sec); },
+        seconds,
+        onLevel: (v, sec) => {
+          levels.push(v);
+          if (track && track.start === null) this._startTrack(track);
+          this._live(levels, sec);
+        },
         onFull: () => this._finish(),
       });
     } catch (err) { problem = err.message; }
@@ -159,40 +232,77 @@ export class RecPanel {
     this.opening = null;
     if (problem) { this._state(problem, true); return; }
     this.rec = rec;
+    this.track = track;
     this.dialog.classList.add('recording');
-    this.$('.rec-back').hidden = this.$('.rec-mic').hidden = this.$('.rec-hint').hidden = true;
+    this.$('.rec-back').hidden = this.$('.rec-mic').hidden = this.$('.rec-hint').hidden = this.$('.rec-track').hidden = true;
     this.$('canvas').hidden = false;
     this._live(levels, 0);
   }
 
+  _startTrack(track) {
+    const ctx = this.sound.ensure();
+    track.start = this.player.playPart(track.part, { lead: leadSeconds(track.count, track.tempo), once: true });
+    if (track.count) track.hush = countIn(ctx, track.start, track.tempo);
+  }
+
   _stopRec() {
-    const take = this.rec.stop();
-    this.rec = null;
+    const { rec, track } = this, take = rec.stop();
+    this.rec = this.track = null;
+    clearTimeout(this.endTimer);
+    if (track) {
+      track.hush?.();
+      const delay = voiceDelay(this.sound.ctx, rec.delay);
+      this.player.stop();
+      // Das Einzählen gehört nicht zur Aufnahme. Abgebrochen, bevor der Teil anfing: dann gibt es keine.
+      const begin = track.start === null ? Infinity : track.start + delay - take.at;
+      const drop = Math.max(0, Math.round((begin - BEFORE) * take.rate));
+      take.early = begin * take.rate >= take.data.length;
+      if (!take.early) {
+        take.data = take.data.slice(drop);
+        const { part, tempo, song } = track;
+        take.sync = { part, tempo, song, at: Math.round((begin - drop / take.rate) * 1000) };
+      }
+    }
     this.dialog.classList.remove('recording');
     return take;
   }
 
   // Aufnahme als Entwurf merken. Gibt false zurück, wenn nichts zu hören ist.
   _keepTake(take) {
-    if (isSilent(take)) return false;
+    if (take.early || isSilent(take)) return false;
     normalizeTake(take);
     const raw = new AudioBuffer({ length: take.data.length, sampleRate: take.rate });
     raw.copyToChannel(take.data, 0);
-    this.draft = { raw, fx: cleanFx({ on: [], ...findVoice(take) }) };
+    const voice = findVoice(take), { sync } = take;
+    // Mit Track fängt sie genau am Anfang vom Teil an, auch wenn die Stimme erst später kommt.
+    if (sync) {
+      voice.from = partStart(sync, recSettings().shift);
+      if (voice.to <= voice.from) delete voice.to;
+    }
+    this.draft = { raw, sync, fx: cleanFx({ on: [], ...voice }) };
     this.trash = null;
     return true;
   }
 
   _finish() {
     if (!this.rec) return;
-    if (!this._keepTake(this._stopRec())) { this._ready('Da war nichts zu hören. Ist das richtige Mikrofon an?'); return; }
-    this._show(this.draft.raw, this.draft.fx);
-    this._commit(true); // gleich einmal vorspielen
+    const take = this._stopRec();
+    if (!this._keepTake(take)) { this._ready(take.early ? 'Abgebrochen, bevor der Track losging.' : 'Da war nichts zu hören. Ist das richtige Mikrofon an?'); return; }
+    this._show(this.draft.raw, this.draft.fx, this.draft.sync);
+    if (this._inSong()) this.rendered.then((ok) => ok && this._toggleLoop('track')); // gleich zusammen mit dem Track
+    else this._commit(true); // gleich einmal vorspielen
   }
 
   // Während der Aufnahme: die Welle wächst nach rechts.
   _live(levels, sec) {
-    this._state(`● Aufnahme läuft · ${sec.toFixed(1).replace('.', ',')} s · Klick oder Leertaste: Stopp`);
+    const { track } = this, time = (s) => s.toFixed(1).replace('.', ',');
+    const left = track && (track.start === null ? Infinity : track.start - this.sound.now);
+    if (!track) this._state(`● Aufnahme läuft · ${time(sec)} s · Klick oder Leertaste: Stopp`);
+    else if (left > 0) this._state(track.count && left < Infinity ? `Gleich geht es los: ${Math.min(4, Math.ceil((left * track.tempo) / 60))}` : 'Gleich geht es los');
+    else {
+      const all = partSeconds(track.part, track.tempo);
+      this._state(`● Aufnahme läuft · ${time(Math.min(all, -left))} von ${time(all)} s · Klick oder Leertaste: Stopp`);
+    }
     const canvas = this.$('canvas'), w = this.$('.rec-stage').clientWidth;
     const ctx = sizeCanvas(canvas, w, LIVE_H);
     const perSec = sec ? levels.length / sec : 1;
@@ -209,8 +319,11 @@ export class RecPanel {
 
   // ---------- Anhören und Effekte ----------
 
-  _show(raw, fx) {
+  _show(raw, fx, sync) {
+    this.player.stop();
     this.raw = raw;
+    this.sync = sync;
+    this.shift = recSettings().shift;
     this.fx = this.saved = fx;
     this.history = [];
     this.out = null;
@@ -223,6 +336,7 @@ export class RecPanel {
         <button class="btn ghost rec-plain" type="button" title="Zum Vergleichen: ohne Effekte">► Ohne Effekte</button>
         <button class="btn kit-loop" type="button" title="Läuft im Tempo durch. Änderungen hörst du sofort. (Leertaste)"></button>
         <button class="btn kit-beat" type="button" title="Dasselbe mit Kick und Hi-Hat dazu"></button>
+        <button class="btn rec-both" type="button" title="Zusammen mit dem Teil vom Song, zu dem du aufgenommen hast"></button>
         <span class="muted rec-tune"></span>
         <span class="rec-gap"></span>
         <button class="btn rec-again" type="button" title="Diese Aufnahme verwerfen und gleich noch einmal aufnehmen">● Neu aufnehmen</button>
@@ -230,6 +344,7 @@ export class RecPanel {
       </div>
       <div class="kit-view rec-raw"><canvas></canvas><span class="rec-label">${what} · Grüne Griffe: zuschneiden · Weiße Punkte: ein- und ausfaden</span></div>
       <div class="rec-zoom"><span class="muted">Ansicht</span></div>
+      <label class="rec-shift" title="Kommt deine Stimme zu spät, zieh nach links. Die Einstellung gilt auch für die nächsten Aufnahmen">Stimme früher / später <input type="range" min="${-SHIFT_MAX}" max="${SHIFT_MAX}" step="5"><output></output></label>
       <div class="kit-view rec-out"><canvas title="Klicken: anhören"></canvas><span class="rec-label"></span><div class="sound-playhead" hidden></div></div>
       <div class="kit-starts"><span class="muted">Fertige Mischungen</span></div>
       <div class="kit-starts own-mixes"><span class="muted">Deine Mischungen</span></div>
@@ -237,6 +352,7 @@ export class RecPanel {
       <form class="kit-save">
         <label>Name <input class="kit-name" type="text" maxlength="${NAME_MAX}" spellcheck="false" autocomplete="off"></label>
         <label class="kit-use"><input type="checkbox" checked><span></span></label>
+        <label class="kit-use kit-place"><input type="checkbox" checked><span></span></label>
         <button class="btn kit-store" type="submit"></button>
         <button class="btn ghost kit-copy" type="button">Als neuen Sound speichern</button>
         <button class="btn ghost kit-share" type="button" title="Alle Werte dieses Sounds als Text, um Claude im Chat danach zu fragen">Für Claude</button>
@@ -249,9 +365,11 @@ export class RecPanel {
     this.loopBtns = [
       { btn: $('.kit-loop'), text: '⟳ Loopen', withBeat: false },
       { btn: $('.kit-beat'), text: '⟳ Mit Beat loopen', withBeat: true },
+      { btn: $('.rec-both'), text: '⟳ Mit Track loopen', withBeat: 'track' },
     ];
     for (const { btn, withBeat } of this.loopBtns) btn.addEventListener('click', () => this._toggleLoop(withBeat));
     this._paintLoops();
+    this._syncRow();
     if (meta?.tune) $('.rec-tune').textContent = `dazu ${tuneText(meta.tune)}`;
     $('.rec-again').hidden = $('.rec-drop').hidden = !!meta;
     $('.rec-drop').addEventListener('click', () => { this._drop(); this._ready('Verworfen.'); });
@@ -297,7 +415,10 @@ export class RecPanel {
 
     $('.kit-name').value = meta ? meta.name : freeName('Meine Aufnahme');
     const b = this.getBaustein();
-    const offer = !!b && !(meta && b.instruments.includes(meta.id));
+    const placed = this._inSong();
+    const offer = !!b && !placed && !(meta && b.instruments.includes(meta.id));
+    $('.kit-place').hidden = !placed;
+    if (placed) $('.kit-place span').textContent = `gleich in den Song legen (${partText(this.sync.part)})`;
     $('.kit-use').hidden = !offer;
     if (offer) $('.kit-use span').textContent = `gleich in den Baustein „${b.name}“`;
     const use = () => offer && $('.kit-use input').checked;
@@ -310,6 +431,54 @@ export class RecPanel {
     this.opened = JSON.stringify(fx);
     $('.kit-share').addEventListener('click', () => this._share());
     this._apply();
+  }
+
+  // ---------- Zusammen mit dem Track ----------
+
+  // Passt die Aufnahme noch zu ihrer Stelle? Mit einem anderen Song oder Tempo nicht mehr.
+  _inSong() {
+    const song = this.getSong();
+    return !!this.sync && !!song && song.id === this.sync.song && song.tempo === this.sync.tempo;
+  }
+
+  _syncRow() {
+    const { $ } = this, on = this._inSong(), input = $('.rec-shift input');
+    $('.rec-both').hidden = $('.rec-shift').hidden = !on;
+    if (!on) return;
+    const show = () => {
+      const v = Number(input.value);
+      $('.rec-shift output').textContent = v ? `${Math.abs(v)} ms ${v < 0 ? 'früher' : 'später'}` : '0 ms';
+    };
+    input.value = String(this.shift);
+    show();
+    input.addEventListener('input', show);
+    input.addEventListener('pointerup', () => input.blur()); // damit die Leertaste wieder abspielt
+    input.addEventListener('change', () => {
+      const before = partStart(this.sync, this.shift);
+      this.shift = Number(input.value);
+      keepSettings({ shift: this.shift });
+      // Der Anfang geht mit, solange ihn niemand selbst verschoben hat.
+      if ((this.fx.from || 0) === before) this._set({ ...this.fx, from: partStart(this.sync, this.shift) });
+      else this._swap();
+      this.saved = this.fx;
+    });
+  }
+
+  // So viele Sekunden nach dem Anfang vom Teil setzt die Aufnahme ein.
+  _voiceAt() { return (beatsIn(this.sync, this.shift, this.fx.from) * 60) / this.sync.tempo; }
+
+  // Der Teil im Loop, und in jeder Runde die Aufnahme an ihrer Stelle.
+  _loopTrack() {
+    const { part, tempo } = this.sync, all = partSeconds(part, tempo), sec = this.player.secPerStep;
+    const first = part.from * STEPS_PER_BAR;
+    this.player.playPart(part, { each: (step, time) => {
+      if (step === first) this.round = time;
+      if (!this.out) return;
+      const at = this._voiceAt();
+      if (at >= all) return;
+      const wrapped = ((at % all) + all) % all; // setzt sie vor dem Teil ein, fängt sie am Ende der Runde davor an
+      if (Math.floor(wrapped / sec + 1e-6) === step - first) this._play(time + wrapped - (step - first) * sec);
+    } });
   }
 
   // ---------- Eigene Mischungen ----------
@@ -516,7 +685,7 @@ export class RecPanel {
 
   async _playPlain() {
     const { raw, fx } = this;
-    if (this.player.mode === 'loop') this.player.stop();
+    this.player.stop();
     const { buffer } = await renderFx(raw, { ...fx, on: [] }, this.getTempo());
     if (this.raw === raw && this.dialog.open) this._play(undefined, buffer);
   }
@@ -524,6 +693,14 @@ export class RecPanel {
   // Klingt gerade etwas, geht es an derselben Stelle mit den neuen Effekten weiter.
   _swap() {
     if (!this._sounding() || this.plain) return;
+    if (this.player.playing && this.withBeat === 'track') {
+      // Am Track ausgerichtet, nicht an der alten Aufnahme: Zuschnitt oder Verschiebung können sich geändert haben.
+      const late = this.sound.now - this.round - this._voiceAt();
+      if (late < 0) this._play(this.sound.now - late);
+      else if (late < this.out.buffer.duration - 0.02) this._play(undefined, undefined, late);
+      else { this.voice.stop(0); this.voice = null; }
+      return;
+    }
     const at = Math.max(this.sound.now, this.voice.start);
     const offset = (at - this.voice.start) * this.voice.rate;
     this.voice.stop(at);
@@ -533,8 +710,11 @@ export class RecPanel {
 
   // Schleife im Tempo des Songs, immer auf ganze Takte aufgerundet. Echo und Hall dürfen in die nächste Runde hineinklingen.
   _toggleLoop(withBeat = this.withBeat) {
-    if (this.player.mode === 'loop' && this.withBeat === withBeat) { this.player.stop(); return; }
+    if (this.player.playing && this.withBeat === withBeat) { this.player.stop(); return; }
+    // Vom Track oder zu ihm muss neu angefangen werden, zwischen den anderen beiden geht es nahtlos weiter.
+    if (withBeat === 'track' || this.withBeat === 'track') this.player.stop();
     this.withBeat = withBeat;
+    if (withBeat === 'track') { this._loopTrack(); this._paintLoops(); return; }
     if (this.player.mode !== 'loop') {
       let next = 0;
       this.player.playLoop((step, time) => {
@@ -553,7 +733,7 @@ export class RecPanel {
 
   _paintLoops() {
     for (const { btn, text, withBeat } of this.loopBtns) {
-      const on = this.player.mode === 'loop' && this.withBeat === withBeat;
+      const on = this.player.playing && this.withBeat === withBeat;
       btn.textContent = on ? '■ Stopp' : text;
       btn.classList.toggle('active', on);
     }
@@ -561,7 +741,10 @@ export class RecPanel {
 
   // Wird auch gerufen, wenn das Abspielen woanders angehalten wurde.
   playStopped() {
-    if (!this.dialog.open || !this.raw) return;
+    if (!this.dialog.open) return;
+    // Der Teil ist zu Ende: noch kurz weiter aufnehmen, die letzte Silbe ist noch unterwegs.
+    if (this.rec && this.track) { this.endTimer = setTimeout(() => this._finish(), (voiceDelay(this.sound.ctx, this.rec.delay) + AFTER) * 1000); return; }
+    if (!this.raw) { this._paintListen(); return; }
     this._paintLoops();
     this.voice?.stop(0);
     this.voice = null;
@@ -621,7 +804,7 @@ export class RecPanel {
   // ---------- Verwerfen und Speichern ----------
 
   _drop() {
-    this.trash = { raw: this.raw, fx: this.fx };
+    this.trash = { raw: this.raw, fx: this.fx, sync: this.sync };
     this.draft = null;
   }
 
@@ -642,8 +825,9 @@ export class RecPanel {
     let name = this.$('.kit-name').value.trim() || meta?.name || 'Meine Aufnahme';
     if (!id) name = freeName(name);
     this.$('.rec-problem').textContent = '';
+    const place = this._inSong() && this.$('.kit-place input').checked ? this.sync.part.from * 4 + beatsIn(this.sync, this.shift, fx.from) : null;
     try {
-      await this.onSave({ id, name, raw, fx, use, tune: meta?.tune, copyOf: meta?.id, bytes: meta ? undefined : encodeWav(raw.getChannelData(0), raw.sampleRate) });
+      await this.onSave({ id, name, raw, fx, use, place, tune: meta?.tune, copyOf: meta?.id, bytes: meta ? undefined : encodeWav(raw.getChannelData(0), raw.sampleRate) });
       if (!meta) this.draft = null;
       this.raw = null; // gespeichert: beim Schließen nicht als Entwurf merken
       this.dialog.close();

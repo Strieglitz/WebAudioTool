@@ -263,6 +263,9 @@ const SECTIONS = [
     { name: 'Selbst aufnehmen', rows: [
       ['„● Aufnehmen“ unter „Eigene Sounds“', 'Einsprechen oder reinsingen. Steht auch im Baustein unter „＋ Hinzufügen“'],
       ['`Leertaste`', 'Aufnahme starten und stoppen, danach Loop an / aus'],
+      ['„Track dabei hören“', 'Ein Teil vom Song läuft beim Aufnehmen mit. Takte eintippen oder einen Abschnitt nehmen, vorher zählen vier Klicks ein. Am Ende stoppt die Aufnahme von allein. Am besten mit Kopfhörern'],
+      ['„⟳ Mit Track loopen“', 'Deine Aufnahme zusammen mit dem Teil vom Song. Beim Speichern legt sie sich auf Wunsch gleich an die richtige Stelle in der Zeitleiste'],
+      ['„Stimme früher / später“', 'Falls die Stimme neben dem Beat liegt: einmal passend schieben, dann gilt es auch für die nächsten Aufnahmen'],
       ['Grüne Griffe', 'Anfang und Ende zuschneiden. Doppelklick: zurück. Genauer mit `←` `→`. Weiße Punkte: ein- und ausfaden'],
       ['„Happy Hardcore“', 'Macht aus deiner Stimme die hohen, schnellen Rave-Stimmen. Am besten langsam und lang gezogen singen'],
       ['Schalter am Effekt', 'Effekt an / aus. Seine Regler erscheinen, wenn er an ist'],

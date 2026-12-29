@@ -1,5 +1,5 @@
 // Abspielen: plant die Schläge ein kleines Stück im Voraus, damit das Timing exakt bleibt.
-// Vier Arten: den ganzen Song ab einer Stelle (auch einen Abschnitt davon im Loop), einen einzelnen Baustein in Schleife, ausgewählte Clips in Schleife,
+// Vier Arten: den ganzen Song ab einer Stelle (auch einen Abschnitt davon im Loop oder einen Teil zum Aufnehmen), einen einzelnen Baustein in Schleife, ausgewählte Clips in Schleife,
 // oder eine freie Schleife (Baukasten).
 
 import { INSTRUMENTS } from './instruments.js';
@@ -23,6 +23,7 @@ export class Player {
     this.mode = null;       // null | 'song' | 'baustein' | 'clips' | 'loop'
     this.bausteinId = null;
     this.solo = null;       // id der Ebene, wenn nur sie allein läuft (mode ist dann 'song')
+    this.part = null;       // Teil vom Song, der gerade zum Aufnehmen läuft (siehe playPart)
     this.queue = [];        // geplante Schritte { step, time }
     this.repeat = () => null; // Abschnitt, der beim Abspielen vom Song immer wieder läuft: { from, to } in Takten, null = keiner
     this.along = () => [];  // Bausteine, die beim Anhören von diesem mitlaufen (siehe along.js)
@@ -37,8 +38,17 @@ export class Player {
     this._start('song', this._into(this._range(null), Math.round(fromBeat * STEPS_PER_BEAT)));
   }
 
+  // Nur diesen Teil { from, to } in Takten, erst nach `lead` Sekunden. once: einmal, sonst immer wieder.
+  // each(step, time) kommt für jeden Step dazu. Gibt zurück, zu welcher Zeit der Teil anfängt.
+  playPart({ from, to }, { lead = 0, once = false, each = null } = {}) {
+    const steps = this.song.BEATS_PER_BAR * STEPS_PER_BEAT, part = { from: from * steps, to: to * steps, once, each };
+    this._start('song', part.from, null, { part, lead });
+    return this.startTime;
+  }
+
   // Der Abschnitt im Loop in Steps, { from, to } oder null. Läuft nur eine Ebene (solo) und liegt darin nichts von ihr, wäre es still: dann gilt er nicht.
   _range(solo = this.solo) {
+    if (this.part) return this.part;
     const s = this.repeat();
     if (!s) return null;
     const steps = this.song.BEATS_PER_BAR * STEPS_PER_BEAT, range = { from: s.from * steps, to: s.to * steps };
@@ -129,21 +139,23 @@ export class Player {
     if (this.mode === 'clips') this.sound.silence(CLIPS);
     if (this.solo && !ended) this.sound.silence(trackOwner(this.solo));
     this.solo = null;
+    this.part = null;
     this.mode = null;
     this.queue = [];
     this.onStop();
   }
 
-  _start(mode, step, solo = null) {
+  _start(mode, step, solo = null, { part = null, lead = 0 } = {}) {
     this.stop();
     const ctx = this.sound.ensure();
     this.mode = mode;
     this.solo = solo;
+    this.part = part;
     this.step = step;
     this.firstStep = step;
     // Töne ohne Anfang werden vorher ausgerechnet, damit sie pünktlich da sind.
     this._prepare();
-    this.nextTime = ctx.currentTime + 0.05;
+    this.nextTime = this.startTime = ctx.currentTime + 0.05 + lead;
     this.endTime = Infinity;
     this._tick();
     this._timer = setInterval(() => this._tick(), TICK_MS);
@@ -177,7 +189,10 @@ export class Player {
     if (ctx.currentTime >= this.endTime) { this.stop(true); return; }
     while (this.nextTime < ctx.currentTime + LOOKAHEAD && this.endTime === Infinity) {
       const range = this.mode === 'song' ? this._range() : null;
-      if (range) {
+      if (range?.once && this.step >= range.to) {
+        this.endTime = this.nextTime; // Teil zu Ende
+        break;
+      } else if (range) {
         // Abschnitt zu Ende: nahtlos wieder von vorn. Wurde er gerade erst gewählt oder verschoben, geht es ab hier in ihm weiter.
         this.step = this._into(range, this.step);
         if (this.prepared !== `${range.from}-${range.to}`) this._prepare(range);
@@ -186,6 +201,7 @@ export class Player {
         break;
       }
       this._schedule(this.step, this.nextTime);
+      this.part?.each?.(this.step, this.nextTime);
       this.queue.push({ step: this.step, time: this.nextTime });
       this.nextTime += this.secPerStep;
       this.step++;

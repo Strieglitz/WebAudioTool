@@ -832,19 +832,20 @@ function setSoundGhost(spot) {
   timeline.requestDraw();
 }
 
-// Setzt den Sound an die Stelle { track, start } und gibt den Clip zurück.
+// Setzt den Sound an die Stelle { track, start } und gibt den Clip zurück. Ohne track auf eine neue Ebene.
 async function placeSound(id, { track, start }) {
   const meta = findSound(id);
   if (!meta) return null;
   const own = !DRUM_BY_ID[id] && !SYNTH_BY_ID[id] && !meta.base && !meta.kit;
   const target = song.id;
   if (own && !(await soundBuffer(id, takeOf(meta)))) throw new Error(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`);
-  if (song.id !== target || !song.tracks.some((t) => t.id === track)) return null; // inzwischen anderer Song oder Ebene weg
+  if (song.id !== target || (track && !song.tracks.some((t) => t.id === track))) return null; // inzwischen anderer Song oder Ebene weg
   history.commit(); // jeder Sound ist ein eigener Schritt, auch wenn das Laden gedauert hat
   takeSound(id, meta);
-  const clip = { track, baustein: soundBaustein(song, id, meta.name), start };
+  const clip = { track: track || addTrack(song).id, baustein: soundBaustein(song, id, meta.name), start };
   clip.start = Math.max(0, Math.min(start, MAX_BARS * BEATS_PER_BAR - placeBeats(song, clip)));
   song.clips.push(clip);
+  if (!track) tracksChanged();
   soundsChanged();
   return clip;
 }
@@ -993,10 +994,37 @@ const recPanel = new RecPanel({
   dialog: document.getElementById('rec'), sound, player,
   getTempo: () => song.tempo,
   getBaustein: () => editor.baustein,
+  getSong: recordingSong,
   onSave: saveRecording,
   onShare: shareSound,
   onLeave: () => soundNote('Deine Aufnahme ist noch nicht gespeichert. Sie wartet unter „Eigene Sounds“ bei „Aufnehmen“, bis du die Seite schließt.'),
 });
+
+// Zum Aufnehmen mit Track: der Song und welcher Teil gemeint sein dürfte. Ausgewählte Bausteine, sonst der Abschnitt am Startpunkt, sonst die Takte ab dort.
+function recordingSong() {
+  if (!song.clips.length) return null;
+  const chosen = [...timeline.selection], bar = Math.min(song.songBars - 1, Math.floor(timeline.cursorBeat / BEATS_PER_BAR));
+  const part = chosen.length ? {
+    from: Math.floor(Math.min(...chosen.map((c) => c.start)) / BEATS_PER_BAR + 1e-6),
+    to: Math.ceil(Math.max(...chosen.map((c) => c.start + placeBeats(song, c))) / BEATS_PER_BAR - 1e-6),
+  } : sectionAt(song, bar) || { from: bar, to: bar + 8 };
+  return { id: song.id, tempo: song.tempo, bars: song.songBars, sections: song.sections, part };
+}
+
+// Aufnahme genau an ihre Stelle im Song legen, auch zwischen den Rastern: auf eine Ebene, wo dort Platz ist, am liebsten eine leere, sonst auf eine neue.
+async function placeRecording(meta, beat) {
+  const end = Math.max(0, beat) + soloSteps(song, meta.id) / STEPS_PER_BEAT;
+  const on = (t) => song.clips.filter((c) => c.track === t.id);
+  const own = (c) => song.samples.some((s) => s.id === song.bausteine[c.baustein].solo && s.fx && !s.fx.file);
+  const free = song.tracks.filter((t) => !t.muted && on(t).every((c) => own(c) && (c.start >= end - 1e-6 || c.start + placeBeats(song, c) <= beat + 1e-6)));
+  const track = free.find((t) => on(t).length) || free[0];
+  const clip = await placeSound(meta.id, { track: track?.id, start: beat });
+  if (!clip) return;
+  if (beat < 0) clip.from = -beat * STEPS_PER_BEAT; // vor dem Song ist kein Platz
+  timeline.select([clip]);
+  changed();
+  soundNote(`✓ „${meta.name}" liegt ab Takt ${Math.floor(clip.start / BEATS_PER_BAR + 0.05) + 1} auf „${song.tracks.find((t) => t.id === clip.track).name}“ und hier unter „Eigene Sounds“.`);
+}
 
 // meta: gespeicherte Aufnahme oder Klang-Datei zum Ändern, fehlt = neue Aufnahme.
 async function openRecorder(meta) {
@@ -1006,8 +1034,8 @@ async function openRecorder(meta) {
 }
 
 // Aufnahme speichern. Mit id: nur die Effekte ändern, überall wo sie benutzt wird. Sonst kommt bytes (die Aufnahme ohne Effekte) dazu,
-// oder copyOf: der Sound, dessen Klang-Datei die neue auch bekommt.
-async function saveRecording({ id, bytes, copyOf, raw, fx, name, tune, use }) {
+// oder copyOf: der Sound, dessen Klang-Datei die neue auch bekommt. place: auf diesen Beat vom Song legen, null = nicht.
+async function saveRecording({ id, bytes, copyOf, raw, fx, name, tune, use, place }) {
   const isNew = !id;
   id ||= newSampleId();
   if (isNew) {
@@ -1018,6 +1046,7 @@ async function saveRecording({ id, bytes, copyOf, raw, fx, name, tune, use }) {
   const meta = soundMeta({ id, name, color: findSound(id)?.color, tune, fx, edited: Date.now(), ...shapeOf(buffer) });
   addToLibrary(meta, ownFolders.target);
   soundSaved(meta, { isNew, use });
+  if (place !== null) await placeRecording(meta, place);
 }
 
 // ---------- Sound-Labor ----------
