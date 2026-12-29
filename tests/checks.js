@@ -2603,6 +2603,8 @@ export const CHECKS = {
     await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Ansage')));
     await scrolled(page);
     await page.click('.ed-drums .cell');
+    await page.click('.ed-drums .cell'); // die Griffe hat nur der ausgewählte Schlag
+    await scrolled(page);
     const size = async () => Object.values((await savedBaustein(page)).hitSizes || {})[0]?.[0];
     const drag = async (to) => {
       const grip = await (await page.$('.ed-drums .sound-block-grip.right')).boundingBox(), c = await (await page.$(`.ed-drums .cell:nth-child(${to + 1})`)).boundingBox();
@@ -2655,6 +2657,43 @@ export const CHECKS = {
     await page.click('.ed-play');
     const song = await savedOnce(page);
     assert.deepEqual(Object.values(Object.values(song.bausteine).at(-1).hitSizes)[0][0], { len: 4, fit: 0.5 }, 'nach dem Neuladen');
+  },
+
+  'Drum-Raster mit Klang-Dateien bleibt übersichtlich: Kurve und Griffe nur am angeklickten Schlag': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.$eval('#editor input[type=file]', (el, wav) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Ansage.wav', { type: 'audio/wav' }));
+      el.files = data.files;
+      el.dispatchEvent(new Event('change'));
+    }, sineWav(44100, 0.38).toString('base64'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Ansage')));
+    await scrolled(page);
+    const cell = (s) => `.ed-drums .ed-row:nth-child(2) .cell:nth-child(${s + 2})`;
+    for (const s of [0, 4, 8, 12]) await page.click(cell(s));
+    // Welche Schläge zeigen ihre Kurve, welche Griffe kann man anfassen?
+    const shown = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(
+      ['svg', '.sound-block-len', '.sound-block-grip'].map((sel) => [...document.querySelectorAll(`.ed-drums .sound-block ${sel}`)].filter((el) => el.getClientRects().length).length))))));
+    assert.deepEqual(await shown(), [0, 0, 0]);
+    assert.equal((await page.$$('.ed-drums .sound-block')).length, 4, 'die Linie für die Länge fehlt');
+    await page.click(cell(4));
+    assert.deepEqual(await shown(), [1, 1, 2]);
+    // Freie Steps daneben nehmen Klicks weiter an, auch unter der offenen Kurve.
+    await scrolled(page);
+    await page.click(cell(5));
+    const hits = async () => Object.values((await savedBaustein(page)).pattern)[0].flatMap((v, s) => (v ? [s] : []));
+    assert.deepEqual(await hits(), [0, 4, 5, 8, 12]);
+    await page.keyboard.press('Escape');
+    await scrolled(page);
+    assert.deepEqual(await shown(), [0, 0, 0]);
+    // Mehrere ausgewählt: nur Rahmen, keine Kurven.
+    await page.click(cell(0));
+    await scrolled(page);
+    await page.keyboard.down('Shift');
+    await page.click(cell(8));
+    await page.keyboard.up('Shift');
+    assert.equal((await page.$$('.ed-drums .cell.marked')).length, 2);
+    assert.deepEqual(await shown(), [0, 0, 0]);
   },
 
   'Gestauchte Sounds enden pünktlich, behalten ihre Tonhöhe und sind ganz drin': async (page) => {
@@ -3214,9 +3253,10 @@ export const CHECKS = {
     await page.click(cell(4));
     await page.$eval('.ed-dock [data-key="hard"]', (el) => { el.value = '0.5'; el.dispatchEvent(new Event('input')); });
     await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
     await scrolled(page);
-    const grip = await (await page.$$('.ed-drums .sound-block-grip.right'))[1].boundingBox();
+    await page.click(cell(4));
+    await scrolled(page);
+    const grip = await (await page.$('.ed-drums .sound-block.open .sound-block-grip.right')).boundingBox();
     const end = await (await page.$(cell(4))).boundingBox();
     await drag([grip.x + grip.width - 2, grip.y + 10], [end.x + end.width, grip.y + 10]);
     const own = await state(), smp = Object.keys(own.hitTunes)[0];
@@ -3233,7 +3273,7 @@ export const CHECKS = {
     assert.deepEqual(now.hitTunes[smp][36], own.hitTunes[smp][4]);
     assert.deepEqual(now.hitSizes[smp], { 4: own.hitSizes[smp][4], 36: own.hitSizes[smp][4] });
     assert.equal(await marked(), 8, 'nach dem Kopieren sind nicht die Kopien markiert');
-    assert.equal((await page.$$('.ed-drums .sound-block.marked')).length, 8, 'das Bild der Klang-Datei verdeckt die Markierung');
+    assert.equal((await page.$$('.ed-drums .sound-block.open')).length, 0, 'das Bild der Klang-Datei verdeckt die Markierung');
     await ctrl(page, 'z');
     assert.deepEqual(await state(), own, 'Kopieren ist nicht ein Schritt');
     await drag(await at('.ed-drums .ed-num:nth-child(32)'), await at(cell(0), 0.15));

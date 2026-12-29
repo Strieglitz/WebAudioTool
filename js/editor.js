@@ -183,7 +183,7 @@ export class Editor {
       <p class="ed-empty" hidden>Noch leer. Über „＋ Hinzufügen“ holst du Drums, Bass, Synths oder eigene Sounds herein.</p>
       <div class="ed-fxview" hidden><div class="ed-fxview-rows"></div><div class="ed-fxview-time"><div class="ed-fxview-head" hidden></div></div></div>
       <div class="ed-sec ed-sec-drums">
-        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick auf ein leeres Kästchen: Schlag setzen, Ziehen malt mehrere&#10;Kasten über mehrere Schläge ziehen: auswählen. Neben oder über dem Raster anfangen, mit Shift überall&#10;Klick auf einen Schlag: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Schlag ziehen: verschieben, alle markierten gehen mit, auch Töne. Mit Strg oder Alt: Kopie&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Töne: Tonleiter dieser Drum, damit wird aus ihr eine Melodie&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Balken unten: Lautstärke pro Schlag&#10;Weißer Griff am letzten Schlag: nach rechts ziehen führt das Muster weiter. Doppelklick: bis zum Ende&#10;Eigene Klang-Dateien: am rechten Rand ziehen ändert die Länge">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button>
+        <div class="ed-sec-head"><span class="ed-sec-title" title="Klick auf ein leeres Kästchen: Schlag setzen, Ziehen malt mehrere&#10;Kasten über mehrere Schläge ziehen: auswählen. Neben oder über dem Raster anfangen, mit Shift überall&#10;Klick auf einen Schlag: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Schlag ziehen: verschieben, alle markierten gehen mit, auch Töne. Mit Strg oder Alt: Kopie&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Töne: Tonleiter dieser Drum, damit wird aus ihr eine Melodie&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Balken unten: Lautstärke pro Schlag&#10;Weißer Griff am letzten Schlag: nach rechts ziehen führt das Muster weiter. Doppelklick: bis zum Ende&#10;Eigene Klang-Dateien: Die Linie unter den Steps zeigt, wie lang sie klingen. Schlag anklicken, dann am linken oder rechten Rand ziehen">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button>
           <label class="ed-good ed-good-drums" title="Zeigt in der Tonleiter nur Höhen, die immer gut zusammen klingen. Ausschalten, um alle zu sehen." hidden>
             <input type="checkbox"> Nur passende Töne
           </label>
@@ -446,6 +446,8 @@ export class Editor {
       this._endResize(false);
     });
     r.addEventListener('pointerdown', (e) => {
+      // In einem neuen Baustein steht der Cursor noch im Namen. Wer ins Raster klickt, will danach mit Entf und Esc die Schläge meinen.
+      if (e.target.closest('.ed-grid') && document.activeElement === this.nameInput) this.nameInput.blur();
       if (e.target.closest('.ed-grid')) this._remember();
       this._pressOutside(e);
     }, true);
@@ -1047,12 +1049,11 @@ export class Editor {
     cell.title = own || fx || level !== 1 ? `Nur dieser Schlag: ${[level !== 1 && `Volume ${percent(level)}`, own && tuneText(own), fx && fxText(fx)].filter(Boolean).join(' · ')}` : '';
   }
 
-  // Bei Klang-Dateien liegt ihr Bild über dem Kästchen, dann bekommt es den Rahmen auch.
+  // Bei Klang-Dateien klappt dann auch ihr Bild auf (siehe _openHitBlock).
   _showHitMark(cell, id, s) {
     const on = !!this.baustein.pattern[id][s] && this.hitSel.has(hitKey(id, s));
     cell.classList.toggle('marked', on);
     if (id === this.scaleFor) this._paintScale(id, s);
-    this.hitBlocks.get(hitKey(id, s))?.classList.toggle('marked', on);
     this._gripsSoon();
   }
 
@@ -2862,8 +2863,15 @@ export class Editor {
     this.gripsDue = true;
     queueMicrotask(() => {
       this.gripsDue = false;
-      if (this.baustein) this._paintGrips();
+      if (this.baustein) { this._paintGrips(); this._openHitBlock(); }
     });
+  }
+
+  // Kurve, Sekunden und Griffe zeigt nur die Klang-Datei, die allein ausgewählt ist. Alle anderen sind einfache Kästchen mit einer Linie darunter,
+  // so lang, wie sie klingen. Sonst sieht man nicht mehr, welche Steps frei sind.
+  _openHitBlock() {
+    const hits = this.markedHits, one = hits.length === 1 && !this.markedNotes.length && hitKey(hits[0].inst.id, hits[0].s);
+    for (const [key, el] of this.hitBlocks) el.classList.toggle('open', key === one);
   }
 
   _paintGrips() {
