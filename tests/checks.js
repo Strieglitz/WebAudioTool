@@ -3309,6 +3309,21 @@ export const CHECKS = {
     await ctrl(page, 'z');
     assert.deepEqual(await row('kick'), [0, 2], 'Weiterziehen ist nicht ein Schritt');
 
+    // Bei Gabor: Die Regler sind offen, dadurch ist immer der zuletzt gesetzte Schlag ausgewählt. Es zählt trotzdem die ganze Zeile.
+    await page.click(hit(1, 0));
+    await page.waitForSelector('.ed-dock .tune-panel');
+    await scrolled(page);
+    await page.click(hit(1, 4));
+    await page.click(hit(1, 6));
+    await scrolled(page);
+    assert.equal((await page.$$('.ed-drums .cell.marked')).length, 1);
+    await pull(hit(1, 21));
+    assert.deepEqual(await row('kick'), every(2, 20), 'ein einzelner ausgewählter Schlag verdeckt das Muster der Zeile');
+    for (let i = 0; i < 3; i++) await ctrl(page, 'z');
+    assert.deepEqual(await row('kick'), [0, 2]);
+    await page.keyboard.press('Escape');
+    await scrolled(page);
+
     // Zurückziehen nimmt wieder weg, Esc bricht ab.
     await page.mouse.move(...await at(hit(1, 5)));
     await page.mouse.move(...await grab());
@@ -3359,6 +3374,16 @@ export const CHECKS = {
     const notes = (await savedBaustein(page)).notes;
     assert.deepEqual(notes.map((n) => n.s), every(2, 14));
     assert.ok(notes.every((n, i) => n.len === 2 && n.p === notes[i % 2].p) && notes[0].p !== notes[1].p, JSON.stringify(notes));
+
+    // Nur ein Ton ausgewählt: Es zählen alle.
+    await page.keyboard.press('Escape');
+    await page.click(note(6, 14));
+    await page.waitForSelector('.ed-dock .tune-panel');
+    await scrolled(page);
+    await pull(note(6, 23));
+    const more = (await savedBaustein(page)).notes;
+    assert.deepEqual(more.map((n) => n.s), every(2, 22));
+    assert.ok(more.every((n, i) => n.p === notes[i % 2].p), 'nur der ausgewählte Ton wiederholt sich');
   },
 
   'Kasten über Drums und Töne: beides zusammen ziehen und kopieren': async (page) => {
