@@ -3030,6 +3030,132 @@ export const CHECKS = {
     assert.deepEqual(await levels(), [1, 1, 1, 1]);
   },
 
+  'Gekürzten Schlag samt Länge kopieren, auch auf andere Höhen': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.$eval('#editor input[type=file]', (el, wav) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Sinus.wav', { type: 'audio/wav' }));
+      el.files = data.files;
+      el.dispatchEvent(new Event('change'));
+    }, sineWav(44100, 0.75).toString('base64'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Sinus')));
+    await page.click('.ed-scale-btn');
+    await page.waitForSelector('.ed-scale .cell');
+    // label null = die Zeile des Sounds selbst, sonst eine Höhe der Tonleiter
+    const spot = async (label, s) => {
+      await scrolled(page);
+      await page.$eval('.ed-drums', (el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      return page.evaluate((label, s) => {
+        const row = label === null ? document.querySelector('.ed-drums .ed-row:not(.ed-numbers)') : [...document.querySelectorAll('.ed-scale')].find((x) => x.querySelector('.ed-label').textContent.includes(label));
+        const c = row.querySelectorAll('.cell')[s].getBoundingClientRect();
+        return [c.left + c.width / 2, c.top + c.height / 2];
+      }, label, s);
+    };
+    const click = async (label, s) => page.mouse.click(...await spot(label, s));
+    const drag = async (from, to, during) => {
+      const [a, b] = [await spot(...from), await spot(...to)];
+      await page.mouse.move(...a);
+      await page.mouse.down();
+      await page.mouse.move(...b, { steps: 10 });
+      await during?.();
+      await page.mouse.up();
+    };
+    const state = async () => {
+      const b = await savedBaustein(page), id = Object.keys(b.pattern).find((k) => k.startsWith('smp_'));
+      return Object.fromEntries(b.pattern[id].flatMap((on, s) => (on ? [[s, [b.hitTunes?.[id]?.[s]?.pitch ?? 0, b.hitSizes?.[id]?.[s]?.len ?? 'voll']]] : [])));
+    };
+    const shown = () => page.$eval('.ed-new-hit', (el) => !el.hidden && el.querySelector('select').selectedOptions[0].textContent);
+    await click('● Grundton', 0);
+    await click('● Grundton', 6);
+    assert.equal(await shown(), false);
+    await click('● Grundton', 6);
+    await page.waitForSelector('.tune-size input');
+    await page.$eval('.tune-size input', (el) => { el.value = '0.25'; el.dispatchEvent(new Event('change')); });
+    let now = await state();
+    const len = now[6][1];
+    assert.ok(len > 0 && len < 3, JSON.stringify(now));
+    assert.deepEqual(now, { 0: [0, 'voll'], 6: [0, len] });
+
+    // Mit Strg in der Tonleiter ziehen: Kopie auf anderem Step und anderer Höhe, das Original bleibt.
+    await page.keyboard.down('Control');
+    await drag(['● Grundton', 6], ['+5', 10]);
+    await page.keyboard.up('Control');
+    assert.deepEqual(await state(), { 0: [0, 'voll'], 6: [0, len], 10: [5, len] });
+    // Strg erst unterwegs drücken und wieder loslassen: Es gilt, was beim Loslassen der Maus ist.
+    await drag(['+5', 10], ['+3', 12], async () => { await page.keyboard.down('Control'); await page.keyboard.up('Control'); });
+    assert.deepEqual(await state(), { 0: [0, 'voll'], 6: [0, len], 12: [3, len] });
+    // Eine Kopie ersetzt, was dort liegt. Zurück holt es wieder.
+    await page.keyboard.down('Control');
+    await drag(['● Grundton', 6], ['−2', 0]);
+    await page.keyboard.up('Control');
+    assert.deepEqual(await state(), { 0: [-2, len], 6: [0, len], 12: [3, len] });
+    await page.keyboard.press('Escape');
+    await ctrl(page, 'z');
+    assert.deepEqual(await state(), { 0: [0, 'voll'], 6: [0, len], 12: [3, len] });
+
+    // Strg+C und Strg+V: genau dorthin, wo die Maus steht, in der Tonleiter und in der Zeile.
+    await click('● Grundton', 6);
+    await ctrl(page, 'c');
+    await page.mouse.move(...await spot('−5', 9));
+    await ctrl(page, 'v');
+    assert.deepEqual((await state())[9], [-5, len]);
+    await page.mouse.move(...await spot(null, 14));
+    await ctrl(page, 'v');
+    now = await state();
+    assert.deepEqual([now[14], now[6]], [[0, len], [0, len]]);
+
+    // Einfach klicken: Neue Schläge werden wie der zuletzt angeklickte, bis man die volle Länge zurückholt.
+    assert.match(await shown(), /^Wie zuletzt: 0,25 s/);
+    await click('+7', 3);
+    await click(null, 4);
+    now = await state();
+    assert.deepEqual([now[3], now[4]], [[7, len], [0, len]]);
+    await scrolled(page);
+    await page.select('.ed-new-hit select', '');
+    assert.equal(await shown(), false);
+    await click('+7', 8);
+    assert.deepEqual((await state())[8], [7, 'voll']);
+    await click('+7', 3);
+    assert.match(await shown(), /^Wie zuletzt/);
+    await click('● Grundton', 0);
+    assert.equal(await shown(), false);
+  },
+
+  'Töne und Schläge mit Strg+C und Strg+V in einen anderen Baustein': async (page) => {
+    await synthBaustein(page, 'Hoover');
+    const at = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
+    await wait(500);
+    await page.click(at(4, 0));
+    await page.click(at(6, 0));
+    const mine = async () => (await savedBaustein(page)).notes.map((n) => [n.s, n.p, n.len]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const old = await mine();
+    assert.equal(old.length, 2);
+    await page.click(at(4, 0));
+    await scrolled(page);
+    await page.keyboard.down('Shift');
+    await page.click(at(6, 0));
+    await page.keyboard.up('Shift');
+    await scrolled(page);
+    await ctrl(page, 'c');
+    await page.hover(at(6, 8));
+    await ctrl(page, 'v');
+    const now = await mine();
+    assert.equal(now.length, 4, JSON.stringify(now));
+    // Der Abstand der beiden bleibt.
+    assert.deepEqual(now.slice(2).map((n) => n[0]), [8, 8]);
+    // Ausschneiden nimmt das Eingefügte wieder mit.
+    await ctrl(page, 'x');
+    assert.deepEqual(await mine(), old);
+    // Ein neuer Baustein kennt den Sound noch nicht. Er kommt mit.
+    await press(page, 'Neuer Baustein', '#library');
+    await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(5, 5);
+    await ctrl(page, 'v');
+    const all = Object.values((await saved(page)).bausteine).filter((b) => b.notes?.length === 2 && b.notes.every((n) => n.sound === 'hoover'));
+    assert.equal(all.length, 2);
+  },
+
   'Tonleiter: Drums und eigene Klang-Dateien auf verschiedenen Höhen': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
     await page.$eval('#editor input[type=file]', (el, wav) => {

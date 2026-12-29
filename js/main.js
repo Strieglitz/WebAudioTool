@@ -1311,12 +1311,15 @@ window.addEventListener('keydown', (e) => {
   else if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey && (timeline.selection.size || editor.childSel.size)) {
     if (editor.childSel.size) editor.repeatParts(); else repeatSelection();
   }
-  else if ((e.key === 'c' || e.key === 'C' || e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey) && (timeline.selection.size || editor.childSel.size)) {
+  else if ((e.key === 'c' || e.key === 'C' || e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey) && editor.copyMarked(e.key.toLowerCase() === 'x')) {
+    e.preventDefault(); // Töne und Schläge im Baustein
+    clipboard = null;
+  } else if ((e.key === 'c' || e.key === 'C' || e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey) && (timeline.selection.size || editor.childSel.size)) {
     e.preventDefault();
     copySelection(e.key.toLowerCase() === 'x');
   } else if ((e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
-    pasteClips();
+    if (clipboard || !editor.pasteMarked()) pasteClips();
   } else if ((e.key === 'v' || e.key === 'V') && !e.altKey) setView(timeline.view === 'steps' ? 'curve' : 'steps');
   else if ((e.key === 'Delete' || e.key === 'Backspace') && (editor.deleteMarked() || editor.deleteParts())) e.preventDefault();
   else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && editor.nudgeMarked(e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
