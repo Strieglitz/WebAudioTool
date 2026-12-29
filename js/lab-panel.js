@@ -92,8 +92,8 @@ export class LabPanel {
   _closed() {
     window.removeEventListener('keydown', this.onKey, true);
     this._silence();
-    if (!this.meta && !this.done && (this.chain.length || this.cut)) { this.draft = { src: this.src, chain: this.chain, cut: this.cut }; this.onLeave(); }
-    this.done = false;
+    if (!this.meta && !this.done && (this.chain.length || this.cut)) { this.draft = { src: this.src, chain: this.chain, cut: this.cut }; if (!this.sliced) this.onLeave(); }
+    this.done = this.sliced = false;
     this.run = this.stages = this.full = this.out = this.slices = null;
   }
 
@@ -378,6 +378,7 @@ export class LabPanel {
     try {
       const name = this.meta?.name || this.src.name;
       await this.onSlices({ ...plan, name, tune: this.meta?.tune });
+      this.sliced = true; // die Meldung über den neuen Baustein soll stehen bleiben
       this.dialog.close();
     } catch (err) { problem.textContent = err.message; }
   }

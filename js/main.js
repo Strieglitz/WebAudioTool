@@ -1133,6 +1133,7 @@ async function saveLabSound({ id, raw, lab, name, tune, use, copyOf, color }) {
 
 // Zerschnittene Stücke: jedes ein eigener Sound in einem neuen Ordner, alle zusammen ein neuer Baustein. hits: welches Stück auf welchem Step (siehe slices.js).
 async function saveSlices({ name, tune, pieces, rate, steps, hits }) {
+  // Die Nummer steht vorne, sonst fehlt sie in der schmalen Zeile vom Raster.
   const target = song.id, base = name.slice(0, NAME_MAX - 3).trim(), made = [];
   for (const { sides, color } of pieces) {
     const id = newSampleId(), same = sides.length > 1 && sides[0].every((v, i) => v === sides[1][i]);
@@ -1140,7 +1141,7 @@ async function saveSlices({ name, tune, pieces, rate, steps, hits }) {
     const buffer = new AudioBuffer({ numberOfChannels: sides.length, length: sides[0].length, sampleRate: rate });
     sides.forEach((d, c) => buffer.copyToChannel(d, c));
     const lab = { from: name, chain: [] };
-    made.push(soundMeta({ id, name: `${base} ${made.length + 1}`, color, tune, lab, edited: Date.now(), ...shapeOf(await sound.setTake(id, buffer, lab)) }));
+    made.push(soundMeta({ id, name: `${made.length + 1} ${base}`, color, tune, lab, edited: Date.now(), ...shapeOf(await sound.setTake(id, buffer, lab)) }));
   }
   if (song.id !== target) return;
   const folder = addFolder(`${base} Stücke`.slice(0, NAME_MAX));

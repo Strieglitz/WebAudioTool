@@ -6961,7 +6961,8 @@ export const CHECKS = {
     await page.click('.slice-make');
     await page.waitForFunction(() => !document.querySelector('#lab').open);
     const { samples, bausteine } = await saved(page), b = Object.values(bausteine).find((v) => v.name === 'Satz zerschnitten');
-    assert.deepEqual(samples.slice(-3).map((s) => s.name), ['Satz 1', 'Satz 2', 'Satz 3']);
+    assert.deepEqual(samples.slice(-3).map((s) => s.name), ['1 Satz', '2 Satz', '3 Satz']);
+    assert.match(await text(page, '#sound-msg'), /3 Stücke liegen im Ordner „Satz Stücke“/);
     assert.equal(new Set(samples.slice(-3).map((s) => s.color)).size, 3, 'jedes Stück hat seine Farbe');
     assert.deepEqual(b.instruments, samples.slice(-3).map((s) => s.id));
     assert.equal(b.steps, 16);
