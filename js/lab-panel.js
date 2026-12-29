@@ -309,6 +309,7 @@ export class LabPanel {
   // Ein Glied ändern, während noch gezogen wird. Nach dem Loslassen kommt _commit().
   _tweak(i, change) {
     this.chain = this.chain.map((l, k) => (k === i ? { ...l, ...change } : l));
+    this._markCards();
     this._render();
   }
 
@@ -340,6 +341,7 @@ export class LabPanel {
     box.replaceChildren(...this.chain.map((l, i) => this._card(l, i)));
     if (!this.chain.length) box.append(el('p', 'lab-empty', 'Noch kein Effekt. Klick im Regal auf einen Namen oder zieh ihn hierher.'));
     this._openLane();
+    this._markCards();
     this._render();
   }
 
@@ -679,12 +681,21 @@ export class LabPanel {
   }
 
   _drawChain() {
+    this._markCards();
     if (!this.stages) return;
     this.$('.lab-chain').querySelectorAll('.lab-card').forEach((card, i) => {
       const link = this.chain[i], e = LAB_BY_ID[link.id], view = card.querySelector('.lab-mini');
+      if (!this.stages[i + 1]) return; // gerade erst dazugekommen, wird noch gerechnet
       drawWave(view.querySelector('canvas'), this.stages[i + 1].sides[0], e.color, { w: view.clientWidth, h: 32, peak: 1 });
       view.querySelector('svg')?.remove();
       if (link.curve) view.append(miniCurve({}, link.curve));
+    });
+  }
+
+  // Was an den Karten steht, sofort und nicht erst, wenn der Klang gerechnet ist.
+  _markCards() {
+    this.$('.lab-chain').querySelectorAll('.lab-card').forEach((card, i) => {
+      const link = this.chain[i];
       const where = card.querySelector('.lab-where'), some = link.curve || link.part;
       where.textContent = some ? 'Wirkt: nur zum Teil' : 'Wirkt: ganzer Sound';
       where.classList.toggle('some', !!some);
