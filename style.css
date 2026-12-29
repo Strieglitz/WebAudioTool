@@ -1385,6 +1385,8 @@ label.kit-group-head { cursor: pointer; }
 .rs-sec { min-width: 0; font: inherit; font-size: 12px; font-weight: 600; line-height: 1.25; text-align: left; vertical-align: top; color: #e6e9f0; background: color-mix(in srgb, var(--sc) 28%, #151820); border: none; border-top: 3px solid var(--sc); margin-right: 2px; padding: 0.3rem 0.35rem; min-height: 2.9rem; cursor: pointer; }
 .rs-sec:hover { background: color-mix(in srgb, var(--sc) 45%, #151820); }
 .rs-sec.on { color: #10121a; background: var(--sc); }
+.rs-credit { font-size: 13px; color: #aab2c5; }
+.rs-credit a { color: #e6e9f0; }
 .rs-names span { display: block; height: 28px; font-size: 13px; line-height: 28px; }
 .rs-song { position: relative; cursor: pointer; }
 .rs-song canvas { display: block; width: 100%; height: 280px; }

@@ -1286,7 +1286,7 @@ const reference = new Reference({
   button: document.getElementById('ref-btn'),
   dialog: document.getElementById('ref'),
   onOpen: () => player.stop(),
-  onOwnSong: () => { flushSave(); openSong(createSong('example')); },
+  onOwnSong: (kind) => { flushSave(); openSong(createSong(kind)); },
 });
 
 // ---------- Tasten ----------

@@ -35,6 +35,7 @@
 // Durch das Tempo können Positionen zwischen zwei Steps liegen (z. B. s = 2.5).
 
 import { EXAMPLE_NAME, exampleSong } from './example-song.js';
+import { REMAKE_NAME, superiorMachine } from './superior-machine.js';
 import { cleanSections } from './sections.js';
 import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, lengthFactor, tuneKey } from './tune.js';
 import { blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
@@ -597,13 +598,14 @@ function emptySong() {
   };
 }
 
-// Neuen Song anlegen: 'empty', 'demo', 'example' (der Beispiel-Track aus der Referenz) oder eine Kopie von `from` (Arbeits-Song). Gibt die id zurück.
+// Neuen Song anlegen: 'empty', 'demo', 'example' (der Beispiel-Track aus der Referenz), 'remake' (der nachgebaute echte Track) oder eine Kopie von `from` (Arbeits-Song). Gibt die id zurück.
 export function createSong(kind, from) {
   const idx = ensureIndex();
   let data, name;
   if (kind === 'copy') { data = serialize(from); name = uniqueName(from.name + ' Kopie'); }
   else if (kind === 'demo') { data = demoSong(); name = uniqueName('Beispiel-Song'); }
   else if (kind === 'example') { data = exampleSong(); name = uniqueName(EXAMPLE_NAME); }
+  else if (kind === 'remake') { data = superiorMachine(); name = uniqueName(REMAKE_NAME); }
   else { data = emptySong(); name = uniqueName('Neuer Song'); }
   const id = addToIndex(idx, name, data);
   writeIndex(idx);
