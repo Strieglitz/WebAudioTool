@@ -22,7 +22,7 @@ export function listFolders() {
 
 function writeFolders(list) { localStorage.setItem(FOLDERS_KEY, JSON.stringify(list)); }
 
-function addFolder(name) {
+export function addFolder(name) {
   const list = listFolders(), used = new Set(list.map((f) => f.color));
   const folder = {
     id: 'fld_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),

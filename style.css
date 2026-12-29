@@ -1479,13 +1479,21 @@ label.kit-group-head { cursor: pointer; }
 .lab-where.some { border-color: var(--kc); background: color-mix(in srgb, var(--kc) 25%, transparent); }
 .lab-tools { display: flex; gap: 0.25rem; margin-top: 0.35rem; }
 .lab-tools .mini-btn { flex: 1; }
-.lab-lane { padding: 0.6rem 0.8rem; background: #1c2029; border-radius: 8px; border-top: 3px solid var(--kc); }
-.lab-lane strong { margin-right: 0.4rem; color: var(--kc); font-size: 14px; }
+.lab-lane, .lab-slices { padding: 0.6rem 0.8rem; background: #1c2029; border-radius: 8px; border-top: 3px solid var(--kc); }
+.lab-lane strong, .lab-slices strong { margin-right: 0.4rem; color: var(--kc); font-size: 14px; }
 .lab-lane-close { margin-left: auto; }
 .lab-lane-view { position: relative; height: 96px; margin: 0.5rem 0 0.3rem; background: #0e1015; border-radius: 4px; }
 .lab-lane-view > canvas { position: absolute; inset: 0; opacity: 0.6; }
 .lab-lane .fx-curve { position: absolute; inset: 0; display: flex; gap: 0; min-width: 0; padding: 0; }
 .lab-lane .fx-curve-cell { flex: 1; height: 96px; background: none; border-radius: 0; }
+.lab-slices output { min-width: 5rem; font-size: 13px; text-align: center; }
+.lab-slices { --kc: #7ee0a1; }
+.slice-view { position: relative; height: 110px; margin: 0.5rem 0 0.3rem; background: #0e1015; border-radius: 4px; }
+.slice-view canvas { position: absolute; inset: 0; cursor: pointer; }
+.slice-line { position: absolute; top: 0; bottom: 0; width: 18px; padding: 1px 0 0 5px; font-size: 11px; font-weight: 600; color: var(--kc); border-left: 2px solid var(--kc); cursor: ew-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
+.slice-layouts { margin: 0.5rem 0; }
+.slice-layouts .btn.active { border-color: #7ee0a1; }
+.slice-grid { display: block; margin-bottom: 0.6rem; background: #0e1015; border-radius: 4px; }
 .lab-part { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--kc) 25%, transparent); pointer-events: none; }
 @media (max-width: 60rem) { .lab-body { grid-template-columns: minmax(0, 1fr); } .lab-shelf { order: 1; } }
 @media (max-width: 40rem) {

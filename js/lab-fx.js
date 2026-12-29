@@ -15,6 +15,7 @@
 import { biquad, fadeCurve, foldWave, loudest, peakOf, seededNoise } from './dsp.js';
 import { cleanCut, cleanFx, fade, fxCut, fxFades, renderFx, shift, stutter, usesTempo } from './fx.js';
 import { curveAt } from './live-fx.js';
+import { VOICE_FX, polishValues } from './voice-fx.js';
 
 export const SPOTS = 64;
 const MAX_LINKS = 24;
@@ -84,6 +85,7 @@ function spin(sides, length, at) {
 // self: rechnet die Kurve selbst ein, at(Stelle) ist ihr Wert. Bei allen anderen wird zwischen vorher und nachher übergeblendet.
 // tail: klingt nach, das zählt nicht zur Länge vom Klang. beat: hängt vom Tempo ab. isNew: zuletzt dazugekommen, trägt im Regal ein „neu“.
 export const LAB_FX = [
+  ...VOICE_FX,
   { group: 'Härter', id: 'drive', name: 'Verzerrung', color: '#ff6b85', tip: 'Hart und dreckig', a: ['Stärke', 0.6], b: ['Dumpf / hell', 0.7],
     run(s, a, b, { rate }) {
       const k = Math.pow(30, a) + 0.5;
@@ -322,6 +324,8 @@ export const knobValue = (link, key) => (LAB_BY_ID[link.id][key][2] || percent)(
 
 // Fertige Ketten zum Anfangen.
 export const LAB_PRESETS = [
+  { name: 'Rave-Vocal', chain: () => [newLink('clean'), newLink('comp', 0.75, 0.5), newLink('tune', 0.75, 1 / 3), newLink('double', 0.6, 0.8), newLink('echo', 0.35, 0.67), newLink('room', 0.35, 0.5)] },
+  { name: 'Roboter-Pop', chain: () => [newLink('clean'), newLink('comp', 0.75, 0.5), newLink('tune', 1, 2 / 3), newLink('double', 0.5, 0.6)] },
   { name: 'Gabber', chain: () => [newLink('drive', 0.75, 0.8), newLink('eq', 0.8, 0.58), newLink('drive', 0.6, 0.75)] },
   { name: 'Screech', chain: () => [newLink('fold', 0.6, 0.3), newLink('screech', 0.8, 1), newLink('drive', 0.5, 0.85), newLink('echo', 0.3, 0.67)] },
   { name: 'Monster', chain: () => [newLink('pitch', 4 / 24, 0.5), newLink('vowel', 0.7, 0.25), newLink('drive', 0.5, 0.6), newLink('room', 0.35, 0.5)] },
@@ -331,9 +335,16 @@ export const LAB_PRESETS = [
   { name: 'Hinten kaputt', chain: () => [newLink('crush', 0.85, 0.7, { curve: [[0, 0], [24, 0], [SPOTS, 1]] }), newLink('room', 0.5, 0.4, { curve: [[0, 0], [32, 0], [SPOTS, 1]] })] },
 ];
 export function randomChain() {
-  const ids = LAB_FX.map((e) => e.id).sort(() => Math.random() - 0.5).slice(0, 2 + Math.floor(Math.random() * 2));
+  const ids = LAB_FX.filter((e) => !e.voice).map((e) => e.id).sort(() => Math.random() - 0.5).slice(0, 2 + Math.floor(Math.random() * 2));
   const round = (v) => Math.round(v * 100) / 100;
   return ids.map((id) => newLink(id, round(0.3 + Math.random() * 0.6), round(Math.random())));
+}
+
+// „Stimme aufpolieren“: Rauschen weg und Kompressor ganz vorne, passend zum Klang eingestellt. Stehen sie dort schon, bekommen sie neue Werte.
+export function polished(chain, sides) {
+  const { clean, comp } = polishValues(sides), rest = [...chain];
+  for (const id of ['clean', 'comp']) if (rest[0]?.id === id) rest.shift();
+  return [newLink('clean', clean), newLink('comp', comp), ...rest];
 }
 
 // Werte prüfen und Fehlendes ergänzen (auch aus importierten Dateien).

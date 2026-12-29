@@ -6,6 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { encodeWav } from '../js/recorder.js';
 
 const LOUD = 0.02; // ab hier zählt es als hörbar
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -6858,13 +6859,128 @@ export const CHECKS = {
             const wet = run.known.values().toArray().at(-1).sides[0];
             let diff = 0, all = 0;
             for (let i = 0; i < Math.max(dry.length, wet.length); i++) { diff += Math.abs((wet[i] || 0) - (dry[i] || 0)); all += Math.abs(dry[i] || 0); }
-            if (diff / all < 0.05) out.push(`${what}: kaum verändert`);
+            if (diff / all < 0.05 && !e.voice) out.push(`${what}: kaum verändert`); // „Rauschen weg“ und Auto-Tune finden an einer Kick nichts zu tun
           }
         }
       }
       return out;
     });
     assert.deepEqual(bad, []);
+  },
+
+  'Sound-Labor: Stimme sauber, gleich laut, auf dem richtigen Ton, gedoppelt und als Synth': async (page) => {
+    const out = await page.evaluate(async () => {
+      const [{ LabRun, newLink, polished }, { findPitch }] = await Promise.all([import('./js/lab-fx.js'), import('./js/voice-fx.js')]);
+      // Drei schief gesungene Töne, laut, leise, mittel, mit Pausen, Zittern und Rauschen. A = 220 Hz, die Töne liegen dazwischen.
+      const rate = 44100, raw = new AudioBuffer({ length: 2.5 * rate, sampleRate: rate }), d = raw.getChannelData(0), notes = [[233, 1], [318, 0.12], [455, 0.4]];
+      const mouth = [[700, 80, 1], [1200, 100, 0.6], [2600, 150, 0.3]].map(([hz, wide, g]) => ({ r: Math.exp((-Math.PI * wide) / rate), hz, g, a: 0, b: 0 }));
+      let ph = 0, seed = 1;
+      for (let i = 0; i < d.length; i++) {
+        const t = i / rate - 0.25, k = Math.floor(t / 0.75), u = t - k * 0.75;
+        let x = 0;
+        if (t >= 0 && notes[k] && u < 0.5) { ph += (notes[k][0] * Math.pow(2, (0.3 * Math.sin(35 * t)) / 12)) / rate; if (ph >= 1) { ph -= 1; x = notes[k][1] * Math.min(1, u / 0.02, (0.5 - u) / 0.03); } }
+        for (const m of mouth) { const v = x + 2 * m.r * Math.cos((2 * Math.PI * m.hz) / rate) * m.a - m.r * m.r * m.b; m.b = m.a; m.a = v; d[i] += 0.03 * m.g * v; }
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        d[i] += 0.002 * (seed / 2147483648 - 1);
+      }
+      const run = new LabRun(raw, 150), get = async (chain) => (await run.stages(chain)).at(-1).sides;
+      const db = (x, from, to) => 10 * Math.log10(x.slice(from * rate, to * rate).reduce((sum, v) => sum + v * v, 1e-12) / ((to - from) * rate));
+      const about = (x) => ({ sung: notes.map((_, k) => db(x, 0.35 + 0.75 * k, 0.65 + 0.75 * k)), pause: Math.max(db(x, 0.85, 0.98), db(x, 1.6, 1.73)) });
+      const pitches = (x) => { const p = findPitch(x, rate); return notes.map((_, k) => { const v = [...p.slice((0.35 + 0.75 * k) / 0.005, (0.65 + 0.75 * k) / 0.005)].filter(Boolean).sort((a, b) => a - b); return 12 * Math.log2(v[v.length >> 1] / 220); }); };
+      const chain = polished([newLink('room')], run.start.sides), before = run.start.sides[0], tune = async (b, more) => pitches((await get([newLink('tune', 1, b, more)]))[0]);
+      const [l, r] = await get([newLink('double')]), same = l.reduce((s, v, i) => s + v * r[i], 0) / Math.sqrt(l.reduce((s, v) => s + v * v, 0) * r.reduce((s, v) => s + v * v, 0));
+      const synth = await get([newLink('vocoder', 1, 0)]);
+      return { ids: chain.map((x) => x.id), again: polished(chain, run.start.sides).map((x) => x.id), before: about(before), after: about((await get(chain.slice(0, 2)))[0]),
+        raw: pitches(before), good: await tune(1 / 3), one: await tune(1), half: await tune(1 / 3, { curve: [[0, 0], [25, 0], [26, 1], [64, 1]] }), same, synth: about(synth[0]), length: synth[0].length / rate };
+    });
+    const spread = ({ sung }) => Math.max(...sung) - Math.min(...sung), near = (is, want, what) => is.forEach((v, k) => assert.ok(Math.abs(v - want[k]) < 0.15, `${what}: ${is.map((x) => x.toFixed(2))} statt ${want}`));
+    assert.deepEqual(out.ids, ['clean', 'comp', 'room']);
+    assert.deepEqual(out.again, out.ids, 'noch einmal aufpolieren stapelt nichts');
+    assert.ok(spread(out.after) < spread(out.before) / 2, `gleich laut: ${JSON.stringify([out.before, out.after])}`);
+    assert.ok(out.after.pause < out.before.pause - 15, `Pausen still: ${JSON.stringify([out.before, out.after])}`);
+    near(out.good, [2, 7, 12], 'passende Töne');
+    near(out.one, [0, 12, 12], 'nur ein Ton');
+    near(out.half, [out.raw[0], 7, 12], 'mit Verlauf bleibt der Anfang schief');
+    assert.ok(out.same < 0.97, `gedoppelt ist es breit: ${out.same}`);
+    assert.ok(Math.min(...out.synth.sung) > out.synth.pause + 6 && Math.abs(out.length - 2.5) < 0.1, `Vocoder spricht im Rhythmus der Stimme: ${JSON.stringify(out.synth)}`);
+  },
+
+  'Sound-Labor: Knopf „Stimme aufpolieren“': async (page) => {
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    await page.click('.lab-fx[data-id=drive] .lab-add');
+    await hears(page, 'Stimme aufpolieren', () => page.click('.lab-polish'));
+    await page.click('.lab-polish');
+    assert.deepEqual(await page.$$eval('.lab-card strong', (all) => all.map((x) => x.textContent)), ['1. Rauschen weg', '2. Kompressor', '3. Verzerrung']);
+    await openFeedback(page, () => page.click('#lab .kit-share'));
+    assert.match(await feedbackText(page), /1\. Rauschen weg: Stärke \d+ %.*\n- 2\. Kompressor: Stärke \d+ %/);
+  },
+
+  'Sound-Labor: Satz zerschneiden, Stücke anhören und als Baustein auf Steps legen': async (page) => {
+    const dir = await mkdtemp(join(tmpdir(), 'wat-')), file = join(dir, 'Satz.wav');
+    try {
+      await writeFile(file, sentenceWav());
+      await press(page, 'Eigene Sounds', '#sound-tabs');
+      await (await page.$('#sound-file')).uploadFile(file);
+      await page.waitForSelector('#sound-list .sound-card .sound-lab');
+    } finally { await rm(dir, { recursive: true }); }
+    const cuts = () => page.$$eval('.slice-line', (all) => all.map((x) => Number(x.getAttribute('aria-valuenow'))));
+    const count = async (n) => { await page.waitForFunction((k) => document.querySelectorAll('.slice-line').length === k, {}, n); return cuts(); };
+    await page.click('#sound-list .sound-card .sound-lab');
+    await page.waitForFunction(() => document.querySelector('.lab-wave .rec-label')?.textContent);
+    await page.click('.lab-slice');
+    // Drei Wörter bei 100, 550 und 1300 ms. Geschnitten wird knapp davor, nie mitten hinein.
+    const words = await count(3);
+    [100, 550, 1300].forEach((at, k) => assert.ok(words[k] <= at + 5 && words[k] > at - 60, `Schnitte bei ${words}`));
+    const spot = async (ms) => { const r = await (await page.$('.slice-view')).boundingBox(); return [r.x + (r.width * ms) / await page.$eval('.slice-line', (el) => Number(el.getAttribute('aria-valuemax'))), r.y + 60]; };
+    await hears(page, 'zweites Stück', async () => page.mouse.click(...await spot(700)));
+    await page.click('[aria-label="Ein Stück mehr"]');
+    await count(4);
+    await page.click('[aria-label="Ein Stück weniger"]');
+    await count(3);
+    // Schnitt mit der Maus verschieben, dazu und wieder weg.
+    const [x, y] = await spot(words[1]);
+    await page.mouse.move(x + 6, y);
+    await page.mouse.down();
+    await page.mouse.move((await spot(words[1] - 80))[0] + 6, y, { steps: 5 });
+    await page.mouse.up();
+    const moved = await count(3);
+    assert.ok(Math.abs(moved[1] - words[1] + 80) < 15, `verschoben: ${words} -> ${moved}`);
+    await page.mouse.click(...await spot(1500), { count: 2 });
+    await count(4);
+    await page.focus('[aria-label="Schnitt 4"]');
+    await page.keyboard.press('Delete');
+    await count(3);
+    // Eigene Schnitte überstehen einen neuen Effekt.
+    await page.click('.lab-fx[data-id=drive] .lab-add');
+    await wait(1200);
+    assert.deepEqual(await cuts(), moved);
+    await hears(page, 'Pattern loopen', () => page.click('.slice-loop'));
+    await page.click('.slice-loop');
+    for (const id of ['stutter', 'random', 'beats']) await page.click(`[data-layout=${id}]`);
+    await page.click('.slice-make');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    const { samples, bausteine } = await saved(page), b = Object.values(bausteine).find((v) => v.name === 'Satz zerschnitten');
+    assert.deepEqual(samples.slice(-3).map((s) => s.name), ['1 Satz', '2 Satz', '3 Satz']);
+    assert.match(await text(page, '#sound-msg'), /3 Stücke liegen im Ordner „Satz Stücke“/);
+    assert.equal(new Set(samples.slice(-3).map((s) => s.color)).size, 3, 'jedes Stück hat seine Farbe');
+    assert.deepEqual(b.instruments, samples.slice(-3).map((s) => s.id));
+    assert.equal(b.steps, 16);
+    b.instruments.forEach((id, k) => assert.deepEqual(b.pattern[id].flatMap((v, s) => (v ? [s] : [])), k ? [k * 4] : [0, 12], 'auf jedem Beat ein Stück'));
+    const lib = await page.evaluate(() => [JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')), JSON.parse(localStorage.getItem('webaudiotool.soundFolders.v1'))]);
+    assert.equal(lib[1][0].name, 'Satz Stücke');
+    assert.equal(lib[0].filter((s) => s.folder === lib[1][0].id).length, 3);
+    await hears(page, 'neuer Baustein', () => page.keyboard.press(' '));
+    // Nach dem Neuladen ist alles noch da, und Rückgängig nimmt den Baustein als einen Schritt weg.
+    await page.keyboard.press(' ');
+    await ctrl(page, 'z');
+    assert.ok(!Object.values((await saved(page)).bausteine).some((v) => v.name === 'Satz zerschnitten'), 'Rückgängig nimmt den Baustein weg');
+    await ctrl(page, 'y');
+    const again = await saved(page);
+    assert.ok(Object.values(again.bausteine).some((v) => v.name === 'Satz zerschnitten'));
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual((await saved(page)).samples, again.samples);
   },
 
   'Sound-Labor: Platte und Band': async (page) => {
@@ -7096,7 +7212,9 @@ export const CHECKS = {
     await press(page, 'Edit', '#sound-list');
     await page.waitForFunction((to) => document.querySelector('.lab-wave [aria-label="Ende"]')?.getAttribute('aria-valuenow') === String(to), {}, cut.to);
     await page.click('.lab-uncut');
-    assert.equal(await now('Ende'), whole);
+    // Das Klicken im Anschlag der Kick ist jedes Mal etwas anders. Dadurch endet sie bis zu 12 ms früher oder später.
+    const uncut = await now('Ende');
+    assert.ok(Math.abs(uncut - whole) <= 15, `wieder ganz: ${uncut} statt ${whole} ms`);
     await page.click('#lab .kit-store');
     await page.waitForFunction(() => !document.querySelector('#lab').open);
     assert.equal((await lib())[0].lab.cut, undefined);
@@ -7175,4 +7293,19 @@ function sineWav(rate = 44100, sec = 0.5) {
   b.write('data', 36); b.writeUInt32LE(n * 2, 40);
   for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 16000), 44 + i * 2);
   return b;
+}
+
+// Drei „Wörter“ mit Pausen und etwas Rauschen: ab 100, 550 und 1300 ms.
+function sentenceWav(rate = 44100) {
+  const d = new Float32Array(1.8 * rate);
+  let seed = 1;
+  for (let i = 0; i < d.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    d[i] = 0.001 * (seed / 2147483648 - 1);
+    for (const [from, long, hz] of [[0.1, 0.3, 180], [0.55, 0.4, 240], [1.3, 0.3, 210]]) {
+      const u = i / rate - from;
+      if (u > 0 && u < long) for (let k = 1; k < 9; k++) d[i] += (0.25 / k) * Math.sin(2 * Math.PI * hz * k * u) * Math.min(1, u / 0.015, (long - u) / 0.05);
+    }
+  }
+  return Buffer.from(encodeWav(d, rate));
 }
