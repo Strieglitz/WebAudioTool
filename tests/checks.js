@@ -3767,6 +3767,103 @@ export const CHECKS = {
     await page.click('.kit-loop');
   },
 
+  'Aufnehmen, während der Track läuft: liegt danach genau auf dem Beat im Song': async (page) => {
+    // Als Mikrofon dient hier das, was aus den Lautsprechern kommt. So muss die Aufnahme dieselben Schläge zur selben Zeit haben.
+    await page.evaluate(() => {
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function (to, ...rest) {
+        if (to instanceof AudioDestinationNode && !(this.context instanceof OfflineAudioContext) && !(this instanceof AudioWorkletNode)) {
+          window.loopback ||= this.context.createMediaStreamDestination();
+          connect.call(this, window.loopback);
+        }
+        return connect.call(this, to, ...rest);
+      };
+      Object.defineProperty(AudioContext.prototype, 'outputLatency', { get: () => 0 });
+      navigator.mediaDevices.getUserMedia = async () => window.loopback.stream.clone();
+    });
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    await page.click('#sound-rec');
+    assert.ok(await page.$eval('.rec-part', (el) => !el.offsetParent), 'ohne Häkchen ist nichts einzustellen');
+    await page.click('.rec-with input');
+    // Der Teil: Takte eintippen, der Anfang nimmt das Ende mit.
+    const set = (sel, v) => page.$eval(sel, (el, v) => { el.value = v; el.dispatchEvent(new Event('change')); }, v);
+    const part = () => page.$$eval('.rec-part input[type=number]', (all) => all.map((i) => Number(i.value)));
+    await set('.rec-to', 2);
+    await set('.rec-from', 3);
+    const [from, to] = await part();
+    assert.equal(to - from, 1, 'der Teil ist nicht gleich lang geblieben');
+    await set('.rec-from', 1);
+    assert.deepEqual(await part(), [1, 2]);
+    await hears(page, 'Teil anhören', () => page.click('.rec-listen'));
+    await page.click('.rec-listen');
+    await quiet(page, 'nach dem Anhören');
+
+    // Aufnehmen: zählt ein und stoppt von allein, danach läuft beides zusammen.
+    await page.click('.rec-btn');
+    await page.waitForFunction(() => /Gleich geht es los: \d/.test(document.querySelector('.rec-state')?.textContent));
+    await page.waitForFunction(() => /Aufnahme läuft/.test(document.querySelector('.rec-state')?.textContent));
+    await page.waitForFunction(() => document.querySelector('.rec-both')?.textContent === '■ Stopp', { timeout: 15000 });
+    await page.click('.rec-both');
+    await quiet(page, 'nach dem Loop');
+    await hears(page, 'Mit Track loopen', () => page.click('.rec-both'));
+    await page.click('.rec-both');
+
+    const before = await saved(page);
+    await page.click('#rec .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#rec').open);
+    const song = await saved(page), old = new Set(before.clips.map((c) => JSON.stringify(c)));
+    const fresh = song.clips.filter((c) => !old.has(JSON.stringify(c)));
+    assert.equal(fresh.length, 1, 'die Aufnahme liegt nicht im Song');
+    assert.equal(fresh[0].start, 0, 'die Aufnahme liegt an der falschen Stelle');
+    assert.equal(song.clips.length, before.clips.length + 1, 'andere Bausteine haben sich verändert');
+    const { onset, cut } = await page.evaluate(async () => {
+      const { getSampleData, listLibrary } = await import('./js/samples.js');
+      const meta = listLibrary().at(-1), cut = meta.fx.from;
+      const buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await getSampleData(meta.id));
+      const d = buffer.getChannelData(0);
+      let i = Math.round(((cut - 200) / 1000) * buffer.sampleRate);
+      while (i < d.length && Math.abs(d[i]) < 0.1) i++;
+      return { onset: (i / buffer.sampleRate) * 1000, cut };
+    });
+    // Allein sind es unter 15 ms. Laufen viele Tests zugleich, verschluckt der Umweg über das Test-Mikrofon manchmal ein Stück.
+    assert.ok(Math.abs(onset - cut) < 100, `der erste Schlag liegt ${Math.round(onset - cut)} ms neben dem Anfang`);
+    // Ein Schritt zurück nimmt sie wieder aus dem Song.
+    await ctrl(page, 'z');
+    assert.equal((await saved(page)).clips.length, before.clips.length, 'Strg+Z nimmt die Aufnahme nicht aus dem Song');
+  },
+
+  'Aufnahme mit Track: Stimme verschieben und abbrechen': async (page) => {
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    await page.click('#sound-rec');
+    await page.click('.rec-with input');
+    // Beim Einzählen abgebrochen: es gibt keine Aufnahme, und der Track hält an.
+    await page.click('.rec-btn');
+    await page.waitForFunction(() => /Gleich geht es los: \d/.test(document.querySelector('.rec-state')?.textContent));
+    await page.click('.rec-btn');
+    await page.waitForFunction(() => /Abgebrochen/.test(document.querySelector('.rec-state')?.textContent));
+    await quiet(page, 'nach dem Abbrechen');
+
+    await page.click('.rec-count');
+    await page.click('.rec-btn');
+    await page.waitForFunction(() => /Aufnahme läuft · [1-9]/.test(document.querySelector('.rec-state')?.textContent));
+    await page.click('.rec-btn');
+    await page.waitForFunction(() => document.querySelector('.rec-both')?.textContent === '■ Stopp');
+    const cut = () => page.evaluate(() => Number(document.querySelector('.cut-grip, .rec-raw [role=slider]')?.getAttribute('aria-valuenow')));
+    const shift = (v) => page.$eval('.rec-shift input', (el, v) => { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); }, v);
+    const was = await cut();
+    await shift(-100);
+    assert.equal(await text(page, '.rec-shift output'), '100 ms früher');
+    assert.equal(await cut() - was, 100, 'eine frühere Stimme fängt nicht weiter hinten in der Aufnahme an');
+    await page.click('#rec .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#rec').open);
+    const { clips } = await saved(page);
+    assert.equal(clips.at(-1).start % 4, 0, 'sie fängt nicht mehr auf dem Takt an');
+    // Die Einstellungen bleiben für die nächste Aufnahme.
+    await page.click('#sound-rec');
+    assert.ok(await page.$eval('.rec-with input', (i) => i.checked));
+    assert.ok(!(await page.$eval('.rec-count', (i) => i.checked)));
+  },
+
   'Jeder Effekt-Regler hat einen Knopf zurück auf den Normalwert': async (page) => {
     // Klickt rechts auf den Regler, prüft den Knopf daneben, drückt ihn. Vorher und nachher ist er nicht zu sehen.
     const check = async (row, normal) => {

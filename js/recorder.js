@@ -7,8 +7,9 @@ const QUIET = 0.008; // leiser als das: vermutlich falsches oder stummes Mikrofo
 
 // Startet die Aufnahme, sobald der Browser das Mikrofon freigibt. Wirft einen Fehler mit verständlicher Meldung.
 // onLevel(Lautstärke, Sekunden) kommt laufend, onFull() wenn die Höchstlänge erreicht ist.
-// Gibt { stop() } zurück, stop() liefert { data, rate }.
-export async function startRecording(ctx, deviceId, { onLevel, onFull }) {
+// Gibt { stop(), delay } zurück. stop() liefert { data, rate, at }, at = Zeit im Audio-System, zu der die Aufnahme anfängt.
+// delay: so viele Sekunden braucht das Mikrofon, falls der Browser es weiß. seconds: Höchstlänge.
+export async function startRecording(ctx, deviceId, { onLevel, onFull, seconds = MAX_SECONDS }) {
   if (!navigator.mediaDevices?.getUserMedia || !ctx.audioWorklet) throw new Error('Dieser Browser kann hier nicht aufnehmen. Mit einem aktuellen Chrome, Edge, Firefox oder Safari klappt es.');
   let stream;
   try {
@@ -21,7 +22,8 @@ export async function startRecording(ctx, deviceId, { onLevel, onFull }) {
   const release = () => stream.getTracks().forEach((t) => t.stop());
   let source, node;
   const chunks = [];
-  let length = 0;
+  const most = Math.ceil(seconds * ctx.sampleRate);
+  let length = 0, at = 0;
   try {
     await ctx.audioWorklet.addModule(new URL('./mic-worklet.js', import.meta.url));
     source = ctx.createMediaStreamSource(stream);
@@ -30,29 +32,31 @@ export async function startRecording(ctx, deviceId, { onLevel, onFull }) {
     release();
     throw new Error('Das Mikrofon lässt sich gerade nicht aufnehmen. Lade die Seite neu und versuch es noch einmal.');
   }
-  node.port.onmessage = ({ data }) => {
-    if (length >= MAX_SECONDS * ctx.sampleRate) return;
+  node.port.onmessage = ({ data: { data, at: began } }) => {
+    if (length >= most) return;
+    at = began;
     chunks.push(data);
     length += data.length;
     onLevel(peakOf(data), length / ctx.sampleRate);
-    if (length >= MAX_SECONDS * ctx.sampleRate) onFull();
+    if (length >= most) onFull();
   };
   // Der Ausgang ist stumm, aber ohne Verbindung würde der Browser den Knoten nicht laufen lassen.
   source.connect(node).connect(ctx.destination);
   return {
+    delay: stream.getAudioTracks()[0]?.getSettings?.().latency,
     stop() {
       node.port.onmessage = null;
       source.disconnect();
       node.disconnect();
       release(); // damit das Aufnahme-Zeichen im Browser wieder ausgeht
-      const data = new Float32Array(Math.min(length, MAX_SECONDS * ctx.sampleRate));
-      let at = 0;
+      const data = new Float32Array(Math.min(length, most));
+      let n = 0;
       for (const c of chunks) {
-        data.set(c.subarray(0, data.length - at), at);
-        at += c.length;
-        if (at >= data.length) break;
+        data.set(c.subarray(0, data.length - n), n);
+        n += c.length;
+        if (n >= data.length) break;
       }
-      return { data, rate: ctx.sampleRate };
+      return { data, rate: ctx.sampleRate, at };
     },
   };
 }
