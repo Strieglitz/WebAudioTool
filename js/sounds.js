@@ -6,6 +6,7 @@ import { DRUM_BY_ID, SYNTH_BY_ID, isSynth, sourceOf } from './instruments.js';
 import { beating, lengthFactor, pitchFactor, ringOut } from './tune.js';
 import { waveOf } from './samples.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
+import { haveSingers, singersLoaded } from './singers.js';
 import { renderTake, takeUsesTempo } from './lab-fx.js';
 import { LIVE_FX, SENDS, beatShape, crushCurve, crushLevel, crushMix, driveAmount, dullHz, echoSeconds, filter, fxPath, sendSeconds, thinHz, thinTopHz } from './live-fx.js';
 
@@ -126,6 +127,7 @@ export class Sound {
   // Einen Sound ohne Lautsprecher berechnen, für seine Wellenform. Gibt { data, seconds } zurück, ohne die Stille am Ende.
   // tune: Klang-Regler (siehe tune.js), buffers: geladene Klang-Dateien (sampleBuffers).
   static async wave(id, tune, buffers = {}) {
+    await singersLoaded;
     const rate = 44100;
     const src = sourceOf(id, tune);
     const file = buffers[src.id];
@@ -144,6 +146,7 @@ export class Sound {
   // Einen Sound so ausrechnen, wie er ohne Kompressor klingt, in Stereo als AudioBuffer. Daraus macht das Labor eine Klang-Datei.
   // sound: von ihm kommen Klang-Dateien und Tempo. dur: Länge des Tons bei Bässen und Synths.
   static async dry(id, sound, dur) {
+    await singersLoaded;
     const rate = sound.create().sampleRate, src = sourceOf(id), file = sound.sampleBuffers[src.id], note = isSynth(id);
     const seconds = file ? file.duration / pitchFactor(src.tune) : (note ? dur : 0) + 2 * Math.max(1, lengthFactor(src.tune));
     const s = new Sound();
@@ -159,6 +162,7 @@ export class Sound {
   // Wie laut ein Ton wann ist, für das Bild im Raster: `count` Werte von 0 bis 1 vom Anschlag bis zum Ende seiner Länge. Parameter wie bei playNote().
   // Fehlt der Anfang, bleibt die Kurve so hoch, wie sie im ganzen Ton war.
   async noteShape(id, p, dur, tune, fit, count, skip) {
+    await singersLoaded;
     const rate = this.ctx?.sampleRate || 44100;
     const all = behind(dur, fit, skip), first = Math.round((count * all.gone) / dur);
     if (skip && this.ctx) this.prepareNote(id, p, dur, tune, fit, skip); // gleich wird er auch zu hören sein
@@ -426,7 +430,7 @@ export class Sound {
 
   // Einmal ausrechnen und merken. Beim Drehen an den Reglern kommen ständig neue dazu, deshalb fliegen die ältesten wieder raus.
   _kitBuffer(ctx, kit, params, pitch, len, dur, pace) {
-    const key = JSON.stringify([kit, params, pitch, len, dur, pace]);
+    const key = JSON.stringify([kit, params, pitch, len, dur, pace, params.real > 0 && haveSingers()]);
     let buffer = this.kitBuffers.get(key);
     if (buffer) this.kitBuffers.delete(key);
     else {
