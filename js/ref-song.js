@@ -1,8 +1,9 @@
-// Der Beispiel-Track in der Referenz: anhören, die Ebenen dabei laufen sehen und zu jedem Abschnitt lesen, was passiert und warum.
-// Inhalt und Texte stehen in example-song.js. Er hat seinen eigenen Klang, am offenen Song ändert sich nichts.
+// Die ganzen Tracks in der Referenz (TRACKS): anhören, die Ebenen dabei laufen sehen und zu jedem Abschnitt lesen, was passiert und warum.
+// Inhalt und Texte stehen in example-song.js und superior-machine.js. Er hat seinen eigenen Klang, am offenen Song ändert sich nichts.
 
 import { STEPS_PER_BAR, BEATS_PER_BAR, hydrateAside } from './data.js';
 import { LESSONS, exampleSong } from './example-song.js';
+import { CREDIT, REMAKE_LESSONS, superiorMachine } from './superior-machine.js';
 import { placeBeats } from './placement.js';
 import { Player, trackOwner } from './player.js';
 import { sectionColor } from './sections.js';
@@ -24,10 +25,20 @@ const button = (className, text, onClick) => {
   return b;
 };
 
+// Die ganzen Tracks. kind: so heißt er in createSong. credit: Nachbau eines echten Tracks, dann stehen Name, Link und Lizenz dabei.
+export const TRACKS = [
+  { kind: 'example', button: 'Beispiel-Track', make: exampleSong, lessons: LESSONS,
+    title: 'Ein ganzer Track von Intro bis Outro, jeder Abschnitt erklärt. Zum Anhören und Umbauen.',
+    text: (song) => `Ein ganzer Track von Intro bis Outro: Hardtech mit Gabber-Teil, ${song.tempo} BPM, nur mit Sounds aus der Bibliothek. Abschnitt anklicken oder in die Ebenen klicken, um dorthin zu springen.` },
+  { kind: 'remake', button: 'Echter Track', make: superiorMachine, lessons: REMAKE_LESSONS, credit: CREDIT,
+    title: `„${CREDIT.title}“ von ${CREDIT.artist}, Takt für Takt nachgebaut und erklärt`,
+    text: (song) => `Ein echter Hardtek-Track, Takt für Takt nachgebaut: „${CREDIT.title}“ von ${CREDIT.artist}, ${song.tempo} BPM. Aufbau, Kick und Acid folgen dem Original, die Sounds sind nur ähnlich.` },
+];
+
 export class RefSong {
   // onBack: zurück zu den Stilen. onOwnSong: als eigenen Song öffnen.
-  constructor({ onBack, onOwnSong }) {
-    Object.assign(this, { onBack, onOwnSong });
+  constructor({ track, onBack, onOwnSong }) {
+    Object.assign(this, { track, onBack, onOwnSong });
     this.el = el('section', 'rs');
     this.step = 0;
     this.loop = false;
@@ -70,7 +81,7 @@ export class RefSong {
   }
 
   _build() {
-    this.song = hydrateAside(exampleSong());
+    this.song = hydrateAside(this.track.make());
     const { song } = this;
     this.steps = song.songBars * STEPS_PER_BAR;
     this.section = song.sections[0];
@@ -117,9 +128,17 @@ export class RefSong {
     this.scroll = el('div', 'rs-scroll');
     this.scroll.append(grid);
     this.text = el('div', 'rs-text');
-    this.el.append(el('p', 'ref-text', `Ein ganzer Track von Intro bis Outro: Hardtech mit Gabber-Teil, ${song.tempo} BPM, nur mit Sounds aus der Bibliothek. Abschnitt anklicken oder in die Ebenen klicken, um dorthin zu springen.`),
-      bar, this.scroll, this.text);
+    this.el.append(el('p', 'ref-text', this.track.text(song)), ...this._credit(), bar, this.scroll, this.text);
     new ResizeObserver(() => this._drawMap()).observe(this.map);
+  }
+
+  _credit() {
+    const { credit } = this.track;
+    if (!credit) return [];
+    const link = (text, href) => Object.assign(el('a', '', text), { href, target: '_blank', rel: 'noopener' });
+    const p = el('p', 'ref-text rs-credit');
+    p.append('Original: ', link(`${credit.artist}, ${credit.title}`, credit.url), ' · Lizenz: ', link(credit.license, credit.licenseUrl), ' · Für dieses Tool nachgebaut und verändert. Wer den Nachbau weitergibt, nennt beides mit.');
+    return [p];
   }
 
   // Alle Ebenen mit ihren Patterns: Drums als Striche, Töne auf ihrer Höhe.
@@ -129,6 +148,7 @@ export class RefSong {
     const dpr = window.devicePixelRatio || 1;
     canvas.width = w * dpr;
     canvas.height = h * dpr;
+    canvas.style.height = h + 'px';
     const g = canvas.getContext('2d');
     g.scale(dpr, dpr);
     const x = (step) => (step / this.steps) * w;
@@ -146,16 +166,16 @@ export class RefSong {
         g.globalAlpha = 0.3;
         g.fillRect(x(start), y, x(len) - 1, high);
         g.globalAlpha = 1;
-        const sounds = [...new Set(b.hits.map((n) => n.id))];
+        const sounds = [...new Set(b.hits.map((n) => n.id))], top = Math.max(12, ...b.resolvedNotes.map((n) => n.p));
         for (const n of b.hits) g.fillRect(x(start + n.s), y + ((sounds.indexOf(n.id) + 0.5) / sounds.length) * high - 1.5, Math.max(1, x(0.7)), 3);
-        for (const n of b.resolvedNotes) g.fillRect(x(start + n.s), y + 2 + ((12 - n.p) / 24) * (high - 6), Math.max(1, x(Math.min(n.len, len - n.s))), 2.5);
+        for (const n of b.resolvedNotes) g.fillRect(x(start + n.s), y + 2 + ((top - n.p) / (top + 12)) * (high - 6), Math.max(1, x(Math.min(n.len, len - n.s))), 2.5);
       }
     });
     this._paintLine();
   }
 
   _paint() {
-    const { playing } = this.player, { section, song } = this, i = song.sections.indexOf(section), { what, why, tryIt } = LESSONS[i];
+    const { playing } = this.player, { section, song } = this, i = song.sections.indexOf(section), { what, why, tryIt } = this.track.lessons[i];
     this.playBtn.textContent = playing ? '■ Stopp' : '► Anhören';
     this.playBtn.classList.toggle('active', playing);
     this.loopBtn.classList.toggle('active', this.loop);

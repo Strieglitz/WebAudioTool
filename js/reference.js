@@ -12,7 +12,7 @@ import { CATEGORIES } from './library.js';
 import { sectionColor } from './sections.js';
 import { STYLES } from './reference-data.js';
 import { CHAPTERS } from './techno-guide-data.js';
-import { RefSong } from './ref-song.js';
+import { RefSong, TRACKS } from './ref-song.js';
 
 const STEPS = 16;
 const BARS = 4; // so viele Takte laufen im Kreis
@@ -64,12 +64,13 @@ function stepScenes({ steps }) {
 }
 
 export class Reference {
-  // onOpen: der Song soll anhalten. onOwnSong: den Beispiel-Track als eigenen Song öffnen.
+  // onOpen: der Song soll anhalten. onOwnSong(kind): einen der ganzen Tracks als eigenen Song öffnen, kind wie bei createSong.
   constructor({ button: openButton, dialog, onOpen, onOwnSong }) {
     Object.assign(this, { openButton, dialog, onOpen });
     this.sound = new Sound();
     this.player = new Player(this.sound, { tempo: 0 });
-    this.example = new RefSong({ onBack: () => this._show(this.last.get(STYLES)), onOwnSong: () => { dialog.close(); onOwnSong(); } });
+    this.examples = TRACKS.map((track) => new RefSong({ track, onBack: () => this._show(this.last.get(STYLES)), onOwnSong: () => { dialog.close(); onOwnSong(track.kind); } }));
+    this.example = this.examples[0];
     this.player.onStart = this.player.onStop = () => this._paint();
     openButton.addEventListener('click', () => this.toggle());
     dialog.addEventListener('close', () => { this.player.stop(); this.example.stop(); });
@@ -139,8 +140,9 @@ export class Reference {
 
   // ---------- Auswahl ----------
 
-  _showExample() {
+  _showExample(example) {
     this.player.stop();
+    this.example = example;
     this.dialog.style.setProperty('--c', '#e6e9f0');
     this.dialog.replaceChildren(this._head(), this.example.el);
     this.dialog.scrollTop = 0;
@@ -197,9 +199,11 @@ export class Reference {
       b.setAttribute('aria-pressed', String(pages.includes(style)));
       top.append(b);
     }
-    const example = button('btn ref-example', 'Beispiel-Track', () => this._showExample());
-    example.title = 'Ein ganzer Track von Intro bis Outro, jeder Abschnitt erklärt. Zum Anhören und Umbauen.';
-    top.append(example);
+    for (const example of this.examples) {
+      const b = button('btn ref-example', example.track.button, () => this._showExample(example));
+      b.title = example.track.title;
+      top.append(b);
+    }
     (this.last ||= new Map()).set(guide ? CHAPTERS : STYLES, style);
 
     const tabs = el('div', guide ? 'ref-chapters' : 'ref-tabs');
