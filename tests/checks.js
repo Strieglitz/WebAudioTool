@@ -6696,6 +6696,71 @@ export const CHECKS = {
     assert.deepEqual(again, samples);
   },
 
+  'Sound-Labor: Ergebnis zuschneiden, ein- und ausfaden': async (page) => {
+    const lib = () => page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')));
+    const now = (label) => page.$eval(`.lab-wave [aria-label="${label}"]`, (el) => Number(el.getAttribute('aria-valuenow')));
+    const drag = async (label, f) => {
+      const view = await (await page.$('.lab-wave')).boundingBox(), r = await (await page.$(`.lab-wave [aria-label="${label}"]`)).boundingBox();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2; // oben am Griff liegt der Punkt für den Fade
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + (view.width - 48) * f, y, { steps: 6 });
+      await page.mouse.up();
+    };
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    await press(page, 'Gabber', '#lab .kit-starts');
+    await page.waitForFunction(() => document.querySelector('.lab-wave .rec-label').textContent.startsWith('Mit Effekten'));
+    const whole = await now('Ende');
+    assert.ok(whole > 200, `Länge ${whole} ms`);
+    await hears(page, 'nach dem Abschneiden', () => drag('Ende', -0.4));
+    await drag('Anfang', 0.1);
+    await drag('Fade-in', 0.1);
+    await drag('Fade-out', -0.15);
+    const cut = { from: await now('Anfang'), to: await now('Ende'), fadeIn: await now('Fade-in'), fadeOut: await now('Fade-out') };
+    assert.ok(cut.from > 0 && cut.to < whole * 0.8 && cut.fadeIn > 10 && cut.fadeOut > 10, JSON.stringify(cut));
+    // Zurück nimmt nur den letzten Schritt.
+    await press(page, '↶ Zurück', '#lab');
+    assert.equal(await now('Fade-out'), 0);
+    assert.equal(await now('Ende'), cut.to);
+    await page.focus('.lab-wave [aria-label="Fade-out"]');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+    assert.equal(await now('Fade-out'), 50);
+    await openFeedback(page, () => page.click('#lab .kit-share'));
+    assert.match(await feedbackText(page), /Danach zugeschnitten: von \d+ ms bis \d+ ms.*Fade-out 50 ms/);
+    await page.evaluate(() => document.querySelector('#feedback').closest('dialog').close());
+    await page.click('#lab .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    const [{ lab }] = await lib();
+    assert.deepEqual(lab.cut, { from: cut.from, to: cut.to, fadeIn: cut.fadeIn, fadeOut: 50 });
+
+    // Nach dem Neuladen ist alles wieder da und lässt sich zurücknehmen.
+    await page.reload();
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    await page.waitForSelector('#sound-list .sound-card .sound-len');
+    await hears(page, 'zugeschnittener Sound', () => page.click('#sound-list .sound-card .sound-wave'));
+    await press(page, 'Edit', '#sound-list');
+    await page.waitForFunction((to) => document.querySelector('.lab-wave [aria-label="Ende"]')?.getAttribute('aria-valuenow') === String(to), {}, cut.to);
+    await page.click('.lab-uncut');
+    assert.equal(await now('Ende'), whole);
+    await page.click('#lab .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    assert.equal((await lib())[0].lab.cut, undefined);
+
+    // Der Klang selbst: Länge stimmt, vorne und hinten weich, ohne Zuschnitt genau das Original.
+    const { seconds, first, last, same } = await page.evaluate(async () => {
+      const { renderLab } = await import('./js/lab-fx.js');
+      const raw = new AudioBuffer({ numberOfChannels: 2, length: 44100, sampleRate: 44100 });
+      for (const c of [0, 1]) raw.copyToChannel(Float32Array.from({ length: 44100 }, (_, i) => Math.sin(i / 10) * 0.5), c);
+      const { buffer } = await renderLab(raw, { chain: [], cut: { from: 100, to: 600, fadeIn: 100, fadeOut: 100 } }, 150);
+      const d = buffer.getChannelData(1), peak = (a, b) => Math.max(...d.slice(a, b).map(Math.abs));
+      return { seconds: buffer.duration, first: peak(0, 400) / peak(10000, 11000), last: peak(d.length - 400) / peak(10000, 11000), same: (await renderLab(raw, { chain: [] }, 150)).buffer === raw };
+    });
+    assert.ok(Math.abs(seconds - 0.5) < 0.001, `${seconds} s`);
+    assert.ok(first < 0.3 && last < 0.3, `Ränder ${first}, ${last}`);
+    assert.ok(same);
+  },
+
   'Sound-Labor: Angefangenes wartet, Text für Claude nennt die Kette': async (page) => {
     await page.click('#sound-list .sound-lab');
     await page.waitForSelector('#lab[open] .lab-empty');

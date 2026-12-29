@@ -2,10 +2,10 @@
 // Zwei Ansichten: bereit (großer Aufnahme-Knopf) und anhören (Welle, Effekte, Speichern).
 // Gespeicherte Aufnahmen und hochgeladene Klang-Dateien öffnen direkt die zweite. Die Aufnahme selbst wird nie verändert, nur ihre Effekte (fx.js).
 
-import { EFFECTS, FX_PRESETS, cleanFx, fxCut, fxFades, randomFx, renderFx } from './fx.js';
+import { EFFECTS, FX_PRESETS, cleanFx, fxCut, randomFx, renderFx } from './fx.js';
 import { listMixes, mixOf, removeMix, saveMix } from './fx-mixes.js';
-import { fadeCurve } from './dsp.js';
 import { peakOf } from './dsp.js';
+import { PAD, cutGrips, drawCut } from './cut-grips.js';
 import { drawWave } from './preview.js';
 import { encodeWav, findVoice, isSilent, listMics, normalizeTake, startRecording } from './recorder.js';
 import { resetButton } from './reset-button.js';
@@ -17,9 +17,6 @@ const MIC_KEY = 'webaudiotool.mic';
 const LIVE_H = 150, RAW_H = 130, OUT_H = 90;
 const ZOOM = 0.12, ZOOM_MIN = 0.3, ZOOM_MAX = 1.5; // Ansicht „Anfang“ und „Ende“: dieser Teil vom Ganzen, in Sekunden mindestens und höchstens
 const TAIL = 1.5;          // Sekunden, so viel hört man beim Bearbeiten in der Ansicht „Ende“
-const DOT_GAP = 16;        // px
-const PAD = 24;            // px links und rechts neben der Kurve, damit man die Griffe auch ganz am Rand gut trifft
-const GAP = 30;            // ms, so weit bleiben die Griffe auseinander
 const RAW_COLOR = '#8a93a8', OUT_COLOR = '#ffd166', REC_COLOR = '#ff4d6d';
 const STEPS_PER_BAR = 16;
 const TEXT_KEYS = 'input:not([type=range]):not([type=checkbox]), select, textarea'; // hier gehört die Leertaste dem Feld
@@ -278,7 +275,15 @@ export class RecPanel {
 
     this.cards = EFFECTS.map((e) => this._card(e));
     $('.rec-fx').append(...this.cards.map((c) => c.card));
-    this.grips = this._grips($('.rec-raw'));
+    this.grips = cutGrips({
+      view: $('.rec-raw'),
+      get: () => this.fx,
+      seconds: () => this.raw.duration,
+      span: () => this.view.to - this.view.from,
+      set: (change) => this._set({ ...this.fx, ...change }),
+      commit: () => this._commit(true),
+      reset: (key) => this._jump({ ...this.fx, [key]: undefined }),
+    });
     this.zoomBtns = [['', 'Ganz', 'Die ganze Kurve'], ['start', 'Anfang', 'Nah an den Anfang heran'], ['end', 'Ende', 'Nah an das Ende heran. Beim Bearbeiten hörst du dann nur den Schluss']].map(([zoom, text, title]) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -586,31 +591,7 @@ export class RecPanel {
     const canvas = this.$('.rec-raw canvas');
     const { from, to } = this.view, at = (sec) => ((sec - from) / (to - from)) * rw;
     drawWave(canvas, raw.getChannelData(0).subarray(Math.round(from * raw.sampleRate), Math.round(to * raw.sampleRate)), RAW_COLOR, { w: rw, h: RAW_H, peak: this.peak });
-    const cut = fxCut(fx, raw.duration), fades = fxFades(fx, cut.to - cut.from);
-    const a = at(cut.from), b = at(cut.to), inEnd = at(cut.from + fades.in), outStart = at(cut.to - fades.out);
-    const ctx = canvas.getContext('2d');
-    // Was wegfällt, ist dunkel: außerhalb der Griffe ganz, im Fade je nach Lautstärke.
-    ctx.fillStyle = 'rgba(14, 16, 21, 0.78)';
-    for (let x = 0; x < rw; x++) {
-      const level = x < a || x > b ? 0 : x < inEnd ? fadeCurve((x - a) / (inEnd - a)) : x > outStart ? fadeCurve((b - x) / (b - outStart)) : 1;
-      const h = level ? ((1 - level) * RAW_H) / 2 : RAW_H;
-      ctx.fillRect(x, 0, 1, h);
-      if (level) ctx.fillRect(x, RAW_H - h, 1, h);
-    }
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.5;
-    for (const [edge, full] of [[a, inEnd], [b, outStart]]) {
-      if (edge === full) continue;
-      ctx.beginPath();
-      for (let k = 0; k <= 40; k++) ctx.lineTo(edge + (full - edge) * (k / 40), 1 + ((1 - fadeCurve(k / 40)) * RAW_H) / 2);
-      ctx.stroke();
-    }
-    const [start, end, fadeIn, fadeOut] = this.grips;
-    start.place(a, cut.from * 1000);
-    end.place(b, cut.to * 1000);
-    // Ohne Fade liegen die Punkte ein Stück innen, damit man Griff und Punkt einzeln trifft.
-    fadeIn.place(Math.max(inEnd, a + DOT_GAP), fades.in * 1000);
-    fadeOut.place(Math.min(outStart, b - DOT_GAP), fades.out * 1000);
+    drawCut(canvas.getContext('2d'), this.grips, fx, raw.duration, at, rw, RAW_H);
     for (const { zoom, btn } of this.zoomBtns) {
       btn.classList.toggle('active', zoom === this.zoom);
       btn.setAttribute('aria-pressed', String(zoom === this.zoom));
@@ -635,59 +616,6 @@ export class RecPanel {
     const from = zoom === 'start' ? cut.from - span * 0.3 : zoom === 'end' ? cut.to - span * 0.7 : 0;
     this.view = { from: Math.max(0, Math.min(from, all - span)) };
     this.view.to = this.view.from + span;
-  }
-
-  // Griffe für den Zuschnitt und Punkte für die Fades. dir: −1, wenn der Wert beim Ziehen nach links wächst.
-  _grips(view) {
-    const make = (cls, label, key, set, dir = 1) => {
-      const el = document.createElement('div');
-      el.className = cls;
-      el.tabIndex = 0;
-      el.setAttribute('role', 'slider');
-      el.setAttribute('aria-label', label);
-      el.setAttribute('aria-valuemin', '0');
-      el.title = `${label}: ziehen. Doppelklick: zurücksetzen`;
-      const tag = cls.includes('rec-fade') && el.appendChild(document.createElement('span'));
-      let grab = null;
-      const grip = {
-        el, dir, ms: 0,
-        move: (ms) => this._set({ ...this.fx, ...set(ms, this.raw.duration * 1000) }),
-        place: (x, ms) => {
-          grip.ms = ms;
-          el.style.left = PAD + x + 'px';
-          el.setAttribute('aria-valuemax', String(Math.round(this.raw.duration * 1000)));
-          el.setAttribute('aria-valuenow', String(Math.round(ms)));
-          el.setAttribute('aria-valuetext', `${Math.round(ms)} ms`);
-          if (tag) tag.textContent = ms ? `${label} ${Math.round(ms)} ms` : label;
-        },
-      };
-      el.addEventListener('pointerdown', (e) => {
-        if (e.button) return;
-        e.preventDefault();
-        el.focus(); // danach geht es mit den Pfeiltasten genau weiter
-        el.setPointerCapture(e.pointerId);
-        grab = { x: e.clientX, ms: grip.ms, moved: false };
-      });
-      el.addEventListener('pointermove', (e) => {
-        if (!grab || (!grab.moved && e.clientX === grab.x)) return;
-        grab.moved = true;
-        grip.move(grab.ms + dir * ((e.clientX - grab.x) / (view.clientWidth - 2 * PAD)) * (this.view.to - this.view.from) * 1000);
-      });
-      const drop = () => { const { moved } = grab || {}; grab = null; if (moved) this._commit(true); };
-      el.addEventListener('pointerup', drop);
-      el.addEventListener('pointercancel', drop);
-      el.addEventListener('dblclick', () => this._jump({ ...this.fx, [key]: undefined }));
-      view.appendChild(el);
-      return grip;
-    };
-    const room = () => { const { from, to } = fxCut(this.fx, this.raw.duration); return (to - from) * 1000; };
-    return [
-      make('kit-grip start', 'Anfang', 'from', (ms, all) => ({ from: Math.max(0, Math.min(ms, (this.fx.to ?? all) - GAP, all - GAP)) })),
-      make('kit-grip end', 'Ende', 'to', (ms, all) => ({ to: ms >= all ? undefined : Math.max(ms, (this.fx.from || 0) + GAP) })),
-      // Ein Fade reicht höchstens bis zum anderen.
-      make('kit-handle rec-fade', 'Fade-in', 'fadeIn', (ms) => ({ fadeIn: Math.min(ms, room() - (this.fx.fadeOut || 0)) })),
-      make('kit-handle rec-fade end', 'Fade-out', 'fadeOut', (ms) => ({ fadeOut: Math.min(ms, room() - (this.fx.fadeIn || 0)) }), -1),
-    ];
   }
 
   // ---------- Verwerfen und Speichern ----------

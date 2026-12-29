@@ -13,7 +13,7 @@
 // wenn alle Labor-Sounds danach auch anders klingen sollen.
 
 import { biquad, fadeCurve, foldWave, loudest, peakOf, seededNoise } from './dsp.js';
-import { cleanFx, renderFx, shift, stutter, usesTempo } from './fx.js';
+import { cleanCut, cleanFx, fade, fxCut, fxFades, renderFx, shift, stutter, usesTempo } from './fx.js';
 import { curveAt } from './live-fx.js';
 
 export const SPOTS = 64;
@@ -280,7 +280,8 @@ export function cleanLab(lab) {
     else { const curve = cleanCurve(l.curve); if (curve) out.curve = curve; }
     chain.push(out);
   }
-  return { from: String(lab?.from || '').slice(0, 40), chain };
+  const cut = cleanCut(lab?.cut);
+  return { from: String(lab?.from || '').slice(0, 40), chain, ...(cut && { cut }) };
 }
 
 function cleanPart(part) {
@@ -420,7 +421,22 @@ export class LabRun {
 
 export async function renderLab(raw, lab, tempo) {
   const run = new LabRun(raw, tempo);
-  return run.finish((await run.stages(lab.chain)).at(-1));
+  return cutLab(run.finish((await run.stages(lab.chain)).at(-1)), lab.cut);
+}
+
+// Das fertige Ergebnis zuschneiden und faden, nach allen Effekten. done: aus finish(). from: so viele Sekunden fehlen vorne.
+export function cutLab(done, cut) {
+  if (!cut) return { ...done, from: 0 };
+  const { buffer: all, body } = done, rate = all.sampleRate, { from, to } = fxCut(cut, all.duration), fades = fxFades(cut, to - from);
+  const first = Math.round(from * rate), length = Math.max(1, Math.round(to * rate) - first);
+  const buffer = new AudioBuffer({ numberOfChannels: all.numberOfChannels, length, sampleRate: rate });
+  for (let c = 0; c < all.numberOfChannels; c++) {
+    const d = all.getChannelData(c).slice(first, first + length);
+    fade(d, rate, first ? 0.002 : 0, to < all.duration ? 0.008 : 0); // damit der Schnitt nicht knackt
+    fade(d, rate, fades.in, fades.out, fadeCurve);
+    buffer.copyToChannel(d, c);
+  }
+  return { buffer, body: Math.max(0.01, Math.min(body, to) - from), from };
 }
 
 // ---------- Aufnahmen und Labor-Sounds gemeinsam ----------
