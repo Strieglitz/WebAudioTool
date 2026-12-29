@@ -34,6 +34,7 @@ const eqHz = (b) => 50 * Math.pow(200, b);
 const eqDb = (a) => (a - 0.5) * 36;
 const paceOf = (b) => Math.pow(2, b * 2 - 1);
 const holdSec = (a) => 0.2 + 1.8 * a;
+const fastOf = (a) => 1.5 * Math.pow(8, a);
 const VOWELS = [['U', 300, 870, 2240], ['O', 570, 840, 2410], ['A', 730, 1090, 2440], ['E', 530, 1840, 2480], ['I', 270, 2290, 3010]];
 
 // Für jede Seite eine eigene Rechnung: make() gibt (Wert, Stelle) -> Wert zurück.
@@ -63,9 +64,26 @@ function moving(sides, rate, hz, damps, pick) {
   });
 }
 
+// Den Klang wie eine Platte abspielen: at(Stelle hinten) ist die Stelle vorne, die gerade unter der Nadel liegt.
+// Läuft sie schneller als normal, wird über alles gemittelt, was vorbeikommt. Sonst zischt und pfeift es.
+function spin(sides, length, at) {
+  return sides.map((d) => {
+    const n = d.length, sum = new Float64Array(n + 1), out = new Float32Array(Math.max(1, length));
+    for (let i = 0; i < n; i++) sum[i + 1] = sum[i] + d[i];
+    const total = (x) => { const p = Math.max(0, Math.min(n, x)), k = Math.min(n - 1, Math.floor(p)); return sum[k] + d[k] * (p - k); };
+    for (let i = 0, x = at(0); i < out.length; i++) {
+      const next = at(i + 1), way = Math.abs(next - x);
+      if (way > 1.01) out[i] = (total(next) - total(x)) / (next - x);
+      else if (x >= 0 && x < n) { const k = Math.floor(x); out[i] = d[k] + ((k + 1 < n ? d[k + 1] : 0) - d[k]) * (x - k); }
+      x = next;
+    }
+    return out;
+  });
+}
+
 // a und b: [Name, Startwert, Anzeige]. run(sides, a, b, { rate, step: Sekunden pro Step, at }) gibt neue Seiten zurück.
 // self: rechnet die Kurve selbst ein, at(Stelle) ist ihr Wert. Bei allen anderen wird zwischen vorher und nachher übergeblendet.
-// tail: klingt nach, das zählt nicht zur Länge vom Klang. beat: hängt vom Tempo ab. isNew: gibt es sonst nirgends im Tool.
+// tail: klingt nach, das zählt nicht zur Länge vom Klang. beat: hängt vom Tempo ab. isNew: zuletzt dazugekommen, trägt im Regal ein „neu“.
 export const LAB_FX = [
   ...VOICE_FX,
   { group: 'Härter', id: 'drive', name: 'Verzerrung', color: '#ff6b85', tip: 'Hart und dreckig', a: ['Stärke', 0.6], b: ['Dumpf / hell', 0.7],
@@ -78,9 +96,9 @@ export const LAB_FX = [
       const q = Math.pow(2, 7 - 6 * a), hold = Math.round((1 + 40 * b * b) * (rate / 44100));
       return each(s, () => { let v = 0; return (x, i) => { if (i % hold === 0) v = Math.round(x * q) / q; return v; }; });
     } },
-  { group: 'Härter', id: 'fold', name: 'Falten', color: '#ff4fd8', isNew: 1, tip: 'Klappt die Welle um, kreischt', a: ['Stärke', 0.5], b: ['Schief', 0.2],
+  { group: 'Härter', id: 'fold', name: 'Falten', color: '#ff4fd8', tip: 'Klappt die Welle um, kreischt', a: ['Stärke', 0.5], b: ['Schief', 0.2],
     run: (s, a, b, { rate }) => each(s, () => { const dc = biquad('highpass', 25, 0.7, rate), lp = biquad('lowpass', 13000, 0.7, rate); return (x) => lp(dc(foldWave(x * (1 + a) + b * 0.8 * Math.abs(x), a))); }) },
-  { group: 'Härter', id: 'punch', name: 'Punch', color: '#ffd166', isNew: 1, tip: 'Der Anschlag knallt mehr', a: ['Stärke', 0.7], b: ['Länge', 0.3],
+  { group: 'Härter', id: 'punch', name: 'Punch', color: '#ffd166', tip: 'Der Anschlag knallt mehr', a: ['Stärke', 0.7], b: ['Länge', 0.3],
     run(s, a, b, { rate }) {
       const speed = (sec) => 1 - Math.exp(-1 / (sec * rate)), up = speed(0.0006), down = speed(0.03), slow = speed(0.012 + 0.12 * b);
       return each(s, () => {
@@ -103,16 +121,16 @@ export const LAB_FX = [
       // Auch ganz offen verschiebt ein Filter die Welle ein wenig. Wo die Kurve unten ist, kommt deshalb der Klang selbst.
       return s.map((d, c) => d.map((x, i) => { const v = Math.min(1, at(i) * 10); return x + (out[c][i] - x) * v; }));
     } },
-  { group: 'Klangfarbe', id: 'eq', name: 'EQ', color: '#7bdff2', isNew: 1, tip: 'Eine Stelle lauter oder leiser',
+  { group: 'Klangfarbe', id: 'eq', name: 'EQ', color: '#7bdff2', tip: 'Eine Stelle lauter oder leiser',
     a: ['Weg / mehr', 0.85, (v) => { const db = Math.round(eqDb(v)); return `${db > 0 ? '+' : db < 0 ? '−' : ''}${Math.abs(db)} dB`; }], b: ['Tief / hoch', 0.55, (v) => { const hz = eqHz(v); return hz < 1000 ? `${Math.round(hz / 10) * 10} Hz` : `${comma(hz / 1000, 1)} kHz`; }],
     run: (s, a, b, { rate }) => each(s, () => biquad('peaking', eqHz(b), 0.9, rate, eqDb(a))) },
-  { group: 'Klangfarbe', id: 'screech', name: 'Screech', color: '#f9f871', isNew: 1, tip: 'Pfeifender Filter, der durchfährt', a: ['Stärke', 0.7], b: ['Runter / hoch', 1],
+  { group: 'Klangfarbe', id: 'screech', name: 'Screech', color: '#f9f871', tip: 'Pfeifender Filter, der durchfährt', a: ['Stärke', 0.7], b: ['Runter / hoch', 1],
     run(s, a, b, { rate }) {
       const n = s[0].length, lo = Math.log(250), hi = Math.log(5500), from = hi + (lo - hi) * b, to = lo + (hi - lo) * b;
       const band = moving(s, rate, (i) => Math.exp(from + (to - from) * (i / n)), [0.35 - 0.27 * a], 'band');
       return s.map((d, c) => d.map((x, i) => x * (1 - a) + a * Math.tanh(9 * band[c][i])));
     } },
-  { group: 'Klangfarbe', id: 'vowel', name: 'Vokal', color: '#ff9d4a', isNew: 1, tip: 'Der Sound sagt U, O, A, E oder I', a: ['Stärke', 0.85], b: ['U – O – A – E – I', 0.5, (v) => VOWELS[Math.round(v * 4)][0]],
+  { group: 'Klangfarbe', id: 'vowel', name: 'Vokal', color: '#ff9d4a', tip: 'Der Sound sagt U, O, A, E oder I', a: ['Stärke', 0.85], b: ['U – O – A – E – I', 0.5, (v) => VOWELS[Math.round(v * 4)][0]],
     run(s, a, b, { rate }) {
       const at = b * 4, i = Math.min(3, Math.floor(at)), f = at - i;
       const hz = [1, 2, 3].map((k) => VOWELS[i][k] + (VOWELS[i + 1][k] - VOWELS[i][k]) * f);
@@ -218,20 +236,7 @@ export const LAB_FX = [
       const len = 4 * step * rate;
       return each(s, () => (x, i) => x * (1 - a + a * Math.min(1, Math.pow((i % len) / len / (0.3 + 0.7 * b), 1.6))));
     } },
-  { group: 'Zeit und Bewegung', id: 'tape', name: 'Tape-Stop', color: '#ff7f50', isNew: 1, cuts: 1, tip: 'Bremst ab wie eine Platte', a: ['Bremsweg', 0.7], b: ['Hart / weich', 0.4],
-    run(s, a, b) {
-      const n = s[0].length, way = n * a, bend = 0.4 + 1.6 * b, time = way * (bend + 1), length = Math.max(1, Math.ceil(n - way + time));
-      return s.map((d) => {
-        const out = new Float32Array(length);
-        for (let i = 0; i < length; i++) {
-          const t = i - (n - way);
-          const x = t < 0 ? i : n - way + way * (1 - Math.pow(Math.max(0, 1 - t / time), bend + 1)), k = Math.floor(x), v = d[k] || 0;
-          out[i] = v + ((d[k + 1] || 0) - v) * (x - k);
-        }
-        return out;
-      });
-    } },
-  { group: 'Zeit und Bewegung', id: 'freeze', name: 'Einfrieren', color: '#b8f2e6', isNew: 1, cuts: 1, tip: 'Bleibt an einer Stelle hängen', a: ['Wie lange', 0.5, (v) => comma(holdSec(v), 1) + ' s'], b: ['Stelle', 0.15],
+  { group: 'Zeit und Bewegung', id: 'freeze', name: 'Einfrieren', color: '#b8f2e6', cuts: 1, tip: 'Bleibt an einer Stelle hängen', a: ['Wie lange', 0.5, (v) => comma(holdSec(v), 1) + ' s'], b: ['Stelle', 0.15],
     run(s, a, b, { rate }) {
       // Kurze Körner von derselben Stelle überlappen sich, jedes ein klein wenig verschoben, sonst brummt es.
       const n = s[0].length, grain = Math.max(2, Math.min(Math.round(0.08 * rate), n)), half = grain >> 1, at = Math.floor(b * (n - grain)), hold = Math.round(holdSec(a) * rate);
@@ -249,6 +254,68 @@ export const LAB_FX = [
         return out;
       });
     } },
+
+  { group: 'Platte und Band', id: 'tape', name: 'Tape-Stop', color: '#ff7f50', cuts: 1, tip: 'Bremst ab wie eine Platte', a: ['Bremsweg', 0.7], b: ['Hart / weich', 0.4],
+    run(s, a, b) {
+      const n = s[0].length, way = n * a, bend = 0.4 + 1.6 * b, time = way * (bend + 1), length = Math.max(1, Math.ceil(n - way + time));
+      return s.map((d) => {
+        const out = new Float32Array(length);
+        for (let i = 0; i < length; i++) {
+          const t = i - (n - way);
+          const x = t < 0 ? i : n - way + way * (1 - Math.pow(Math.max(0, 1 - t / time), bend + 1)), k = Math.floor(x), v = d[k] || 0;
+          out[i] = v + ((d[k + 1] || 0) - v) * (x - k);
+        }
+        return out;
+      });
+    } },
+  { group: 'Platte und Band', id: 'spinup', name: 'Anlaufen', color: '#c3e88d', isNew: 1, cuts: 1, tip: 'Kommt aus dem Stand auf Tempo', a: ['Anlaufweg', 0.5], b: ['Hart / weich', 0.4],
+    run(s, a, b) {
+      const n = s[0].length, way = n * a, bend = 0.4 + 1.6 * b, time = way * (bend + 1);
+      return spin(s, Math.ceil(n - way + time), (t) => (t < time ? way * Math.pow(t / time, bend + 1) : t - time + way));
+    } },
+  { group: 'Platte und Band', id: 'forward', name: 'Vorspulen', color: '#64dfdf', isNew: 1, cuts: 1, tip: 'Wird immer schneller und höher', a: ['Wie schnell', 0.4, (v) => 'bis ×' + comma(fastOf(v), 1)], b: ['Sofort / allmählich', 0.8],
+    run(s, a, b) {
+      const n = s[0].length, way = n * (0.05 + 0.95 * b), top = Math.log(fastOf(a)), path = [];
+      for (let x = 0; x < n; x += Math.exp(top * Math.min(1, x / way))) path.push(x);
+      return spin(s, path.length, (t) => path[t] ?? n);
+    } },
+  { group: 'Platte und Band', id: 'rewind', name: 'Zurückspulen', color: '#ff9ebb', isNew: 1, cuts: 1, tip: 'Spielt, dann saust es zurück', a: ['Wie schnell', 0.5, (v) => '×' + comma(fastOf(v), 1)], b: ['Original danach', 0],
+    run(s, a, b, { rate }) {
+      // Die Hand greift die Platte, reißt sie zurück und bremst sie am Anfang wieder ab.
+      const n = s[0].length, top = fastOf(a), path = [];
+      for (let x = n; x > 0; x -= top * (0.2 + 0.8 * Math.sin((Math.PI * x) / n))) path.push(x);
+      const back = spin(s, path.length, (t) => path[t] ?? 0), edge = Math.min(path.length >> 1, Math.round(0.004 * rate));
+      return s.map((d, c) => {
+        const out = new Float32Array(n + path.length + (b > 0.02 ? n : 0));
+        out.set(d);
+        for (let i = 0; i < path.length; i++) out[n + i] = back[c][i] * Math.min(1, i / edge, (path.length - i) / edge);
+        for (let i = n + path.length; i < out.length; i++) out[i] = d[i - n - path.length] * b;
+        return out;
+      });
+    } },
+  { group: 'Platte und Band', id: 'scratch', name: 'Scratch', color: '#f4a261', isNew: 1, cuts: 1, beat: 1, tip: 'Platte von Hand vor und zurück', a: ['Wie oft', 0.3, (v) => timesOf(v) + '×'], b: ['Hin und zurück', 0.34, beatText],
+    run(s, a, b, { rate, step }) {
+      const n = s[0].length, one = Math.max(8, Math.round(stepsOf(b) * step * rate)), times = timesOf(a), head = one * times;
+      const wide = (k) => Math.min(n * 0.9, one * 0.8) * [1, 0.7, 0.9, 0.55][k % 4]; // nicht jedes Mal gleich weit, sonst klingt es nach Maschine
+      const out = spin(s, head + n, (t) => (t < head ? wide(Math.floor(t / one)) * (0.5 - 0.5 * Math.cos((2 * Math.PI * (t % one)) / one)) : t - head));
+      // Steht die Platte still, hört man nichts.
+      for (const d of out) for (let i = 0; i < head; i++) d[i] *= Math.min(1, 1.6 * Math.abs(Math.sin((2 * Math.PI * (i % one)) / one)));
+      return out;
+    } },
+  { group: 'Platte und Band', id: 'vinyl', name: 'Knistern', color: '#bfa58a', isNew: 1, tip: 'Staub und Kratzer einer alten Platte', a: ['Stärke', 0.5], b: ['Staub / Kratzer', 0.4],
+    run(s, a, b, { rate }) {
+      return each(s, (c) => {
+        const noise = seededNoise(), hiss = biquad('bandpass', 5000, 0.4, rate), body = biquad('bandpass', 1400 + 1800 * (1 - b), 0.9, rate);
+        for (let k = 0; k < c * 999; k++) noise(); // links und rechts knistert es verschieden
+        const often = (70 - 45 * b) / rate, fall = Math.exp(-1 / ((0.0004 + 0.0012 * b) * rate));
+        let pop = 0;
+        return (x) => {
+          if ((noise() + 1) / 2 < often) pop = noise() * (0.35 + 1.3 * b * Math.abs(noise()));
+          pop *= fall;
+          return x + a * (0.06 * hiss(noise()) + 1.6 * body(pop * (1 + noise())));
+        };
+      });
+    } },
 ];
 export const LAB_BY_ID = Object.fromEntries(LAB_FX.map((e) => [e.id, e]));
 
@@ -264,6 +331,7 @@ export const LAB_PRESETS = [
   { name: 'Monster', chain: () => [newLink('pitch', 4 / 24, 0.5), newLink('vowel', 0.7, 0.25), newLink('drive', 0.5, 0.6), newLink('room', 0.35, 0.5)] },
   { name: 'Vor dem Drop', chain: () => [newLink('stutter', 0.45, 0), newLink('tape', 0.6, 0.5), newLink('room', 0.4, 0.6)] },
   { name: 'Einsaugen', chain: () => [newLink('room', 0.7, 0.5), newLink('reverse', 1, 0), newLink('flanger', 0.6, 0.3)] },
+  { name: 'Plattenspieler', chain: () => [newLink('scratch', 0.43, 0.34), newLink('tape', 0.5, 0.4), newLink('vinyl', 0.5, 0.4)] },
   { name: 'Hinten kaputt', chain: () => [newLink('crush', 0.85, 0.7, { curve: [[0, 0], [24, 0], [SPOTS, 1]] }), newLink('room', 0.5, 0.4, { curve: [[0, 0], [32, 0], [SPOTS, 1]] })] },
 ];
 export function randomChain() {
