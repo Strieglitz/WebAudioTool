@@ -224,7 +224,7 @@ export function superiorMachine() {
     ['Puls', 112, 136, '#f78c6b'], ['Puls mit Schimmer', 136, 168, '#f15bb5'], ['Große Pause', 168, 188, '#9b8cff'], ['Finale', 188, 228, '#ff4d6d'], ['Schluss', 228, 246, '#7ea6e0'],
   ].map(([name, from, to, color]) => ({ name, from, to, ...(color && { color }) }));
 
-  const volumes = { master: 0.86, kick_deep: 0.9, sub: 0.45, bass_zap: 0.75, hat_dirty: 1.3, hat_open909: 1.3, hat_tight: 1.4, clap_909: 1.4, snare_noise: 1.5 };
+  const volumes = { master: 0.86, kick_deep: 0.9, sub: 0.45, bass_zap: 0.94, hat_dirty: 1.3, hat_open909: 1.3, hat_tight: 1.4, clap_909: 1.4, snare_noise: 1.5 };
   const used = new Set(Object.values(B).flatMap((b) => Object.keys(b.pattern || {})));
   return { tempo: 165, songBars: 246, nextId: 1, bausteine: B, tracks, sections, clips, free: {}, volumes, muted: {}, sounds: [...used].filter((s) => !DRUM_BY_ID[s].core), samples: [] };
 }
