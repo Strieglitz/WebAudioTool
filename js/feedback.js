@@ -128,7 +128,7 @@ function recipe(s) {
     }
     if (p.from || p.to !== undefined) lines.push(`- Zugeschnitten: ${list([`von ${num(p.from || 0, 0)} ms bis ${p.to === undefined ? 'zum Ende' : `${num(p.to, 0)} ms`}`, `Fade-out ${num(p.fadeOut || 0, 0)} ms`])}`);
   } else if (s.lab) {
-    const { from, chain } = cleanLab(s.lab), at = (x) => pct(x / SPOTS);
+    const { from, chain, cut } = cleanLab(s.lab), at = (x) => pct(x / SPOTS);
     lines.push(`Aus dem Sound-Labor${from ? `, gemacht aus „${from}“` : ''}. Effekte der Reihe nach:`);
     chain.forEach((l, i) => {
       const e = LAB_BY_ID[l.id];
@@ -136,6 +136,7 @@ function recipe(s) {
         l.part && `nur von ${at(l.part[0])} bis ${at(l.part[1])} des Klangs`, l.curve && `Verlauf der Stärke über den Klang: ${l.curve.map(([x, v]) => `bei ${at(x)} = ${pct(v)}`).join(', ')}`])}`);
     });
     if (!chain.length) lines.push('- keine');
+    if (cut) lines.push(`- Danach zugeschnitten: ${list([`von ${cut.from || 0} ms bis ${cut.to === undefined ? 'zum Ende' : `${cut.to} ms`}`, `Fade-in ${cut.fadeIn || 0} ms`, `Fade-out ${cut.fadeOut || 0} ms`])}`);
   } else if (s.fx || (!s.base && s.id.startsWith('smp_'))) {
     const fx = cleanFx(s.fx);
     lines.push(!s.fx || fx.file ? 'Hochgeladene Klang-Datei' : 'Eigene Aufnahme');

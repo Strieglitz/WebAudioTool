@@ -2,8 +2,10 @@
 // Links das Regal mit allen Effekten, rechts der Klang, die Kette und für einen Effekt sein Verlauf: wo im Sound er wirkt.
 // Gespeicherte Labor-Sounds öffnen mit ihrer Kette, jeder Regler lässt sich weiter ändern.
 
+import { PAD, cutGrips, drawCut } from './cut-grips.js';
+import { cleanCut } from './fx.js';
 import { curveLane, miniCurve } from './fx-curve.js';
-import { LAB_BY_ID, LAB_FX, LAB_PRESETS, LabRun, SPOTS, cleanLab, knobValue, newLink, randomChain } from './lab-fx.js';
+import { LAB_BY_ID, LAB_FX, LAB_PRESETS, LabRun, SPOTS, cleanLab, cutLab, knobValue, newLink, randomChain } from './lab-fx.js';
 import { drawWave } from './preview.js';
 import { NAME_MAX, freeName } from './samples.js';
 import { combineTunes } from './tune.js';
@@ -44,7 +46,7 @@ export class LabPanel {
   // getSources(): [{ group, items: [{ key, name }] }], loadSource(key, Tonlänge in Steps): { key, name, color, raw, tonal } oder wirft einen Fehler.
   constructor({ dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onShare, onLeave }) {
     Object.assign(this, { dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onShare, onLeave });
-    this.draft = null;     // angefangen, aber nicht gespeichert: { src, chain }
+    this.draft = null;     // angefangen, aber nicht gespeichert: { src, chain, cut }
     this.withBeat = false;
     this.tone = 4;
     this.onKey = (e) => this._key(e);
@@ -61,7 +63,7 @@ export class LabPanel {
     this.sound.ensure(); // Das erste Mal braucht der Browser einen Moment, bis Klang kommt.
     this.player.stop();
     const { draft } = this;
-    if (draft && (!key || draft.src.key === key)) { this._enter(draft.src, draft.chain); return; }
+    if (draft && (!key || draft.src.key === key)) { this._enter(draft.src, draft.chain, undefined, draft.cut); return; }
     const src = await this.loadSource(key || 'sound:kick', this.tone);
     this._enter(src, []);
   }
@@ -69,15 +71,15 @@ export class LabPanel {
   // Gespeicherten Labor-Sound ändern. raw: seine Klang-Datei ohne Effekte.
   edit(meta, raw) {
     this.player.stop();
-    const { from, chain } = cleanLab(meta.lab);
-    this._enter({ name: from || meta.name, color: meta.color, raw }, chain, meta);
+    const { from, chain, cut } = cleanLab(meta.lab);
+    this._enter({ name: from || meta.name, color: meta.color, raw }, chain, meta, cut);
   }
 
-  _enter(src, chain, meta = undefined) {
+  _enter(src, chain, meta = undefined, cut = undefined) {
     this._silence();
-    Object.assign(this, { src, chain, meta, history: [], stages: null, out: null, lane: null, ghost: null, saving: false });
-    this.saved = chain;
-    this.opened = JSON.stringify(chain);
+    Object.assign(this, { src, chain, cut, meta, history: [], stages: null, full: null, out: null, lane: null, ghost: null, saving: false });
+    this.saved = { chain, cut };
+    this.opened = JSON.stringify(this.saved);
     this.run = new LabRun(src.raw, this.getTempo());
     this._build();
     if (!this.dialog.open) this.dialog.showModal();
@@ -88,9 +90,9 @@ export class LabPanel {
   _closed() {
     window.removeEventListener('keydown', this.onKey, true);
     this._silence();
-    if (!this.meta && !this.done && this.chain.length) { this.draft = { src: this.src, chain: this.chain }; this.onLeave(); }
+    if (!this.meta && !this.done && (this.chain.length || this.cut)) { this.draft = { src: this.src, chain: this.chain, cut: this.cut }; this.onLeave(); }
     this.done = false;
-    this.run = this.stages = this.out = null;
+    this.run = this.stages = this.full = this.out = null;
   }
 
   _silence() {
@@ -106,6 +108,13 @@ export class LabPanel {
     e.stopPropagation();
     if (e.target.closest?.(TEXT_KEYS)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this._undo(); return; }
+    const grip = this.full && this.grips.find((g) => g.el === e.target);
+    if (grip && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      grip.move(grip.ms + grip.dir * (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 100 : 10));
+      this._commit();
+      return;
+    }
     if (e.key !== ' ') return;
     e.preventDefault();
     if (!e.repeat) this._toggleLoop();
@@ -130,6 +139,8 @@ export class LabPanel {
             <span class="muted lab-from"></span>
           </div>
           <div class="kit-view lab-wave"><canvas title="Klicken: anhören"></canvas><span class="rec-label"></span><div class="sound-playhead" hidden></div></div>
+          <p class="kit-tip lab-cut-tip">Grüne Griffe: links und rechts abschneiden. Weiße Punkte: ein- und ausfaden. Das passiert ganz am Schluss, nach allen Effekten.
+            <button class="btn small ghost lab-uncut" type="button" title="Nichts abschneiden, keine Fades">Ganzer Sound</button></p>
           <div class="kit-listen">
             <button class="btn lab-play" type="button">► Anhören</button>
             <button class="btn ghost lab-plain" type="button" title="Zum Vergleichen: ohne Effekte">► Original</button>
@@ -160,6 +171,16 @@ export class LabPanel {
 
     $('.lab-play').addEventListener('click', () => this._play());
     $('.lab-wave canvas').addEventListener('click', () => this._play());
+    this.grips = cutGrips({
+      view: $('.lab-wave'),
+      get: () => this.cut || {},
+      seconds: () => this.full?.buffer.duration || 0,
+      span: () => this.shownSeconds,
+      set: (change) => this._setCut({ ...this.cut, ...change }),
+      commit: () => this._commit(),
+      reset: (key) => { this._setCut({ ...this.cut, [key]: undefined }); this._commit(); },
+    });
+    $('.lab-uncut').addEventListener('click', () => { this._setCut(undefined); this._commit(); });
     $('.lab-plain').addEventListener('click', () => this._playOnce(src.raw, 'plain'));
     this.loopBtns = [
       { btn: $('.kit-loop'), text: '⟳ Loopen', withBeat: false },
@@ -169,7 +190,7 @@ export class LabPanel {
     this._paintLoops();
     for (let p = -12; p <= 12; p++) {
       const text = p ? `${p > 0 ? '+' : '−'}${Math.abs(p)}` : '0';
-      const key = button(p % 12 ? '' : 'root', p % 12 ? '' : text, p ? text : 'Grundton', () => this.out && this._playOnce(this.out.buffer, 'key', p));
+      const key = button(p % 12 ? '' : 'root', p % 12 ? '' : text, p ? text : 'Grundton', () => this.out && this._playOnce(this.out.buffer, 'key', p, this.out.from));
       key.setAttribute('aria-label', p ? text : 'Grundton');
       $('.lab-keys').append(key);
     }
@@ -220,12 +241,12 @@ export class LabPanel {
 
   // Anderer Sound in dieselbe Kette.
   async _swapSource(key) {
-    const { chain } = this;
+    const { chain, cut } = this, before = this.src.key;
     this.$('.rec-problem').textContent = '';
     try {
       const src = await this.loadSource(key, this.tone);
       if (!this.dialog.open || this.chain !== chain) return;
-      this._enter(src, chain);
+      this._enter(src, chain, undefined, key === before ? cut : undefined); // andere Länge, anderer Schnitt
       this._hear();
     } catch (err) {
       if (!this.dialog.open) return;
@@ -266,7 +287,8 @@ export class LabPanel {
   // Neue Kette, als eigener Schritt für „Zurück“.
   _set(chain) {
     this.history.push(this.saved);
-    this.chain = this.saved = chain;
+    this.chain = chain;
+    this.saved = { chain, cut: this.cut };
     this._chainChanged();
     this._hear();
   }
@@ -278,7 +300,8 @@ export class LabPanel {
 
   _undo() {
     if (!this.history.length) return;
-    this.chain = this.saved = this.history.pop();
+    this.saved = this.history.pop();
+    Object.assign(this, this.saved);
     this._chainChanged();
     this._hear();
   }
@@ -289,9 +312,23 @@ export class LabPanel {
     this._render();
   }
 
+  // Schnitt und Fades ändern. Die Effekte bleiben gleich, deshalb geht das sofort.
+  _setCut(cut) {
+    if (!this.full) return;
+    this.cut = cleanCut(cut);
+    this._trim();
+    this._draw();
+  }
+
+  _trim() {
+    this.out = cutLab(this.full, this.cut);
+    this._swap();
+  }
+
   _commit() {
-    if (JSON.stringify(this.chain) !== JSON.stringify(this.saved)) this.history.push(this.saved);
-    this.saved = this.chain;
+    const now = { chain: this.chain, cut: this.cut };
+    if (JSON.stringify(now) !== JSON.stringify(this.saved)) this.history.push(this.saved);
+    this.saved = now;
     this.undoBtn.disabled = !this.history.length;
     this._hear();
   }
@@ -500,8 +537,8 @@ export class LabPanel {
       const stages = await run.stages(chain, () => !current());
       if (!stages || !current()) return false;
       this.stages = stages;
-      this.out = run.finish(stages.at(-1));
-      this._swap();
+      this.full = run.finish(stages.at(-1));
+      this._trim();
       this._draw();
       this._drawChain();
       this._drawLane();
@@ -520,31 +557,36 @@ export class LabPanel {
 
   _sounding() { return !!this.voice && this.voice.end > this.sound.now; }
 
-  _start(buffer, what, time, pitch) {
+  // from: so viele Sekunden fehlen vorne, damit der Strich an der richtigen Stelle läuft.
+  _start(buffer, what, time, pitch, from = 0) {
     this.voice?.stop(time);
     this.playing = what;
+    this.voiceFrom = from;
     this.voice = this.sound.playBuffer(DRAFT, buffer, time, 0, combineTunes(this.meta?.tune, pitch ? { pitch } : undefined));
     this._follow(buffer);
   }
 
-  _play(time = this.sound.now) { if (this.out) this._start(this.out.buffer, 'out', time); }
+  _play(time = this.sound.now) { if (this.out) this._start(this.out.buffer, 'out', time, undefined, this.out.from); }
 
-  _playOnce(buffer, what, pitch) {
+  _playOnce(buffer, what, pitch, from) {
     if (this.player.mode === 'loop') this.player.stop();
-    this._start(buffer, what, this.sound.now, pitch);
+    this._start(buffer, what, this.sound.now, pitch, from);
   }
 
   async _try(id) {
     const { run, chain } = this;
     const stages = await run.stages([...chain, newLink(id)]);
-    if (this.run === run) this._playOnce(run.finish(stages.at(-1)).buffer, 'try');
+    if (this.run !== run) return;
+    const { buffer, from } = cutLab(run.finish(stages.at(-1)), this.cut);
+    this._playOnce(buffer, 'try', undefined, from);
   }
 
   // Klingt gerade der Sound, geht es an derselben Stelle mit den neuen Effekten weiter.
   _swap() {
     if (!this._sounding() || this.playing !== 'out') return;
-    const at = Math.max(this.sound.now, this.voice.start), offset = (at - this.voice.start) * this.voice.rate;
+    const at = Math.max(this.sound.now, this.voice.start), offset = Math.max(0, (at - this.voice.start) * this.voice.rate + this.voiceFrom - this.out.from);
     this.voice.stop(at);
+    this.voiceFrom = this.out.from;
     this.voice = offset < this.out.buffer.duration - 0.02 ? this.sound.playBuffer(DRAFT, this.out.buffer, at, offset, this.meta?.tune) : null;
   }
 
@@ -591,9 +633,9 @@ export class LabPanel {
       const { voice } = this;
       this.raf = 0;
       if (!voice || this.sound.now >= voice.end || !head.isConnected) { head.hidden = true; return; }
-      const f = ((this.sound.now - voice.start) * voice.rate) / this.shownSeconds;
+      const f = (this.voiceFrom + (this.sound.now - voice.start) * voice.rate) / this.shownSeconds;
       head.hidden = !(f >= 0 && f <= 1);
-      head.style.left = f * 100 + '%';
+      head.style.left = PAD + f * (head.parentNode.clientWidth - 2 * PAD) + 'px';
       this.raf = requestAnimationFrame(tick);
     };
     tick();
@@ -617,7 +659,7 @@ export class LabPanel {
 
   _draw() {
     if (!this.stages) return;
-    const { $, run, out, src } = this, canvas = $('.lab-wave canvas'), w = $('.lab-wave').clientWidth;
+    const { $, run, out, src } = this, canvas = $('.lab-wave canvas'), w = $('.lab-wave').clientWidth - 2 * PAD;
     const ghost = this.ghost && this.ghostStage, e = ghost && LAB_BY_ID[this.ghost];
     const before = run.start.sides[0], after = (ghost || this.stages.at(-1)).sides[0];
     const length = Math.max(before.length, after.length), on = ghost || this.chain.some((l) => !l.off);
@@ -629,8 +671,11 @@ export class LabPanel {
       ctx.fillStyle = n % 4 ? 'rgba(255, 255, 255, 0.13)' : 'rgba(255, 255, 255, 0.4)';
       ctx.fillRect((n * beat / this.shownSeconds) * w, 0, 1, WAVE_H);
     }
+    const shown = ghost ? after.length / run.rate : this.full.buffer.duration;
+    drawCut(ctx, this.grips, this.cut || {}, shown, (sec) => (sec / this.shownSeconds) * w, w, WAVE_H);
+    $('.lab-uncut').style.visibility = this.cut ? '' : 'hidden';
     $('.lab-wave .rec-label').textContent = e ? `So sähe es mit „${e.name}“ aus` : `${on ? 'Mit Effekten, grau ist das Original' : 'Ohne Effekte'} · ${seconds(out.buffer.duration)} · Striche: Beats`;
-    $('.lab-plain').disabled = !this.chain.length;
+    $('.lab-plain').disabled = !this.chain.length && !this.cut;
   }
 
   _drawChain() {
@@ -670,14 +715,14 @@ export class LabPanel {
 
   // ---------- Speichern ----------
 
-  _lab() { return cleanLab({ from: this.src.name, chain: this.chain }); }
+  _lab() { return cleanLab({ from: this.src.name, chain: this.chain, cut: this.cut }); }
 
   async _share() {
     if (!await this.rendered) return;
     const { meta } = this;
     this.sound.sampleBuffers[DRAFT] = this.out.buffer;
     this.onShare({ id: meta?.id, name: this.$('.kit-name').value.trim() || 'Labor-Sound', lab: this._lab(), tune: meta?.tune },
-      { playId: DRAFT, tune: meta?.tune, unsaved: !meta || JSON.stringify(this.chain) !== this.opened });
+      { playId: DRAFT, tune: meta?.tune, unsaved: !meta || JSON.stringify({ chain: this.chain, cut: this.cut }) !== this.opened });
   }
 
   // again: danach gleich mit dem Ergebnis weitermachen.

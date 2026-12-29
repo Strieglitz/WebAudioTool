@@ -107,6 +107,13 @@ export function randomFx({ from, to, fadeIn, fadeOut, file }) {
 // Hängt der Klang vom Tempo des Songs ab?
 export const usesTempo = (fx) => fx.on.includes('echo') || fx.on.includes('stutter');
 
+// Nur der Zuschnitt und die Fades, geprüft. Ohne beides undefined.
+export function cleanCut(cut) {
+  const { from, to, fadeIn, fadeOut } = cleanFx(cut);
+  const out = Object.fromEntries(Object.entries({ from, to, fadeIn, fadeOut }).filter(([, v]) => v !== undefined));
+  return Object.keys(out).length ? out : undefined;
+}
+
 // Zuschnitt in Sekunden für eine Aufnahme, die `seconds` lang ist.
 export function fxCut({ from = 0, to = Infinity }, seconds) {
   const min = Math.min(seconds, MIN_CUT / 1000);
@@ -179,7 +186,7 @@ function prepare(cut, fx, secPerStep, rate) {
   return sides;
 }
 
-function fade(d, rate, secIn, secOut, curve = (x) => x) {
+export function fade(d, rate, secIn, secOut, curve = (x) => x) {
   const a = Math.min(d.length, Math.round(secIn * rate)), b = Math.min(d.length, Math.round(secOut * rate));
   for (let i = 0; i < a; i++) d[i] *= curve(i / a);
   for (let i = 0; i < b; i++) d[d.length - 1 - i] *= curve(i / b);

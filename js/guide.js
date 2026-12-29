@@ -279,6 +279,7 @@ const SECTIONS = [
       ['Effekt in der Kette', 'Am Namen ziehen: andere Reihenfolge. ⧉: noch einmal dahinter. Doppelklick auf einen Regler: zurück'],
       ['„Wirkt: ganzer Sound“', 'Öffnet den Verlauf. Damit trifft ein Effekt zum Beispiel nur die erste Hälfte oder wird immer stärker. Malen und Punkte ziehen wie bei den Effekt-Kurven'],
       ['Verlauf bei Tempo, Rückwärts, Stottern, Tape-Stop und Einfrieren', 'Die stellen den Sound um oder ändern seine Länge. Hier wählst du mit den grünen Griffen ein Stück aus, der Rest rückt nach'],
+      ['Grüne Griffe und weiße Punkte auf der großen Welle', 'Links und rechts abschneiden, ein- und ausfaden. Das gilt für das fertige Ergebnis nach allen Effekten. Doppelklick: zurück'],
       ['„Höher und tiefer vorhören“', 'Nur zum Reinhören. Im Baustein findest du die Tonleiter beim fertigen Sound unter „Töne“'],
       ['„Speichern und noch mal rein“', 'Das Ergebnis wird zum neuen Ausgangs-Sound. So entstehen viele harte Kicks und Screeches'],
       ['„Edit“ am Labor-Sound', 'Die ganze Kette ist wieder da und lässt sich ändern. Gilt überall, wo du ihn benutzt'],

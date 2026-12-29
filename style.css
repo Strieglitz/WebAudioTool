@@ -1435,7 +1435,10 @@ label.kit-group-head { cursor: pointer; }
 .lab-in { font-size: 13px; }
 .lab-src { max-width: 16rem; }
 .lab-wave { height: 130px; }
-.lab-wave .rec-label { left: 4px; }
+.lab-wave .rec-label { top: auto; bottom: 4px; }
+.lab-wave canvas { margin: 0 24px; } /* wie PAD in cut-grips.js */
+.lab-cut-tip { margin-top: -0.4rem; }
+.lab-uncut { margin-left: 0.4rem; }
 .lab-scale { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.2rem 0.7rem; font-size: 13px; }
 .lab-scale .kit-tip { grid-column: 2; margin: 0; }
 .lab-keys { display: flex; gap: 2px; }
