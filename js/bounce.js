@@ -5,6 +5,7 @@
 // deshalb sind keine Nähte zu hören. Erst das Ergebnis läuft durch den gemeinsamen Kompressor und die Gesamtlautstärke.
 
 import { Player } from './player.js';
+import { singersLoaded } from './singers.js';
 import { Sound, RING_SEC } from './sounds.js';
 
 const PIECE_SEC = 12;
@@ -15,6 +16,7 @@ const SILENT = 1e-4; // leiser zählt am Ende des Songs als Stille
 // onProgress(0 bis 1), stopped(): true bricht ab, dann kommt null zurück.
 // Sonst { sides: [links, rechts], dry: dasselbe vor dem Kompressor, rate, seconds } oder { silent: true }, wenn gar nichts zu hören ist.
 export async function bounceSong(song, sound, { onProgress = () => {}, stopped = () => false } = {}) {
+  await singersLoaded;
   const live = sound.create().sampleRate;
   const rate = live === 48000 ? live : 44100;
   // Ausgerechnete Baukasten-Sounds passen nur zu ihrer Abtastrate.

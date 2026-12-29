@@ -153,7 +153,7 @@ export function exampleSong() {
   bau('f1', 'Dunkle Fläche', C.pad, 4, { notes: [0, -4, 5, -5].map((p, b) => ({ s: S(b), p, len: 16, sound: 'syn_dark' })), fx: { room: 0.3 } });
   bau('f0', 'Brummen', C.pad, 4, { notes: [{ s: 0, p: 0, len: 64, sound: 'syn_dark' }], fx: { room: 0.3 } });
   bau('f2', 'Akkorde', C.pad, 4, { notes: CHORD.flatMap((c, b) => c.map((p) => ({ s: S(b), p, len: 15.5, sound: 'syn_supersaw', v: 0.5 }))), fx: { room: 0.25, filter: -0.35 } });
-  bau('f3', 'Stimmen', '#ff8fd0', 4, { notes: [[0, 7], [1, 8], [2, 5], [3, 7]].map(([b, p]) => ({ s: S(b), p, len: 15.5, sound: 'syn_aaah' })), fx: { room: 0.35 } });
+  bau('f3', 'Stimmen', '#ff8fd0', 4, { notes: [[0, 7], [1, 8], [2, 5], [3, 7]].map(([b, p]) => ({ s: S(b), p, len: 15.5, sound: 'syn_rave_ah' })), fx: { room: 0.35 } });
 
   // ---------- Übergänge ----------
   bau('u1', 'Snare-Fill', C.trans, 1, { d: { snare_tight: '....x..x..x.xxxx' }, volume: 0.85, fx: { room: 0.15 } });

@@ -37,7 +37,7 @@ const BROWSERS = {
   },
 };
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mp3': 'audio/mpeg' };
 
 function serve(root) {
   const server = createServer(async (req, res) => {

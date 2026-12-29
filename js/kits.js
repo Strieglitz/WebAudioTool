@@ -45,6 +45,9 @@ const RIFF = [[0, 0, 3], [3, 0, 3], [6, 3, 2], [8, 0, 3], [11, 7, 3], [14, 5, 2]
 
 // Hohe Rave-Stimmen. Gibt es als Startpunkt im Synth-Baukasten und fertig in der Bibliothek (library.js).
 export const AAAH = { shape: 100, fat: 70, chord: 0, len: 2000, bright: 95, acid: 0, slide: 0, wobble: 0, drive: 0, voice: 100, high: 60, mouth: 50, hall: 40 };
+// Dasselbe mit echten Sängerinnen (singers.js).
+export const SINGERS_AH = { shape: 100, fat: 50, chord: 0, len: 2000, bright: 100, acid: 0, slide: 0, wobble: 0, drive: 12, voice: 100, high: 65, real: 100, mouth: 50, hall: 35 };
+export const SINGERS_UH = { ...SINGERS_AH, drive: 5, high: 55, mouth: 0, hall: 45 };
 
 export const KITS = {
   kick: {
@@ -289,6 +292,7 @@ export const KITS = {
       { id: 'voice', name: 'Stimme', color: '#ff8fd0', tip: 'Lässt den Ton singen, wie die hohen Stimmen im Happy Hardcore.', off: { voice: 0, hall: 0 }, knobs: [
         { key: 'voice', name: 'Stärke', tip: 'Links Synth, rechts nur noch Stimmen.', min: 0, max: 100, step: 1, unit: '%', def: 0, rare: true },
         { key: 'high', name: 'Piepsig', tip: 'Braucht Stärke. Links normale Stimme, rechts Micky Maus.', min: 0, max: 100, step: 1, unit: '%', def: 50, needs: 'voice' },
+        { key: 'real', name: 'Echt', tip: 'Braucht Stärke. Links Computerstimme, rechts echte Sängerinnen, hochgepitcht.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0, needs: 'voice' },
         { key: 'mouth', name: 'Uuh / Aah / Iih', tip: 'Braucht Stärke. Wie weit der Mund offen ist.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 50, needs: 'voice' },
         { key: 'hall', name: 'Hall', tip: 'Schiebt den Ton nach hinten in eine große Halle.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0 },
       ] },
@@ -315,10 +319,12 @@ export const KITS = {
       { name: 'Screech', hard: true, params: { shape: 80, fat: 20, chord: 0, len: 1200, bright: 55, acid: 75, slide: 45, wobble: 35, drive: 90 } },
       { name: 'Aaah', params: AAAH },
       { name: 'Uuuh', params: { shape: 85, fat: 60, chord: 0, len: 2000, bright: 85, acid: 0, slide: 0, wobble: 0, drive: 0, voice: 100, high: 30, mouth: 8, hall: 55 } },
+      { name: 'Rave-Uuuh', params: SINGERS_UH },
       { name: 'Orgel', params: { shape: 30, fat: 15, chord: 60, len: 260, bright: 60, acid: 0, slide: 0, wobble: 0, drive: 25 } },
       { name: 'Sirene', hard: true, params: { shape: 50, fat: 10, chord: 0, len: 2000, bright: 65, acid: 20, slide: 90, wobble: 90, drive: 30 } },
       { name: 'Happy-Stab', hard: true, params: { shape: 100, fat: 80, chord: 60, len: 300, bright: 82, acid: 15, slide: 0, wobble: 0, drive: 5 } },
       { name: 'Happy-Aaah', hard: true, params: { shape: 100, fat: 70, chord: 55, len: 450, bright: 95, acid: 0, slide: 0, wobble: 0, drive: 25, voice: 100, high: 80, mouth: 55, hall: 35 } },
+      { name: 'Rave-Aaah', hard: true, params: SINGERS_AH },
       { name: 'Gabber-Lead', hard: true, params: { shape: 75, fat: 60, chord: 0, len: 700, bright: 70, acid: 20, slide: 30, wobble: 0, drive: 85 } },
       { name: 'Alarm', hard: true, params: { shape: 60, fat: 30, chord: 0, len: 2000, bright: 75, acid: 0, slide: 0, wobble: 85, drive: 60, speed: 3 } },
       { name: 'Industrial', hard: true, params: { shape: 50, fat: 45, chord: 20, len: 900, bright: 60, acid: 30, slide: 0, wobble: 40, drive: 90, speed: 12, crush: 65 } },

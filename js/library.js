@@ -6,7 +6,7 @@
 //
 // Die ersten, fest eingebauten Sounds (Kick, Clap, Acid …) stehen in instruments.js und haben eigene Funktionen in sounds.js.
 
-import { AAAH, cleanParams } from './kits.js';
+import { AAAH, SINGERS_AH, SINGERS_UH, cleanParams } from './kits.js';
 
 // Fächer der Bibliothek. Bass und Synth haben pro Klangfarbe eine eigene Farbe.
 export const CATEGORIES = [
@@ -120,7 +120,11 @@ export const SYNTH_VARIANTS = [
     engine: 'synth', params: { osc: [['sawtooth', 1, -24, 0.2], ['sawtooth', 1, -13, 0.2], ['sawtooth', 1, 0, 0.25], ['sawtooth', 1, 12, 0.2], ['sawtooth', 1, 25, 0.2], ['sawtooth', 2, 6, 0.1]], lp: [6500, 5000, 0.4], q: 0.7, attack: 0.02, release: 0.09, gain: 0.65 } },
   { id: 'syn_pluck', type: 'synth', group: 'melody', name: 'Pluck', color: '#7fd0ff', root: 220, tip: 'Kurz gezupft und klar. Für schnelle kleine Melodien.',
     engine: 'synth', params: { osc: [['sawtooth', 1, -5, 0.5], ['sawtooth', 1, 6, 0.5]], lp: [5200, 420, 0.16], q: 3, attack: 0.002, release: 0.05, max: 0.32, fade: true, gain: 0.50 } },
-  { id: 'syn_aaah', type: 'synth', group: 'long', name: 'Aaah-Stimmen', color: '#ff8fd0', root: 220, tip: 'Hohe Stimmen wie im Happy Hardcore. Lange Töne in den Hintergrund legen.',
+  { id: 'syn_rave_ah', type: 'synth', group: 'long', name: 'Rave-Aaah', color: '#ff5fc0', root: 220, tip: 'Echte Sängerinnen, hochgepitcht wie im Happy Hardcore. Lange Töne oder schnelle Melodien.',
+    kit: 'synth', params: cleanParams('synth', SINGERS_AH) },
+  { id: 'syn_rave_uh', type: 'synth', group: 'long', name: 'Rave-Uuuh', color: '#c79bff', root: 220, tip: 'Echte Sängerinnen mit rundem „Uuuh“. Weicher, gut hinter einer Melodie.',
+    kit: 'synth', params: cleanParams('synth', SINGERS_UH) },
+  { id: 'syn_aaah', type: 'synth', group: 'long', name: 'Aaah-Stimmen', color: '#ff8fd0', root: 220, tip: 'Hohe Computerstimmen, klingen nach Synth. Lange Töne in den Hintergrund legen.',
     kit: 'synth', params: cleanParams('synth', AAAH) },
 
   { id: 'syn_gabberlead', type: 'synth', group: 'melody', name: 'Gabber-Lead', color: '#ff4f4f', root: 220, tip: 'Verzerrt und schneidend, bleibt laut stehen. Für einfache, böse Melodien.',

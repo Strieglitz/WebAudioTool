@@ -1,0 +1,8 @@
+Gesungene Vokale (Aah, Ooh/Uuh, Iih), Sopran. Für js/singers.js.
+
+Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0,
+https://doi.org/10.5281/zenodo.1442513 — epic-choir by thepok (https://github.com/thepok/epic-choir)
+Lizenz: https://creativecommons.org/licenses/by/4.0/
+
+Geändert: auf eine Spur gemischt, Einsatz zugeschnitten, Lautstärke geglättet, als nahtlose Schleife gekürzt, als MP3 gespeichert.
+Die Urheber unterstützen dieses Tool nicht. Wer Musik mit den Stimmen veröffentlicht, nennt die Quelle.

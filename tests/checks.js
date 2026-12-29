@@ -1957,6 +1957,61 @@ export const CHECKS = {
     assert.deepEqual(same, [], 'diese Regler tun nichts');
   },
 
+  'Rave-Aaah: echte Sängerinnen, richtig gestimmt, ohne Naht in langen Tönen': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await press(page, 'Synths', '#sound-tabs');
+    await scrolled(page);
+    await page.click('#sound-list [data-id="syn_rave_ah"] .sound-use');
+    await page.waitForSelector('.ed-notes .cell');
+    await scrolled(page);
+    await page.click('.ed-notes .cell');
+    await hears(page, 'Baustein mit Rave-Aaah', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+
+    const got = await page.evaluate(async () => {
+      const { SINGERS_AH, SINGERS_UH, cleanParams, renderKit } = await import('./js/kits.js');
+      const { haveSingers, singersLoaded } = await import('./js/singers.js');
+      const { loudest } = await import('./js/dsp.js');
+      await singersLoaded;
+      const RATE = 44100;
+      const make = (base, more, p = 0, dur = 0.5) => renderKit('synth', cleanParams('synth', { ...base, ...more }), RATE, 2 ** (p / 12), 1, dur).data;
+      // Wie stark ist diese Tonhöhe drin? In kurzen Stücken gemessen, weil Stimmen zittern.
+      const power = (d, hz) => {
+        let sum = 0;
+        for (let at = 4410; at + 2048 < 0.5 * RATE; at += 2048) {
+          let re = 0, im = 0;
+          for (let i = 0; i < 2048; i++) { const w = Math.sin((Math.PI * i) / 2048) ** 2 * d[at + i], x = (2 * Math.PI * hz * i) / RATE; re += w * Math.cos(x); im += w * Math.sin(x); }
+          sum += re * re + im * im;
+        }
+        return sum;
+      };
+      const tuned = {}, levels = {};
+      for (const [name, base] of [['ah', SINGERS_AH], ['uh', SINGERS_UH]]) for (const p of [-12, -5, 0, 3, 7, 12, 19]) {
+        const d = make(base, { hall: 0, fat: 0, drive: 0 }, p), f = 440 * 2 ** (p / 12);
+        // Mitte der Tonhöhe in Halbtönen. Beim Zittern pendelt sie darum herum.
+        const at = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2].map((s) => [s, power(d, f * 2 ** (s / 12))]);
+        tuned[`${name} ${p}`] = at.reduce((sum, [s, v]) => sum + s * v, 0) / at.reduce((sum, [, v]) => sum + v, 0);
+        levels[`${name} ${p}`] = loudest(make(base, {}, p), RATE);
+      }
+      // Lange Töne: nirgends ein Loch und nirgends ein Knacks (Sprung, der viel größer ist als sonst).
+      const long = make(SINGERS_AH, { hall: 0, drive: 0 }, 0, 6), parts = [];
+      for (let at = 4410; at + 4410 < 6 * RATE; at += 4410) { let s = 0, jump = 0; for (let i = at; i < at + 4410; i++) { s += long[i] ** 2; jump = Math.max(jump, Math.abs(long[i + 1] - long[i])); } parts.push([Math.sqrt(s / 4410), jump]); }
+      const mid = (k) => parts.map((x) => x[k]).sort((a, b) => a - b)[parts.length >> 1];
+      const plain = make(SINGERS_AH, {});
+      return {
+        have: haveSingers(), tuned, levels,
+        hole: Math.min(...parts.map((x) => x[0])) / mid(0), click: Math.max(...parts.map((x) => x[1])) / mid(1),
+        same: ['real', 'high', 'mouth', 'fat', 'hall'].filter((key) => make(SINGERS_AH, { [key]: 10 }).every((v, i) => Math.abs(v - (plain[i] || 0)) < 0.001)),
+      };
+    });
+    assert.ok(got.have, 'die Aufnahmen sind nicht geladen');
+    assert.deepEqual(Object.entries(got.tuned).filter(([, off]) => Math.abs(off) > 0.35), [], 'verstimmt (in Halbtönen)');
+    assert.deepEqual(Object.entries(got.levels).filter(([, v]) => v < 0.1 || v > 0.35), [], 'ungleich laut');
+    assert.ok(got.hole > 0.4, `Loch im langen Ton: ${got.hole}`);
+    assert.ok(got.click < 2.5, `Knacks im langen Ton: ${got.click}`);
+    assert.deepEqual(got.same, [], 'diese Regler tun nichts');
+  },
+
   'Selbst gebaute Hi-Hats: jeder Regler wirkt, so laut wie die eingebauten, kurze schneiden offene ab': async (page) => {
     const { idle, levels, builtin, open, choked, cymbal } = await page.evaluate(async () => {
       const { KITS, cleanParams, knobsOf, renderKit } = await import('./js/kits.js');
@@ -2634,7 +2689,8 @@ export const CHECKS = {
         const wave = (d, k) => [0, 1, 2, 3, 4, 5].map((i) => loud(d, i * 0.1 * k, (i + 1) * 0.1 * k));
         const a = wave(whole, 1), b = wave(half, 0.5), most = Math.max(...a);
         const off = Math.max(...a.map((v, i) => Math.abs(v - b[i]))) / most;
-        if (off > 0.45) bad.push(`${id}: anderer Verlauf (${off.toFixed(2)}) ${a.map((v) => v.toFixed(3))} / ${b.map((v) => v.toFixed(3))}`);
+        // Bei den echten Aufnahmen singen viele Menschen zusammen, die schweben stärker gegeneinander.
+        if (off > (id.startsWith('syn_rave_') ? 0.6 : 0.45)) bad.push(`${id}: anderer Verlauf (${off.toFixed(2)}) ${a.map((v) => v.toFixed(3))} / ${b.map((v) => v.toFixed(3))}`);
       }
       // Ein Klavierton klingt gestaucht am Ende leiser als abgeschnitten, denn er ist dort schon verklungen.
       const [cutOff, whole] = await Promise.all([undefined, 0.9].map((fit) => render((s) => s.playNote('syn_piano', 0, 0.3, 0, 1, undefined, undefined, Infinity, fit))));

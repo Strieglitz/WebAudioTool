@@ -3,6 +3,7 @@
 
 import { beating, ringOut } from './tune.js';
 import { biquad, corner, loudest, peakOf } from './dsp.js';
+import { haveSingers, singReal } from './singers.js';
 import { HALL_SEC, addHall, mouthFilter, sing } from './voice.js';
 
 const ROOT = 220;           // Grundton in Hz, wie bei allen Synths (siehe instruments.js)
@@ -26,7 +27,7 @@ export function renderNote(p, rate, pitch = 1, stretch = 1, dur = 0.5, pace = 1)
 // und die Töne eines Synths passen untereinander zusammen.
 const levels = new Map();
 function levelOf(p, rate, pitch) {
-  const key = JSON.stringify([p.shape, p.fat, p.chord, p.len, p.bright, p.acid, p.slide, p.wobble, p.speed, p.drive, p.crush, p.voice, p.high, p.mouth, p.hall, rate, pitch]);
+  const key = JSON.stringify([p.shape, p.fat, p.chord, p.len, p.bright, p.acid, p.slide, p.wobble, p.speed, p.drive, p.crush, p.voice, p.high, p.mouth, p.hall, p.real, haveSingers(), rate, pitch]);
   if (!levels.has(key)) {
     const { data } = tone(p.hall ? { ...p, hall: 0 } : p, rate, pitch, 1, 0.25);
     if (levels.size > 100) levels.clear();
@@ -104,7 +105,16 @@ function tone(p, rate, pitch, stretch, dur, pace = 1) {
   // Stimmen singen eine Etage höher als der Synth. „Stärke“ blendet vom Synth zu ihnen über.
   const mix = voice < 1 ? waves(false) : new Float32Array(m);
   if (voice) {
-    const sung = mouthFilter(waves(true), rate, { note: 2 * ROOT * pitch, pitch, high: p.high / 100, mouth: p.mouth / 100, block: BLOCK / OVER });
+    const how = { note: 2 * ROOT * pitch, high: p.high / 100, mouth: p.mouth / 100, block: BLOCK / OVER };
+    const real = haveSingers() ? p.real / 100 : 0;
+    const sung = real < 1 ? mouthFilter(waves(true), rate, { ...how, pitch }) : new Float32Array(m / OVER);
+    if (real) {
+      // „Fett“ braucht hier nur zwei weitere Stimmen, in den Aufnahmen singen schon mehrere zusammen.
+      const voices = voicesOf({ ...p, fat: 0 }, true, pace);
+      if (p.fat) for (const c of [-13, 14]) voices.push([Math.pow(2, (c * beating(pace)) / 1200), 0.6 * (p.fat / 100)]);
+      const people = singReal(m / OVER, rate, { ...how, voices, bends });
+      for (let i = 0; i < sung.length; i++) sung[i] += real * (2 * people[i] - sung[i]);
+    }
     for (let i = 0; i < m; i++) {
       const at = i >> 1, x = i & 1 ? (sung[at] + (sung[at + 1] ?? 0)) / 2 : sung[at]; // OVER = 2: dazwischen die Mitte
       mix[i] += voice * (x - mix[i]);
