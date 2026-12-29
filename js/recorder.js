@@ -3,9 +3,11 @@
 import { MAX_SECONDS } from './samples.js';
 import { peakOf } from './dsp.js';
 
+const START_WAIT = 10; // Sekunden, so lange darf das Anlaufen dauern
 const QUIET = 0.008; // leiser als das: vermutlich falsches oder stummes Mikrofon
 
-// Startet die Aufnahme, sobald der Browser das Mikrofon freigibt. Wirft einen Fehler mit verständlicher Meldung.
+// Startet die Aufnahme, sobald der Browser das Mikrofon freigibt. Fertig ist sie erst, wenn wirklich etwas ankommt:
+// Mikrofon und Lautsprecher brauchen zum Anlaufen manchmal über eine Sekunde, und wer da schon spricht, dem fehlt der Anfang. Wirft einen Fehler mit verständlicher Meldung.
 // onLevel(Lautstärke, Sekunden) kommt laufend, onFull() wenn die Höchstlänge erreicht ist.
 // Gibt { stop(), delay } zurück. stop() liefert { data, rate, at }, at = Zeit im Audio-System, zu der die Aufnahme anfängt.
 // delay: so viele Sekunden braucht das Mikrofon, falls der Browser es weiß. seconds: Höchstlänge.
@@ -32,16 +34,29 @@ export async function startRecording(ctx, deviceId, { onLevel, onFull, seconds =
     release();
     throw new Error('Das Mikrofon lässt sich gerade nicht aufnehmen. Lade die Seite neu und versuch es noch einmal.');
   }
+  let begin;
+  const running = new Promise((resolve) => { begin = resolve; });
   node.port.onmessage = ({ data: { data, at: began } }) => {
     if (length >= most) return;
     at = began;
     chunks.push(data);
     length += data.length;
+    if (begin) { begin(true); begin = null; return; }
     onLevel(peakOf(data), length / ctx.sampleRate);
     if (length >= most) onFull();
   };
   // Der Ausgang ist stumm, aber ohne Verbindung würde der Browser den Knoten nicht laufen lassen.
   source.connect(node).connect(ctx.destination);
+  const timer = setTimeout(() => begin?.(false), START_WAIT * 1000);
+  const ok = await running;
+  clearTimeout(timer);
+  if (!ok) {
+    node.port.onmessage = null;
+    source.disconnect();
+    node.disconnect();
+    release();
+    throw new Error('Vom Mikrofon kommt nichts an. Prüf, ob Mikrofon und Kopfhörer richtig angeschlossen sind, und versuch es noch einmal.');
+  }
   return {
     delay: stream.getAudioTracks()[0]?.getSettings?.().latency,
     stop() {

@@ -3990,6 +3990,33 @@ export const CHECKS = {
     assert.ok(!(await page.$eval('.rec-count', (i) => i.checked)));
   },
 
+  'Aufnahme: läuft erst, wenn Ton ankommt, dann fehlt am Anfang nichts': async (page) => {
+    // Eine Soundkarte, die erst nach 1,5 Sekunden anläuft.
+    await page.evaluate(() => {
+      const { resume } = AudioContext.prototype, make = window.AudioContext;
+      window.AudioContext = class extends make { constructor(...a) { super(...a); this.suspend(); this.slow = new Promise((done) => setTimeout(done, 1500)).then(() => resume.call(this)); } };
+      make.prototype.resume = function () { return this.slow; };
+      const copy = AudioBuffer.prototype.copyToChannel;
+      AudioBuffer.prototype.copyToChannel = function (d, c) { window.took ||= d.length / this.sampleRate; return copy.call(this, d, c); };
+    });
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    await page.click('#sound-rec');
+    await page.evaluate(() => {
+      const box = document.querySelector('#rec');
+      new MutationObserver(() => {
+        if (box.classList.contains('recording')) window.began ||= performance.now();
+        else if (window.began) window.ended ||= performance.now();
+      }).observe(box, { attributes: true });
+    });
+    await page.click('.rec-btn');
+    await page.waitForSelector('#rec.recording');
+    await wait(1500);
+    await page.click('.rec-btn');
+    await page.waitForFunction(() => window.took && window.ended);
+    const { took, shown } = await page.evaluate(() => ({ took: window.took, shown: (window.ended - window.began) / 1000 }));
+    assert.ok(took > shown - 0.25, `„Aufnahme läuft“ stand ${shown.toFixed(2)} s da, aufgenommen sind nur ${took.toFixed(2)} s`);
+  },
+
   'Jeder Effekt-Regler hat einen Knopf zurück auf den Normalwert': async (page) => {
     // Klickt rechts auf den Regler, prüft den Knopf daneben, drückt ihn. Vorher und nachher ist er nicht zu sehen.
     const check = async (row, normal) => {
