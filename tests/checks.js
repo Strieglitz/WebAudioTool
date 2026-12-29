@@ -6858,13 +6858,61 @@ export const CHECKS = {
             const wet = run.known.values().toArray().at(-1).sides[0];
             let diff = 0, all = 0;
             for (let i = 0; i < Math.max(dry.length, wet.length); i++) { diff += Math.abs((wet[i] || 0) - (dry[i] || 0)); all += Math.abs(dry[i] || 0); }
-            if (diff / all < 0.05) out.push(`${what}: kaum verändert`);
+            if (diff / all < 0.05 && !e.voice) out.push(`${what}: kaum verändert`); // „Rauschen weg“ und Auto-Tune finden an einer Kick nichts zu tun
           }
         }
       }
       return out;
     });
     assert.deepEqual(bad, []);
+  },
+
+  'Sound-Labor: Stimme sauber, gleich laut, auf dem richtigen Ton, gedoppelt und als Synth': async (page) => {
+    const out = await page.evaluate(async () => {
+      const [{ LabRun, newLink, polished }, { findPitch }] = await Promise.all([import('./js/lab-fx.js'), import('./js/voice-fx.js')]);
+      // Drei schief gesungene Töne, laut, leise, mittel, mit Pausen, Zittern und Rauschen. A = 220 Hz, die Töne liegen dazwischen.
+      const rate = 44100, raw = new AudioBuffer({ length: 2.5 * rate, sampleRate: rate }), d = raw.getChannelData(0), notes = [[233, 1], [318, 0.12], [455, 0.4]];
+      const mouth = [[700, 80, 1], [1200, 100, 0.6], [2600, 150, 0.3]].map(([hz, wide, g]) => ({ r: Math.exp((-Math.PI * wide) / rate), hz, g, a: 0, b: 0 }));
+      let ph = 0, seed = 1;
+      for (let i = 0; i < d.length; i++) {
+        const t = i / rate - 0.25, k = Math.floor(t / 0.75), u = t - k * 0.75;
+        let x = 0;
+        if (t >= 0 && notes[k] && u < 0.5) { ph += (notes[k][0] * Math.pow(2, (0.3 * Math.sin(35 * t)) / 12)) / rate; if (ph >= 1) { ph -= 1; x = notes[k][1] * Math.min(1, u / 0.02, (0.5 - u) / 0.03); } }
+        for (const m of mouth) { const v = x + 2 * m.r * Math.cos((2 * Math.PI * m.hz) / rate) * m.a - m.r * m.r * m.b; m.b = m.a; m.a = v; d[i] += 0.03 * m.g * v; }
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        d[i] += 0.002 * (seed / 2147483648 - 1);
+      }
+      const run = new LabRun(raw, 150), get = async (chain) => (await run.stages(chain)).at(-1).sides;
+      const db = (x, from, to) => 10 * Math.log10(x.slice(from * rate, to * rate).reduce((sum, v) => sum + v * v, 1e-12) / ((to - from) * rate));
+      const about = (x) => ({ sung: notes.map((_, k) => db(x, 0.35 + 0.75 * k, 0.65 + 0.75 * k)), pause: Math.max(db(x, 0.85, 0.98), db(x, 1.6, 1.73)) });
+      const pitches = (x) => { const p = findPitch(x, rate); return notes.map((_, k) => { const v = [...p.slice((0.35 + 0.75 * k) / 0.005, (0.65 + 0.75 * k) / 0.005)].filter(Boolean).sort((a, b) => a - b); return 12 * Math.log2(v[v.length >> 1] / 220); }); };
+      const chain = polished([newLink('room')], run.start.sides), before = run.start.sides[0], tune = async (b, more) => pitches((await get([newLink('tune', 1, b, more)]))[0]);
+      const [l, r] = await get([newLink('double')]), same = l.reduce((s, v, i) => s + v * r[i], 0) / Math.sqrt(l.reduce((s, v) => s + v * v, 0) * r.reduce((s, v) => s + v * v, 0));
+      const synth = await get([newLink('vocoder', 1, 0)]);
+      return { ids: chain.map((x) => x.id), again: polished(chain, run.start.sides).map((x) => x.id), before: about(before), after: about((await get(chain.slice(0, 2)))[0]),
+        raw: pitches(before), good: await tune(1 / 3), one: await tune(1), half: await tune(1 / 3, { curve: [[0, 0], [25, 0], [26, 1], [64, 1]] }), same, synth: about(synth[0]), length: synth[0].length / rate };
+    });
+    const spread = ({ sung }) => Math.max(...sung) - Math.min(...sung), near = (is, want, what) => is.forEach((v, k) => assert.ok(Math.abs(v - want[k]) < 0.15, `${what}: ${is.map((x) => x.toFixed(2))} statt ${want}`));
+    assert.deepEqual(out.ids, ['clean', 'comp', 'room']);
+    assert.deepEqual(out.again, out.ids, 'noch einmal aufpolieren stapelt nichts');
+    assert.ok(spread(out.after) < spread(out.before) / 2, `gleich laut: ${JSON.stringify([out.before, out.after])}`);
+    assert.ok(out.after.pause < out.before.pause - 15, `Pausen still: ${JSON.stringify([out.before, out.after])}`);
+    near(out.good, [2, 7, 12], 'passende Töne');
+    near(out.one, [0, 12, 12], 'nur ein Ton');
+    near(out.half, [out.raw[0], 7, 12], 'mit Verlauf bleibt der Anfang schief');
+    assert.ok(out.same < 0.97, `gedoppelt ist es breit: ${out.same}`);
+    assert.ok(Math.min(...out.synth.sung) > out.synth.pause + 6 && Math.abs(out.length - 2.5) < 0.1, `Vocoder spricht im Rhythmus der Stimme: ${JSON.stringify(out.synth)}`);
+  },
+
+  'Sound-Labor: Knopf „Stimme aufpolieren“': async (page) => {
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    await page.click('.lab-fx[data-id=drive] .lab-add');
+    await hears(page, 'Stimme aufpolieren', () => page.click('.lab-polish'));
+    await page.click('.lab-polish');
+    assert.deepEqual(await page.$$eval('.lab-card strong', (all) => all.map((x) => x.textContent)), ['1. Rauschen weg', '2. Kompressor', '3. Verzerrung']);
+    await openFeedback(page, () => page.click('#lab .kit-share'));
+    assert.match(await feedbackText(page), /1\. Rauschen weg: Stärke \d+ %.*\n- 2\. Kompressor: Stärke \d+ %/);
   },
 
   'Sound-Labor: ein Effekt trifft nur einen Teil vom Sound': async (page) => {

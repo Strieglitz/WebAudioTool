@@ -5,7 +5,7 @@
 import { PAD, cutGrips, drawCut } from './cut-grips.js';
 import { cleanCut } from './fx.js';
 import { curveLane, miniCurve } from './fx-curve.js';
-import { LAB_BY_ID, LAB_FX, LAB_PRESETS, LabRun, SPOTS, cleanLab, cutLab, knobValue, newLink, randomChain } from './lab-fx.js';
+import { LAB_BY_ID, LAB_FX, LAB_PRESETS, LabRun, SPOTS, cleanLab, cutLab, knobValue, newLink, polished, randomChain } from './lab-fx.js';
 import { drawWave } from './preview.js';
 import { NAME_MAX, freeName } from './samples.js';
 import { combineTunes } from './tune.js';
@@ -196,6 +196,8 @@ export class LabPanel {
     }
 
     const start = (name, title, chain) => $('.kit-starts').append(button('btn small', name, title, () => this._set(chain())));
+    $('.kit-starts').append(button('btn small lab-polish', 'Stimme aufpolieren', 'Rauschen weg und Kompressor vorne in die Kette, passend zu deiner Aufnahme eingestellt. Danach greifen die anderen Effekte besser',
+      () => this._set(polished(this.chain, this.run.start.sides))));
     start('Leer', 'Alle Effekte weg', () => []);
     for (const p of LAB_PRESETS) start(p.name, `Kette: ${p.chain().map((l) => LAB_BY_ID[l.id].name).join(', ')}`, p.chain);
     start('Zufall', 'Eine zufällige Kette. Einfach öfter klicken, bis etwas Gutes kommt.', randomChain);
