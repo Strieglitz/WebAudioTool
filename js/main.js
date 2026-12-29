@@ -1,11 +1,11 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 import { soundSort } from './sound-sort.js';
 import { boxSelect } from './box-select.js';
-import { LOOSE, UNSORTED, byFolder, folderIcon, listFolders, soundFolders } from './sound-folders.js';
+import { LOOSE, UNSORTED, addFolder, byFolder, folderIcon, listFolders, soundFolders } from './sound-folders.js';
 
 // Kurzer Hinweis, was im Baustein steckt: Drums, Töne, andere Bausteine.
 const kindText = (b) => {
@@ -1058,6 +1058,7 @@ const labPanel = new LabPanel({
   getSources: labSources,
   loadSource: labSource,
   onSave: saveLabSound,
+  onSlices: saveSlices,
   onShare: shareSound,
   onLeave: () => soundNote('Dein Stand im Sound-Labor ist noch nicht gespeichert. Er wartet dort, bis du die Seite schließt.'),
 });
@@ -1128,6 +1129,36 @@ async function saveLabSound({ id, raw, lab, name, tune, use, copyOf, color }) {
   addToLibrary(meta, ownFolders.target);
   soundSaved(meta, { isNew, use });
   return meta;
+}
+
+// Zerschnittene Stücke: jedes ein eigener Sound in einem neuen Ordner, alle zusammen ein neuer Baustein. hits: welches Stück auf welchem Step (siehe slices.js).
+async function saveSlices({ name, tune, pieces, rate, steps, hits }) {
+  const target = song.id, base = name.slice(0, NAME_MAX - 3).trim(), made = [];
+  for (const { sides, color } of pieces) {
+    const id = newSampleId(), same = sides.length > 1 && sides[0].every((v, i) => v === sides[1][i]);
+    try { await putSampleData(id, encodeWav(same ? sides[0] : sides, rate)); } catch { throw new Error('Der Browser hat keinen Platz mehr für die Stücke.'); }
+    const buffer = new AudioBuffer({ numberOfChannels: sides.length, length: sides[0].length, sampleRate: rate });
+    sides.forEach((d, c) => buffer.copyToChannel(d, c));
+    const lab = { from: name, chain: [] };
+    made.push(soundMeta({ id, name: `${base} ${made.length + 1}`, color, tune, lab, edited: Date.now(), ...shapeOf(await sound.setTake(id, buffer, lab)) }));
+  }
+  if (song.id !== target) return;
+  const folder = addFolder(`${base} Stücke`.slice(0, NAME_MAX));
+  for (const meta of made) { addToLibrary(meta, folder.id); registerCustom(meta); }
+  history.commit(); // das Ganze ist ein Schritt für Rückgängig
+  for (const meta of made) takeSound(meta.id, meta);
+  const key = newBaustein(song, null), b = song.bausteine[key];
+  Object.assign(b, { name: `${base} zerschnitten`, steps, instruments: made.map((m) => m.id), pattern: Object.fromEntries(made.map((m) => [m.id, []])), hitSizes: {} });
+  for (const { slice, s, len } of hits) {
+    const { id } = made[slice];
+    b.pattern[id][s] = 1;
+    if (len) (b.hitSizes[id] ||= {})[s] = { len };
+  }
+  normalize(b);
+  soundsChanged();
+  changed();
+  openEditor(key);
+  soundNote(`✓ ${made.length} ${made.length === 1 ? 'Stück liegt' : 'Stücke liegen'} im Ordner „${folder.name}“ und im neuen Baustein „${b.name}“.`);
 }
 
 // Klang-Dateien aller Sounds des offenen Songs laden.

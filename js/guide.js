@@ -286,6 +286,8 @@ const SECTIONS = [
       ['„Stimme aufpolieren“', 'Setzt „Rauschen weg“ und Kompressor vorne in die Kette, passend zu deiner Aufnahme. Danach greifen Verzerrung und Hall besser'],
       ['Auto-Tune', 'Zieht die Stimme auf den nächsten Ton. „passende“ sind dieselben Töne, die im Baustein als passend gelten. „Roboter“ ganz aufgedreht springt hart von Ton zu Ton'],
       ['Doppeln und Vocoder', 'Doppeln legt deine Stimme mehrfach breit übereinander. Beim Vocoder spricht ein Synth deinen Text, bei „folgt dir“ mit deiner Melodie'],
+      ['„Zerschneiden“', 'Teilt eine Aufnahme in Wörter oder Beats. Klick auf ein Stück: anhören. Linie ziehen: Schnitt verschieben. Doppelklick: Schnitt dazu oder weg'],
+      ['„Auf Steps“ und „Baustein aus … Stücken machen“', 'Verteilt die Stücke auf Steps: wie gesungen, auf die Beats, als Stottern oder zufällig. Im neuen Baustein hat jedes Stück seine Zeile, dort setzt du die Schläge um'],
       ['Effekt in der Kette', 'Am Namen ziehen: andere Reihenfolge. ⧉: noch einmal dahinter. Doppelklick auf einen Regler: zurück'],
       ['„Wirkt: ganzer Sound“', 'Öffnet den Verlauf. Damit trifft ein Effekt zum Beispiel nur die erste Hälfte oder wird immer stärker. Malen und Punkte ziehen wie bei den Effekt-Kurven'],
       ['Verlauf bei Tempo, Rückwärts, Stottern, Tape-Stop und Einfrieren', 'Die stellen den Sound um oder ändern seine Länge. Hier wählst du mit den grünen Griffen ein Stück aus, der Rest rückt nach'],

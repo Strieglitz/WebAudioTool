@@ -6,6 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { encodeWav } from '../js/recorder.js';
 
 const LOUD = 0.02; // ab hier zählt es als hörbar
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -6915,6 +6916,72 @@ export const CHECKS = {
     assert.match(await feedbackText(page), /1\. Rauschen weg: Stärke \d+ %.*\n- 2\. Kompressor: Stärke \d+ %/);
   },
 
+  'Sound-Labor: Satz zerschneiden, Stücke anhören und als Baustein auf Steps legen': async (page) => {
+    const dir = await mkdtemp(join(tmpdir(), 'wat-')), file = join(dir, 'Satz.wav');
+    try {
+      await writeFile(file, sentenceWav());
+      await press(page, 'Eigene Sounds', '#sound-tabs');
+      await (await page.$('#sound-file')).uploadFile(file);
+      await page.waitForSelector('#sound-list .sound-card .sound-lab');
+    } finally { await rm(dir, { recursive: true }); }
+    const cuts = () => page.$$eval('.slice-line', (all) => all.map((x) => Number(x.getAttribute('aria-valuenow'))));
+    const count = async (n) => { await page.waitForFunction((k) => document.querySelectorAll('.slice-line').length === k, {}, n); return cuts(); };
+    await page.click('#sound-list .sound-card .sound-lab');
+    await page.waitForFunction(() => document.querySelector('.lab-wave .rec-label')?.textContent);
+    await page.click('.lab-slice');
+    // Drei Wörter bei 100, 550 und 1300 ms. Geschnitten wird knapp davor, nie mitten hinein.
+    const words = await count(3);
+    [100, 550, 1300].forEach((at, k) => assert.ok(words[k] <= at + 5 && words[k] > at - 60, `Schnitte bei ${words}`));
+    const spot = async (ms) => { const r = await (await page.$('.slice-view')).boundingBox(); return [r.x + (r.width * ms) / await page.$eval('.slice-line', (el) => Number(el.getAttribute('aria-valuemax'))), r.y + 60]; };
+    await hears(page, 'zweites Stück', async () => page.mouse.click(...await spot(700)));
+    await page.click('[aria-label="Ein Stück mehr"]');
+    await count(4);
+    await page.click('[aria-label="Ein Stück weniger"]');
+    await count(3);
+    // Schnitt mit der Maus verschieben, dazu und wieder weg.
+    const [x, y] = await spot(words[1]);
+    await page.mouse.move(x + 6, y);
+    await page.mouse.down();
+    await page.mouse.move((await spot(words[1] - 80))[0] + 6, y, { steps: 5 });
+    await page.mouse.up();
+    const moved = await count(3);
+    assert.ok(Math.abs(moved[1] - words[1] + 80) < 15, `verschoben: ${words} -> ${moved}`);
+    await page.mouse.click(...await spot(1500), { count: 2 });
+    await count(4);
+    await page.focus('[aria-label="Schnitt 4"]');
+    await page.keyboard.press('Delete');
+    await count(3);
+    // Eigene Schnitte überstehen einen neuen Effekt.
+    await page.click('.lab-fx[data-id=drive] .lab-add');
+    await wait(1200);
+    assert.deepEqual(await cuts(), moved);
+    await hears(page, 'Pattern loopen', () => page.click('.slice-loop'));
+    await page.click('.slice-loop');
+    for (const id of ['stutter', 'random', 'beats']) await page.click(`[data-layout=${id}]`);
+    await page.click('.slice-make');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    const { samples, bausteine } = await saved(page), b = Object.values(bausteine).find((v) => v.name === 'Satz zerschnitten');
+    assert.deepEqual(samples.slice(-3).map((s) => s.name), ['Satz 1', 'Satz 2', 'Satz 3']);
+    assert.equal(new Set(samples.slice(-3).map((s) => s.color)).size, 3, 'jedes Stück hat seine Farbe');
+    assert.deepEqual(b.instruments, samples.slice(-3).map((s) => s.id));
+    assert.equal(b.steps, 16);
+    b.instruments.forEach((id, k) => assert.deepEqual(b.pattern[id].flatMap((v, s) => (v ? [s] : [])), k ? [k * 4] : [0, 12], 'auf jedem Beat ein Stück'));
+    const lib = await page.evaluate(() => [JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')), JSON.parse(localStorage.getItem('webaudiotool.soundFolders.v1'))]);
+    assert.equal(lib[1][0].name, 'Satz Stücke');
+    assert.equal(lib[0].filter((s) => s.folder === lib[1][0].id).length, 3);
+    await hears(page, 'neuer Baustein', () => page.keyboard.press(' '));
+    // Nach dem Neuladen ist alles noch da, und Rückgängig nimmt den Baustein als einen Schritt weg.
+    await page.keyboard.press(' ');
+    await ctrl(page, 'z');
+    assert.ok(!Object.values((await saved(page)).bausteine).some((v) => v.name === 'Satz zerschnitten'), 'Rückgängig nimmt den Baustein weg');
+    await ctrl(page, 'y');
+    const again = await saved(page);
+    assert.ok(Object.values(again.bausteine).some((v) => v.name === 'Satz zerschnitten'));
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual((await saved(page)).samples, again.samples);
+  },
+
   'Sound-Labor: ein Effekt trifft nur einen Teil vom Sound': async (page) => {
     const out = await page.evaluate(async () => {
       const { LabRun, newLink } = await import('./js/lab-fx.js');
@@ -7184,4 +7251,19 @@ function sineWav(rate = 44100, sec = 0.5) {
   b.write('data', 36); b.writeUInt32LE(n * 2, 40);
   for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 16000), 44 + i * 2);
   return b;
+}
+
+// Drei „Wörter“ mit Pausen und etwas Rauschen: ab 100, 550 und 1300 ms.
+function sentenceWav(rate = 44100) {
+  const d = new Float32Array(1.8 * rate);
+  let seed = 1;
+  for (let i = 0; i < d.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    d[i] = 0.001 * (seed / 2147483648 - 1);
+    for (const [from, long, hz] of [[0.1, 0.3, 180], [0.55, 0.4, 240], [1.3, 0.3, 210]]) {
+      const u = i / rate - from;
+      if (u > 0 && u < long) for (let k = 1; k < 9; k++) d[i] += (0.25 / k) * Math.sin(2 * Math.PI * hz * k * u) * Math.min(1, u / 0.015, (long - u) / 0.05);
+    }
+  }
+  return Buffer.from(encodeWav(d, rate));
 }

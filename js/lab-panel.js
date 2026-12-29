@@ -8,6 +8,7 @@ import { curveLane, miniCurve } from './fx-curve.js';
 import { LAB_BY_ID, LAB_FX, LAB_PRESETS, LabRun, SPOTS, cleanLab, cutLab, knobValue, newLink, polished, randomChain } from './lab-fx.js';
 import { drawWave } from './preview.js';
 import { NAME_MAX, freeName } from './samples.js';
+import { SlicePanel } from './slice-panel.js';
 import { combineTunes } from './tune.js';
 
 const DRAFT = 'lab_draft';  // Kennung, unter der der Klang läuft, solange das Fenster offen ist
@@ -16,6 +17,7 @@ const WAVE_H = 130, LANE_H = 96, SHELF_W = 72;
 const PEEK_SEC = 2.5;       // so viel vom Klang zeigen die kleinen Bilder im Regal
 const STEPS_PER_BAR = 16;
 const TEXT_KEYS = 'input:not([type=range]):not([type=checkbox]), select, textarea'; // hier gehört die Leertaste dem Feld
+const SLICES = 'slices';    // so heißt die Schleife mit den zerschnittenen Stücken
 const TONES = [[2, '½ Beat'], [4, '1 Beat'], [8, '2 Beats'], [16, '1 Takt']];
 
 // Wo wirkt der Effekt? Fertige Verläufe zum Anklicken, Stellen als Anteil vom Klang.
@@ -44,8 +46,8 @@ const seconds = (sec) => sec.toFixed(1).replace('.', ',') + ' s';
 
 export class LabPanel {
   // getSources(): [{ group, items: [{ key, name }] }], loadSource(key, Tonlänge in Steps): { key, name, color, raw, tonal } oder wirft einen Fehler.
-  constructor({ dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onShare, onLeave }) {
-    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onShare, onLeave });
+  constructor({ dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onSlices, onShare, onLeave }) {
+    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onSlices, onShare, onLeave });
     this.draft = null;     // angefangen, aber nicht gespeichert: { src, chain, cut }
     this.withBeat = false;
     this.tone = 4;
@@ -55,7 +57,7 @@ export class LabPanel {
       const r = dialog.getBoundingClientRect();
       if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close();
     });
-    window.addEventListener('resize', () => { if (dialog.open && this.stages) { this._draw(); this._drawChain(); this._openLane(); } });
+    window.addEventListener('resize', () => { if (dialog.open && this.stages) { this._draw(); this._drawChain(); this._openLane(); this.slices?.draw(); } });
   }
 
   // key: Sound oder Baustein, der hinein soll. Fehlt er, geht es mit dem Angefangenen weiter.
@@ -77,7 +79,7 @@ export class LabPanel {
 
   _enter(src, chain, meta = undefined, cut = undefined) {
     this._silence();
-    Object.assign(this, { src, chain, cut, meta, history: [], stages: null, full: null, out: null, lane: null, ghost: null, saving: false });
+    Object.assign(this, { src, chain, cut, meta, history: [], stages: null, full: null, out: null, lane: null, ghost: null, saving: false, slices: null });
     this.saved = { chain, cut };
     this.opened = JSON.stringify(this.saved);
     this.run = new LabRun(src.raw, this.getTempo());
@@ -92,7 +94,7 @@ export class LabPanel {
     this._silence();
     if (!this.meta && !this.done && (this.chain.length || this.cut)) { this.draft = { src: this.src, chain: this.chain, cut: this.cut }; this.onLeave(); }
     this.done = false;
-    this.run = this.stages = this.full = this.out = null;
+    this.run = this.stages = this.full = this.out = this.slices = null;
   }
 
   _silence() {
@@ -115,6 +117,7 @@ export class LabPanel {
       this._commit();
       return;
     }
+    if (this.slices?.key(e)) return;
     if (e.key !== ' ') return;
     e.preventDefault();
     if (!e.repeat) this._toggleLoop();
@@ -146,7 +149,9 @@ export class LabPanel {
             <button class="btn ghost lab-plain" type="button" title="Zum Vergleichen: ohne Effekte">► Original</button>
             <button class="btn kit-loop" type="button" title="Läuft im Tempo durch. Änderungen hörst du sofort. (Leertaste)"></button>
             <button class="btn kit-beat" type="button" title="Dasselbe mit Kick und Hi-Hat dazu"></button>
+            <button class="btn ghost lab-slice" type="button" aria-expanded="false" title="In Wörter oder Stücke teilen, jedes auf eigene Steps legen und einen Baustein daraus machen">Zerschneiden</button>
           </div>
+          <div class="lab-slices" hidden></div>
           <div class="lab-scale"><span>Höher und tiefer vorhören</span><div class="lab-keys" role="group" aria-label="Höher und tiefer vorhören"></div>
             <p class="kit-tip">Nur zum Reinhören, hier stellst du nichts ein. Im Baustein hat der fertige Sound unter „Töne“ seine Tonleiter, dort setzt du die Höhen.</p></div>
           <div class="kit-starts"><span class="muted">Fertige Ketten</span></div>
@@ -188,6 +193,7 @@ export class LabPanel {
     ];
     for (const { btn, withBeat } of this.loopBtns) btn.addEventListener('click', () => this._toggleLoop(withBeat));
     this._paintLoops();
+    $('.lab-slice').addEventListener('click', () => this._toggleSlices());
     for (let p = -12; p <= 12; p++) {
       const text = p ? `${p > 0 ? '+' : '−'}${Math.abs(p)}` : '0';
       const key = button(p % 12 ? '' : 'root', p % 12 ? '' : text, p ? text : 'Grundton', () => this.out && this._playOnce(this.out.buffer, 'key', p, this.out.from));
@@ -326,6 +332,54 @@ export class LabPanel {
   _trim() {
     this.out = cutLab(this.full, this.cut);
     this._swap();
+    // Beim Ziehen an einem Regler kommen viele Stände hintereinander, zerschnitten wird der letzte.
+    clearTimeout(this.sliceTimer);
+    if (this.slices) this.sliceTimer = setTimeout(() => { if (this.slices && this.out) this.slices.load(this.out.buffer); }, 150);
+  }
+
+  // ---------- Zerschneiden (siehe slice-panel.js) ----------
+
+  _toggleSlices() {
+    const root = this.$('.lab-slices'), open = !this.slices;
+    if (open && !this.out) return;
+    if (this.player.mode === 'loop' && this.withBeat === SLICES) this.player.stop();
+    this.loopBtns = this.loopBtns.filter((x) => x.withBeat !== SLICES);
+    root.hidden = !open;
+    this.$('.lab-slice').classList.toggle('active', open);
+    this.$('.lab-slice').setAttribute('aria-expanded', String(open));
+    this.slices = open ? new SlicePanel({
+      root, getTempo: this.getTempo,
+      play: (buffer) => { if (this.player.mode === 'loop') this.player.stop(); this._piece(buffer, this.sound.now); },
+      onMake: (plan) => this._makeSlices(plan),
+      onClose: () => this._toggleSlices(),
+    }) : null;
+    if (!open) { root.replaceChildren(); return; }
+    this.loopBtns.push({ btn: this.slices.loop, text: '⟳ Pattern loopen', withBeat: SLICES });
+    this.slices.loop.addEventListener('click', () => this._toggleLoop(SLICES));
+    this._paintLoops();
+    this.slices.load(this.out.buffer);
+  }
+
+  // Ein Stück abspielen. Jedes neue löst das vorige ab. len: höchstens so viele Steps.
+  _piece(buffer, time, len) {
+    this.voice?.stop(time);
+    this.playing = 'piece';
+    cancelAnimationFrame(this.raf); // der Strich oben gehört zum ganzen Klang
+    this.raf = 0;
+    this.$('.lab-wave .sound-playhead').hidden = true;
+    this.voice = this.sound.playBuffer(DRAFT, buffer, time, 0, this.meta?.tune);
+    if (len) this.voice.stop(time + len * this.player.secPerStep);
+  }
+
+  async _makeSlices(plan) {
+    const problem = this.$('.rec-problem');
+    problem.textContent = '';
+    if (!await this.rendered) return;
+    try {
+      const name = this.meta?.name || this.src.name;
+      await this.onSlices({ ...plan, name, tune: this.meta?.tune });
+      this.dialog.close();
+    } catch (err) { problem.textContent = err.message; }
   }
 
   _commit() {
@@ -601,6 +655,12 @@ export class LabPanel {
     if (this.player.mode !== 'loop') {
       let next = 0;
       this.player.playLoop((step, time) => {
+        if (this.withBeat === SLICES) {
+          next = 0;
+          this.slices?.step(step, (buffer, len) => this._piece(buffer, time, len));
+          if (step % 4 === 0) this.sound.play('kick', time, 0.7);
+          return;
+        }
         if (step >= next && step % 4 === 0 && this.out) {
           const beats = Math.max(1, Math.ceil(this.out.body / (this.player.secPerStep * 4) - 0.05));
           const every = beats <= 2 ? beats * 4 : Math.ceil(beats / 4) * STEPS_PER_BAR;
