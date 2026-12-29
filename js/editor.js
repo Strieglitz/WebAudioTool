@@ -2853,6 +2853,8 @@ export class Editor {
   // Ein kleiner Griff rechts unten am letzten Schlag führt das Muster nach rechts weiter (Abstand siehe pattern-fill.js).
   // Er gehört zu allem Markierten, auch über mehrere Drums und Töne. An einer Drum-Zeile ohne Markiertes erscheint er,
   // sobald die Maus darüber ist, und gilt für die ganze Zeile. Doppelklick füllt bis zum Ende.
+  // Ein einzelner markierter Schlag oder Ton ist kein Muster: Bei offenen Reglern ist das immer der zuletzt gesetzte.
+  // Dann zählt die ganze Zeile, bei Bass und Synth alle Töne der Klangfarbe.
   // Was schon da ist, bleibt. Nur auf demselben Step gewinnt die Kopie, wie beim Verschieben.
 
   _gripsSoon() {
@@ -2867,11 +2869,16 @@ export class Editor {
   _paintGrips() {
     for (const old of this.root.querySelectorAll('.fill-grip')) old.remove();
     const hits = this.markedHits, notes = this.markedNotes, b = this.baustein;
-    if (hits.length || notes.length) this._addGrip(hits, notes, true);
-    const i = this._drums().findIndex((inst) => inst.id === this.overDrum), inst = this._drums()[i];
-    if (!inst || !this.drumCells[i] || hits.some((h) => h.inst.id === inst.id)) return;
-    const row = this.drumCells[i].flatMap((cell, s) => (b.pattern[inst.id][s] ? [{ inst, s, cell }] : []));
-    if (row.length) this._addGrip(row, [], false);
+    const several = hits.length + notes.length > 1;
+    if (several) this._addGrip(hits, notes, true);
+    else if (notes.length) this._addGrip([], b.notes.filter((n) => n.sound === this.curSound), false);
+    const rows = new Set([this.overDrum]);
+    for (const h of hits) if (several) rows.delete(h.inst.id); else rows.add(h.inst.id);
+    this._drums().forEach((inst, i) => {
+      if (!rows.has(inst.id) || !this.drumCells[i]) return;
+      const row = this.drumCells[i].flatMap((cell, s) => (b.pattern[inst.id][s] ? [{ inst, s, cell }] : []));
+      if (row.length) this._addGrip(row, [], false);
+    });
   }
 
   _addGrip(hits, notes, marked) {
@@ -2894,7 +2901,7 @@ export class Editor {
     const grip = document.createElement('i');
     grip.className = 'fill-grip';
     grip.style.gridColumn = `${stepColumn(last.s)} / ${stepColumn(last.s) + 1}`;
-    grip.title = `Nach rechts ziehen: ${marked ? 'Auswahl' : 'Muster dieser Zeile'} weiterführen, alle ${step} Steps. Doppelklick: bis zum Ende`;
+    grip.title = `Nach rechts ziehen: ${marked ? 'Auswahl' : notes.length ? 'alle Töne dieser Klangfarbe' : 'Muster dieser Zeile'} weiterführen, alle ${step} Steps. Doppelklick: bis zum Ende`;
     const start = () => ({ items, step, marked, cells, count: 0, notes: b.notes, drums: structuredClone(only(b, ['pattern', ...HIT_KEYS])) });
     grip.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -2942,7 +2949,7 @@ export class Editor {
 
   _endFill(f) {
     if (f.marked) this._marksTaken();
-    else this._useDrum(f.items[0].hit.id);
+    else if (f.items[0].hit) this._useDrum(f.items[0].hit.id);
     this._showMarked(false);
     this._gripsSoon();
   }
