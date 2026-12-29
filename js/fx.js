@@ -199,7 +199,7 @@ function quietGaps(d, rate) {
 
 // Höhe und Tempo unabhängig voneinander: erst in die Länge ziehen (oder stauchen), dann schneller (oder langsamer) abspielen.
 // Passen beide zusammen, reicht das Abspielen. Das klingt am saubersten.
-function shift(sides, pitch, fast, rate) {
+export function shift(sides, pitch, fast, rate) {
   const long = pitch / fast;
   if (Math.abs(long - 1) > 0.02) sides = stretch(sides, long, rate);
   return pitch === 1 ? sides : sides.map((d) => playFaster(d, pitch, rate));
@@ -263,7 +263,7 @@ function stretch(sides, factor, rate) {
   return out;
 }
 
-function stutter(d, times, gap, rate) {
+export function stutter(d, times, gap, rate) {
   const extra = Math.min(times, Math.max(0, Math.floor((MAX_SECONDS * rate - d.length) / gap)));
   const piece = d.slice(0, gap);
   fade(piece, rate, 0, 0.004);

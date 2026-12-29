@@ -124,8 +124,9 @@ function writeLibrary(list) { localStorage.setItem(LIB_KEY, JSON.stringify(list)
 // Selbst angepasste haben dazu tune (Klang-Regler) und base (der eingebaute Sound, aus dem sie gemacht sind; fehlt bei Klang-Dateien).
 // Im Baukasten gebaute haben kit, params (siehe kits.js) und edited: wann sie zuletzt geändert wurden.
 // Aufnahmen vom Mikrofon und bearbeitete Klang-Dateien haben fx (Effekte und Zuschnitt, siehe fx.js) und edited. Ihre Klang-Datei bleibt das Original.
-export function soundMeta({ id, name, peak, decay, color, base, tune, kit, params, fx, edited }) {
-  return { id, name, peak, decay, ...(/^#[0-9a-f]{6}$/i.test(color) && { color }), ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }), ...(fx && { fx, edited }) };
+// Sounds aus dem Labor haben stattdessen lab (ihre Effekt-Kette, siehe lab-fx.js) und edited.
+export function soundMeta({ id, name, peak, decay, color, base, tune, kit, params, fx, lab, edited }) {
+  return { id, name, peak, decay, ...(/^#[0-9a-f]{6}$/i.test(color) && { color }), ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }), ...(fx && { fx, edited }), ...(lab && { lab, edited }) };
 }
 
 // Sound in die Bibliothek aufnehmen, wenn er noch fehlt oder dort ein älterer Stand liegt.
@@ -143,8 +144,8 @@ export function addToLibrary(meta, folder) {
   writeLibrary(list);
 }
 
-// Gebaute Sounds, Aufnahmen und Klang-Dateien lassen sich nachträglich ändern, und das gilt dann in allen Songs: der neueste Stand gewinnt.
-export const isNewer = (a, b) => !!(a.kit || a.fx) && (a.edited || 0) > (b.edited || 0);
+// Gebaute Sounds, Aufnahmen, Labor-Sounds und Klang-Dateien lassen sich nachträglich ändern, und das gilt dann in allen Songs: der neueste Stand gewinnt.
+export const isNewer = (a, b) => !!(a.kit || a.fx || a.lab) && (a.edited || 0) > (b.edited || 0);
 
 export function renameInLibrary(id, name) {
   const list = listLibrary();

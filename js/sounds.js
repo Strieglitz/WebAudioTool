@@ -7,7 +7,7 @@ import { beating, lengthFactor, pitchFactor, ringOut } from './tune.js';
 import { waveOf } from './samples.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
 import { haveSingers, singersLoaded } from './singers.js';
-import { renderFx, usesTempo } from './fx.js';
+import { renderTake, takeUsesTempo } from './lab-fx.js';
 import { LIVE_FX, SENDS, beatShape, crushCurve, crushLevel, crushMix, driveAmount, dullHz, echoSeconds, filter, fxPath, sendSeconds, thinHz, thinTopHz } from './live-fx.js';
 
 export class Sound {
@@ -19,7 +19,7 @@ export class Sound {
     this.sends = {};    // Wege ins Echo, in den Hall und so weiter (siehe _send)
     this.sampleBuffers = {};
     this.onLoaded = () => {}; // (id, buffer): eine Klang-Datei ist geladen oder neu ausgerechnet
-    this.takes = {};    // Aufnahmen: { raw: ohne Effekte, fx }. Der fertige Klang liegt bei sampleBuffers.
+    this.takes = {};    // Aufnahmen: { raw: ohne Effekte, fx }. Bei Sounds aus dem Labor ist fx ihre Kette (siehe lab-fx.js). Der fertige Klang liegt bei sampleBuffers.
     this.tempo = 150;   // für Effekte, die im Takt laufen
     this.kitBuffers = new Map(); // ausgerechnete Sounds aus dem Baukasten
     this.tails = new Map();      // ausgerechnete Töne, deren Anfang abgeschnitten ist (siehe _tail)
@@ -143,6 +143,22 @@ export class Sound {
     return { data: d.slice(0, end), seconds: end / rate };
   }
 
+  // Einen Sound so ausrechnen, wie er ohne Kompressor klingt, in Stereo als AudioBuffer. Daraus macht das Labor eine Klang-Datei.
+  // sound: von ihm kommen Klang-Dateien und Tempo. dur: Länge des Tons bei Bässen und Synths.
+  static async dry(id, sound, dur) {
+    await singersLoaded;
+    const rate = sound.create().sampleRate, src = sourceOf(id), file = sound.sampleBuffers[src.id], note = isSynth(id);
+    const seconds = file ? file.duration / pitchFactor(src.tune) : (note ? dur : 0) + 2 * Math.max(1, lengthFactor(src.tune));
+    const s = new Sound();
+    s.setupDry(new OfflineAudioContext(2, Math.ceil(seconds * rate), rate));
+    s.out.gain.value = 1;
+    s.out.connect(s.ctx.destination);
+    s.sampleBuffers = sound.sampleBuffers;
+    s.tempo = sound.tempo;
+    if (note) s.playNote(id, 0, dur, 0); else s.play(id, 0);
+    return s.ctx.startRendering();
+  }
+
   // Wie laut ein Ton wann ist, für das Bild im Raster: `count` Werte von 0 bis 1 vom Anschlag bis zum Ende seiner Länge. Parameter wie bei playNote().
   // Fehlt der Anfang, bleibt die Kurve so hoch, wie sie im ganzen Ton war.
   async noteShape(id, p, dur, tune, fit, count, skip) {
@@ -168,7 +184,7 @@ export class Sound {
   }
 
   // Eigenes Sample aus den Bytes einer Klang-Datei vorbereiten. Gibt den AudioBuffer zurück (wirft bei kaputter Datei).
-  // fx: Effekte, nur bei Aufnahmen (siehe fx.js).
+  // fx: Effekte, nur bei Aufnahmen und Labor-Sounds (siehe takeOf in lab-fx.js).
   async loadSample(id, bytes, fx) {
     const ctx = this.create();
     const buf = await ctx.decodeAudioData(bytes.slice(0));
@@ -178,14 +194,14 @@ export class Sound {
     return buf;
   }
 
-  // Aufnahme mit ihren Effekten ausrechnen und bereitlegen. Kommt inzwischen ein neuerer Stand, zählt nur der.
+  // Aufnahme oder Labor-Sound mit den Effekten ausrechnen und bereitlegen. Kommt inzwischen ein neuerer Stand, zählt nur der.
   async setTake(id, raw, fx) {
     const take = this.takes[id] = { raw, fx };
     let buffer, tempo;
     do {
       tempo = this.tempo;
-      ({ buffer } = await renderFx(raw, fx, tempo));
-    } while (usesTempo(fx) && tempo !== this.tempo);
+      ({ buffer } = await renderTake(raw, fx, tempo));
+    } while (takeUsesTempo(fx) && tempo !== this.tempo);
     if (this.takes[id] === take) {
       this.sampleBuffers[id] = buffer;
       this.onLoaded(id, buffer);
@@ -198,7 +214,7 @@ export class Sound {
     if (tempo === this.tempo) return [];
     this.tempo = tempo;
     if (this.sends.echo) this.sends.echo.delay.delayTime.value = echoSeconds(tempo);
-    const ids = Object.keys(this.takes).filter((id) => usesTempo(this.takes[id].fx));
+    const ids = Object.keys(this.takes).filter((id) => takeUsesTempo(this.takes[id].fx));
     await Promise.all(ids.map((id) => this.setTake(id, this.takes[id].raw, this.takes[id].fx)));
     return ids;
   }

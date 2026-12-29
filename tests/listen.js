@@ -6,16 +6,22 @@ export function listenIn() {
   const ears = new Map();
   AudioNode.prototype.connect = function (to, ...rest) {
     if (to instanceof AudioDestinationNode && !(this.context instanceof OfflineAudioContext)) {
-      if (!ears.has(this.context)) ears.set(this.context, this.context.createAnalyser());
-      connect.call(this, ears.get(this.context));
+      if (!ears.has(this.context)) ears.set(this.context, { ear: new AnalyserNode(this.context, { fftSize: size }), last: 0 });
+      connect.call(this, ears.get(this.context).ear);
     }
     return connect.call(this, to, ...rest);
   };
+  // Alles seit dem letzten Mal, mit reichlich Überlappung. Rechnet die Seite gerade länger, gehen kurze Klänge sonst verloren.
+  const size = 32768, d = new Float32Array(size);
   setInterval(() => {
-    for (const ear of ears.values()) {
-      const d = new Float32Array(ear.fftSize);
-      ear.getFloatTimeDomainData(d);
-      for (const v of d) window.heard = Math.max(window.heard, Math.abs(v));
+    for (const [ctx, e] of ears) {
+      const now = ctx.currentTime, fresh = Math.min(size, 8192 + Math.ceil((now - e.last) * ctx.sampleRate));
+      if (now === e.last) continue;
+      e.last = now;
+      e.ear.getFloatTimeDomainData(d);
+      let top = window.heard;
+      for (let i = size - fresh; i < size; i++) top = Math.max(top, Math.abs(d[i]));
+      window.heard = top;
     }
   }, 20);
 }

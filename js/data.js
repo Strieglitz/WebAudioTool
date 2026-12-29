@@ -40,6 +40,7 @@ import { cleanSections } from './sections.js';
 import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, lengthFactor, tuneKey } from './tune.js';
 import { blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
 import { cleanTrackFx } from './track-fx.js';
+import { cleanLab } from './lab-fx.js';
 import { isNewer, listLibrary, soundMeta, waveOf } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
@@ -416,7 +417,8 @@ function cleanSamples(list) {
       base: isBuiltIn(s.base) ? s.base : undefined,
       tune: cleanTune(s.tune),
       ...(kit && { kit, params: cleanParams(kit, s.params), edited }),
-      ...(!kit && s.fx && { fx: cleanFx(s.fx), edited }),
+      ...(!kit && !s.lab && s.fx && { fx: cleanFx(s.fx), edited }),
+      ...(!kit && s.lab && { lab: cleanLab(s.lab), edited }),
     }));
   }
   return out;
