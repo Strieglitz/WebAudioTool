@@ -11,11 +11,11 @@ export function listenIn() {
     }
     return connect.call(this, to, ...rest);
   };
-  // Alles seit dem letzten Mal, mindestens 2048 Werte. Rechnet die Seite gerade länger, gehen kurze Klänge sonst verloren.
+  // Alles seit dem letzten Mal, mit reichlich Überlappung. Rechnet die Seite gerade länger, gehen kurze Klänge sonst verloren.
   const size = 32768, d = new Float32Array(size);
   setInterval(() => {
     for (const [ctx, e] of ears) {
-      const now = ctx.currentTime, fresh = Math.min(size, 2048 + Math.ceil((now - e.last) * ctx.sampleRate));
+      const now = ctx.currentTime, fresh = Math.min(size, 8192 + Math.ceil((now - e.last) * ctx.sampleRate));
       if (now === e.last) continue;
       e.last = now;
       e.ear.getFloatTimeDomainData(d);

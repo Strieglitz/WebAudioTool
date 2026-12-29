@@ -5951,6 +5951,7 @@ export const CHECKS = {
     const recolor = async (n) => {
       await page.click('#library .card[data-id="groove"] canvas');
       await page.waitForSelector('#editor .ed-badge');
+      await scrolled(page); // sonst rutscht der Knopf unter der Maus weg
       await page.click('.ed-badge');
       await page.click(`.ed-looks .swatch:nth-child(${n})`);
       await wait(600); // gespeichert wird kurz danach
