@@ -468,6 +468,10 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-drums .sound-block { background: color-mix(in srgb, var(--c) 28%, transparent); }
 .ed-drums .sound-block path { fill: color-mix(in srgb, var(--c) 45%, #ffffff); stroke: rgba(16, 18, 26, 0.6); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 .ed-drums .sound-block::after, .ed-drums .sound-block-start { background: #ffffff; }
+/* Nur der angeklickte Schlag zeigt Kurve, Länge und Griffe. Von den anderen bleibt eine Linie unter den Steps, so lang wie der Klang. */
+.ed-drums .sound-block:not(.open) { background: none; border-radius: 0; }
+.ed-drums .sound-block:not(.open) > * { display: none; }
+.ed-drums .sound-block:not(.open)::after { top: auto; bottom: 0; left: 0; right: 0; width: auto; height: 2px; background: color-mix(in srgb, var(--c) 60%, transparent); }
 .sound-block-grip { position: absolute; top: 0; bottom: 0; right: 0; width: min(10px, 50%); pointer-events: auto; cursor: ew-resize; touch-action: none; }
 .sound-block-grip.left { right: auto; left: 0; width: min(8px, 25%, var(--step) * 0.3); }
 .ed-size { display: flex; align-items: center; gap: 0.4rem; font-size: 12px; color: #9aa3b8; }
