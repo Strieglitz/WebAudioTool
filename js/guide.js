@@ -257,6 +257,7 @@ const SECTIONS = [
       ['„Varianten“', 'Abwandlungen vom Sound zum Durchklicken. Die beste anklicken, davon neue holen, bis es passt. Mit ‹ › blätterst du durch die Runden'],
       ['„Mehr Regler“', 'Seltenere Regler, z. B. Zerhacken und Krach für Industrial'],
       ['„Stimme“ beim Synth', 'Lässt den Ton singen. Fertig gibt es das als „Rave-Aaah“ und „Rave-Uuuh“ bei den Synths und als Startpunkte im Baukasten. Mit „Echt“ singen echte Sängerinnen statt des Computers'],
+      ['„Happy-Stimme“, „Solo-Aaah“, „Solo-Oooh“, „Pitch-Mann“', 'Einzelne echte Menschen, hochgepitcht. Du findest sie bei den Synths unter „Lange Töne“ und spielst sie wie jeden Synth als Melodie. Beim Veröffentlichen musst du niemanden nennen'],
       ['Song mit „Rave-Aaah“ oder „Rave-Uuuh“ veröffentlichen', 'Bitte dazuschreiben: „Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, doi.org/10.5281/zenodo.1442513, epic-choir by thepok“'],
       ['„Warm“, „Druck“, „Punch“, „Hall“, „Classic“, „Crisp“', 'Drums, die nach Messwerten echter Samples eingestellt sind. Fertig stehen sie auch in der Bibliothek, z. B. als „Warm-Kick“'],
       ['„Dreck-Länge“ bei der Kick', 'Wie lange die Verzerrung bleibt. Schnarrt eine lange Kick hinten, zieh den Regler nach links: der Anschlag bleibt hart, der Rest wird sauber'],

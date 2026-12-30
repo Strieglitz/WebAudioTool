@@ -5,6 +5,7 @@
 // Kommt im Tool etwas dazu, das man hört, gehört es hier in den Text. In den Daten steht es von selbst.
 
 import { singersLoaded } from './singers.js';
+import { soloLoaded } from './solo.js';
 import { planOf } from './scaffold.js';
 import { bounceSong } from './bounce.js';
 import { BEATS_PER_BAR, STEPS_PER_BAR, STEPS_PER_BEAT, lengthFull, soundCounts, songFile } from './data.js';
@@ -194,6 +195,7 @@ const dataBlock = (note, data) => ['', '## Daten', '', note, '', '```json', JSON
 // Einen Sound für sich allein ausrechnen, ohne Mixer und ohne Kompressor. from: das Sound-Objekt mit den Klang-Dateien.
 async function measureOne(from, id, slices, tune) {
   await singersLoaded;
+  await soloLoaded;
   const rate = 44100, s = new Sound(), synth = isSynth(id);
   s.tempo = from.tempo;
   s.sampleBuffers = from.sampleBuffers;
