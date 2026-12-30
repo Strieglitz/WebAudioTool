@@ -2026,6 +2026,75 @@ export const CHECKS = {
     assert.deepEqual(got.same, [], 'diese Regler tun nichts');
   },
 
+  'Solo-Stimmen: vier Synths aus Aufnahmen, richtig gestimmt, gleich laut, ohne Naht, auch mit fehlendem Anfang': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await press(page, 'Synths', '#sound-tabs');
+    await scrolled(page);
+    await page.click('#sound-list [data-id="syn_solo_happy"] .sound-use');
+    await page.waitForSelector('.ed-notes .cell');
+    await scrolled(page);
+    await page.click('.ed-notes .cell');
+    await hears(page, 'Baustein mit Happy-Stimme', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+
+    const got = await page.evaluate(async () => {
+      const { haveSolo, soloLoaded } = await import('./js/solo.js');
+      const { Sound } = await import('./js/sounds.js');
+      const { loudest } = await import('./js/dsp.js');
+      await soloLoaded;
+      const RATE = 44100, IDS = ['syn_solo_happy', 'syn_solo_ah', 'syn_solo_oh', 'syn_solo_mann'];
+      const make = async (id, p, dur, { skip, sec = dur + 2, sides = 1 } = {}) => {
+        const s = new Sound();
+        s.setupDry(new OfflineAudioContext(sides, sec * RATE, RATE));
+        s.out.gain.value = 1;
+        s.out.connect(s.ctx.destination);
+        await s.prepareNote(id, p, dur, undefined, undefined, skip);
+        s.playNote(id, p, dur, 0, 1, undefined, undefined, Infinity, undefined, skip);
+        const all = await s.ctx.startRendering();
+        return sides === 1 ? all.getChannelData(0) : [all.getChannelData(0), all.getChannelData(1)];
+      };
+      const power = (d, hz) => {
+        let sum = 0;
+        for (let at = 8820; at + 4096 < 0.6 * RATE; at += 2048) {
+          let re = 0, im = 0;
+          for (let i = 0; i < 4096; i++) { const w = Math.sin((Math.PI * i) / 4096) ** 2 * d[at + i], x = (2 * Math.PI * hz * i) / RATE; re += w * Math.cos(x); im += w * Math.sin(x); }
+          sum += re * re + im * im;
+        }
+        return sum;
+      };
+      const rms = (d, a, b) => { let s = 0; for (let i = Math.floor(a * RATE); i < b * RATE; i++) s += d[i] ** 2; return Math.sqrt(s / ((b - a) * RATE)); };
+      const out = { have: ['ah', 'oh', 'mann'].map(haveSolo), tuned: {}, levels: {}, hole: {}, click: {}, mono: [], tail: {}, late: {} };
+      for (const id of IDS) {
+        for (const p of [-12, -5, 0, 3, 7, 12, 19]) {
+          const d = await make(id, p, 0.6), f = 440 * 2 ** (p / 12);
+          const at = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2].map((s) => [s, power(d, f * 2 ** (s / 12))]);
+          out.tuned[`${id} ${p}`] = at.reduce((sum, [s, v]) => sum + s * v, 0) / at.reduce((sum, [, v]) => sum + v, 0);
+          out.levels[`${id} ${p}`] = loudest(d, RATE);
+        }
+        const long = await make(id, 5, 6), parts = [];
+        for (let at = 4410; at + 4410 < 6 * RATE; at += 4410) { let jump = 0; for (let i = at; i < at + 4410; i++) jump = Math.max(jump, Math.abs(long[i + 1] - long[i])); parts.push([rms(long, at / RATE, at / RATE + 0.1), jump]); }
+        const mid = (k) => parts.map((x) => x[k]).sort((a, b) => a - b)[parts.length >> 1];
+        out.hole[id] = Math.min(...parts.map((x) => x[0])) / mid(0);
+        out.click[id] = Math.max(...parts.map((x) => x[1])) / mid(1);
+        out.tail[id] = [rms(long, 6.2, 6.5) / mid(0), rms(long, 7.8, 8) / mid(0)];
+        const [l, r] = await make(id, 0, 0.5, { sides: 2 });
+        if (l.every((v, i) => Math.abs(v - r[i]) < 0.001)) out.mono.push(id);
+        // Fehlt der Anfang, ist der Rest derselbe wie im ganzen Ton.
+        const [whole] = await make(id, 0, 0.8, { sides: 2 }), [cut] = await make(id, 0, 0.5, { sides: 2, skip: 0.3 });
+        out.late[id] = Math.max(...cut.slice(500, 20000).map((v, i) => Math.abs(v - whole[Math.round(0.3 * RATE) + 500 + i])));
+      }
+      return out;
+    });
+    assert.deepEqual(got.have, [true, true, true], 'die Aufnahmen sind nicht geladen');
+    assert.deepEqual(Object.entries(got.tuned).filter(([, off]) => !(Math.abs(off) < 0.35)), [], 'verstimmt (in Halbtönen)');
+    assert.deepEqual(Object.entries(got.levels).filter(([, v]) => !(v > 0.1 && v < 0.35)), [], `ungleich laut: ${JSON.stringify(got.levels)}`);
+    assert.deepEqual(Object.entries(got.hole).filter(([, v]) => !(v > 0.4)), [], 'Loch im langen Ton');
+    assert.deepEqual(Object.entries(got.click).filter(([, v]) => !(v < 2.5)), [], 'Knacks im langen Ton');
+    assert.deepEqual(Object.entries(got.tail).filter(([, [near, far]]) => !(near > 0.02 && far < 0.02)), [], 'Hall fehlt oder hört nicht auf');
+    assert.deepEqual(got.mono, [], 'ohne Breite');
+    assert.deepEqual(Object.entries(got.late).filter(([, v]) => !(v < 0.02)), [], 'mit fehlendem Anfang klingt es anders');
+  },
+
   'Selbst gebaute Hi-Hats: jeder Regler wirkt, so laut wie die eingebauten, kurze schneiden offene ab': async (page) => {
     const { idle, levels, builtin, open, choked, cymbal } = await page.evaluate(async () => {
       const { KITS, cleanParams, knobsOf, renderKit } = await import('./js/kits.js');
@@ -2370,7 +2439,7 @@ export const CHECKS = {
         const [a, b] = await Promise.all([s.noteShape(id, 0, 0.55, tune, undefined, N), s.noteShape(id, 0, 0.55 * slow, tune, 0.55, N)]);
         const off = a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / N;
         // Verzerrte und schwebende Klänge treffen es nur ungefähr, die mit Hall noch etwas weniger (sonst hörte man einzelne Echos).
-        if (off > (['syn_aaah', 'syn_dub'].includes(id) ? 0.26 : 0.17)) bad.push(`${id} Länge ${len} ×${slow}: ${off.toFixed(2)}\n  ${a.map((v) => v.toFixed(2))}\n  ${b.map((v) => v.toFixed(2))}`);
+        if (off > (['syn_aaah', 'syn_dub'].includes(id) || id.startsWith('syn_solo_') ? 0.26 : 0.17)) bad.push(`${id} Länge ${len} ×${slow}: ${off.toFixed(2)}\n  ${a.map((v) => v.toFixed(2))}\n  ${b.map((v) => v.toFixed(2))}`);
       }
       // Hinter dem Ende eines gehaltenen Tons bleibt es bald still, auch wenn er sehr langsam läuft.
       const x = new Sound();

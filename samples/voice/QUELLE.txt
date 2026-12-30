@@ -6,3 +6,12 @@ Lizenz: https://creativecommons.org/licenses/by/4.0/
 
 Geändert: auf eine Spur gemischt, Einsatz zugeschnitten, Lautstärke geglättet, als nahtlose Schleife gekürzt, als MP3 gespeichert.
 Die Urheber unterstützen dieses Tool nicht. Wer Musik mit den Stimmen veröffentlicht, nennt die Quelle.
+
+
+Solo-Stimmen (solo-*.mp3). Für js/solo.js. Beide Quellen sind CC0 1.0 (gemeinfrei), niemand muss genannt werden.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+solo-ah.mp3, solo-oh.mp3: Sängerin „Claudia“ aus den SpectMorph-Instrumenten, https://github.com/swesterfeld/spectmorph-instruments
+solo-mann.mp3: Hadzi-Fia von Karoryfer, aus https://github.com/sfzinstruments/legato_vocal_tutorial
+
+Geändert: Einsatz zugeschnitten, Lautstärke angeglichen, aus sich selbst verlängert und als nahtlose Schleife überblendet, alle Töne hintereinander als MP3 gespeichert.
