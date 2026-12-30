@@ -6,7 +6,7 @@
 //
 // Die ersten, fest eingebauten Sounds (Kick, Clap, Acid …) stehen in instruments.js und haben eigene Funktionen in sounds.js.
 
-import { AAAH, SINGERS_AH, SINGERS_UH, cleanParams } from './kits.js';
+import { AAAH, SINGERS_AH, SINGERS_UH, REAL_DRUMS, cleanParams } from './kits.js';
 
 // Fächer der Bibliothek. Bass und Synth haben pro Klangfarbe eine eigene Farbe.
 export const CATEGORIES = [
@@ -28,6 +28,7 @@ export const SYNTH_GROUPS = [
 
 // peak und decay: Form in der Mini-Vorschau, wie in instruments.js.
 export const DRUM_VARIANTS = [
+  // kit: statt mit einem Bauplan im Baukasten gemacht (kits.js), params sind dann dessen Regler.
   // from -> to: der Ton fällt in sweep Sekunden von from auf to Hz. hold: so lange bleibt er voll, len: dann ist er weg.
   // drive: Härte. dirtyTail: bleibt bis zum Ende verzerrt (sonst wird der Ausklang sauber). lp: Filter von, bis, in Sekunden.
   { id: 'kick_punch', cat: 'kick', name: 'Punch-Kick', tip: 'Kurz und trocken, viel Knack. Lässt Platz für den Bass.', peak: 1, decay: 4,
@@ -46,6 +47,10 @@ export const DRUM_VARIANTS = [
     engine: 'kick', params: { from: 700, to: 55, sweep: 0.12, hold: 0.24, len: 0.42, drive: 14, dirtyTail: true, lp: [8000, 1300, 0.3], mid: [900, 9], click: 0.4, gain: 0.54 } },
   { id: 'kick_hardcore', cat: 'kick', name: 'Hardcore-Kick', tip: 'Der brutalste: komplett verzerrt und mit klarem Ton. Für Gabber ab 170 BPM.', peak: 1, decay: 7,
     engine: 'kick', params: { from: 480, to: 65, sweep: 0.05, hold: 0.22, len: 0.36, drive: 30, dirtyTail: true, lp: [9000, 4200, 0.2], mid: [1600, 6], click: 0.6, gain: 0.65 } },
+  { id: 'kick_warm', cat: 'kick', name: 'Warm-Kick', tip: 'Rund und voll, fast ohne Klick. Für Techno, der nicht zischen soll.', peak: 1, decay: 8,
+    kit: 'kick', params: cleanParams('kick', REAL_DRUMS.kick_warm) },
+  { id: 'kick_druck', cat: 'kick', name: 'Druck-Kick', tip: 'Angezerrt und lang, schiebt von unten. Hart, aber nicht schrill.', peak: 1, decay: 9,
+    kit: 'kick', params: cleanParams('kick', REAL_DRUMS.kick_druck) },
 
   // tone: Fell der Trommel (Ton von, bis in Hz, Länge, Lautstärke). hp/lp: Rauschen nur zwischen diesen Höhen. len, level: das Rauschen.
   { id: 'snare_tight', cat: 'snare', name: 'Tight-Snare', tip: 'Ganz kurz und trocken. Gut für schnelle Wirbel.', peak: 0.6, decay: 1.6,
@@ -60,6 +65,10 @@ export const DRUM_VARIANTS = [
     engine: 'snare', params: { tone: [420, 190, 0.16, 1], hp: 900, lp: 8000, len: 0.24, level: 0.9, drive: 9, gain: 0.36 } },
   { id: 'snare_rim', cat: 'snare', name: 'Rimshot', tip: 'Ein kurzes, hölzernes „Tock“. Gut für kleine Zwischenschläge.', peak: 0.5, decay: 1,
     engine: 'snare', params: { tone: [1750, 820, 0.045, 0.9], hp: 3000, len: 0.02, level: 0.4, drive: 2.5, gain: 0.81 } },
+  { id: 'snare_warm', cat: 'snare', name: 'Warm-Snare', tip: 'Mehr Trommel, wenig Zischen. Nah an echten Snares.', peak: 0.65, decay: 3.4,
+    kit: 'snare', params: cleanParams('snare', REAL_DRUMS.snare_warm) },
+  { id: 'snare_punch', cat: 'snare', name: 'Punch-Snare', tip: 'Angezerrt mit Bauch. Kommt gegen harte Kicks an, ohne zu zischen.', peak: 0.7, decay: 4.2,
+    kit: 'snare', params: cleanParams('snare', REAL_DRUMS.snare_punch) },
 
   // hits: so viele schnelle Schläge im Abstand gap. freq, q: Klangfarbe des Rauschens. len: Ausklang.
   // tail: [Lautstärke, Sekunden] fällt erst schnell auf diese Lautstärke, erst dann kommt der leise Ausklang. So bleibt der Schlag knackig.
@@ -73,6 +82,10 @@ export const DRUM_VARIANTS = [
     engine: 'clap', params: { hits: 5, gap: 0.006, freq: 1600, q: 0.6, tail: [0.12, 0.05], len: 0.2, gain: 0.81 } },
   { id: 'clap_hard', cat: 'clap', name: 'Hard-Clap', tip: 'Verzerrt und aggressiv. Für Hardtech und Gabber.', peak: 0.8, decay: 4,
     engine: 'clap', params: { hits: 3, gap: 0.011, freq: 1400, q: 1, len: 0.26, drive: 10, gain: 0.23 } },
+  { id: 'clap_warm', cat: 'clap', name: 'Warm-Clap', tip: 'Vier Hände mit etwas Raum dahinter. Passt fast immer.', peak: 0.7, decay: 3.5,
+    kit: 'clap', params: cleanParams('clap', REAL_DRUMS.clap_warm) },
+  { id: 'clap_hall', cat: 'clap', name: 'Hall-Clap', tip: 'Klingt in einem großen Raum nach. Schön auf Beat 2 und 4.', peak: 0.7, decay: 4.5,
+    kit: 'clap', params: cleanParams('clap', REAL_DRUMS.clap_hall) },
 
   // source: 'metal' (Drumcomputer) oder 'noise' (Rauschen). base: Tonhöhe des Metalls. bp/hp: wie hell.
   // choke: 'closed' schneidet eine offene Hi-Hat ab, 'open' lässt sich abschneiden.
@@ -90,6 +103,14 @@ export const DRUM_VARIANTS = [
     engine: 'hat', params: { source: 'metal', base: 74, bp: 7500, hp: 5200, len: 0.6, gain: 0.23 } },
   { id: 'hat_crash', cat: 'hat', name: 'Crash', tip: 'Großes Becken, klingt lange aus. Einmal auf den ersten Schlag vom Drop.', peak: 0.6, decay: 26,
     engine: 'hat', params: { source: 'noise', metal: 0.35, base: 61, bp: 6000, hp: 2800, len: 1.8, gain: 0.26 } },
+  { id: 'hat_classic', cat: 'hat', name: 'Classic-Hat', tip: 'Etwas länger und voller, wie aus einem echten Drumcomputer.', peak: 0.4, decay: 2,
+    kit: 'hat', params: cleanParams('hat', REAL_DRUMS.hat_classic) },
+  { id: 'hat_crisp', cat: 'hat', name: 'Crisp-Hat', tip: 'Heller Tick mit Metall. Setzt sich im vollen Beat durch.', peak: 0.4, decay: 1.8,
+    kit: 'hat', params: cleanParams('hat', REAL_DRUMS.hat_crisp) },
+  { id: 'hat_openclassic', cat: 'hat', name: 'Classic offen', tip: 'Gehört zur Classic-Hat, klingt länger aus als die normale offene.', peak: 0.5, decay: 7,
+    kit: 'hat', params: cleanParams('hat', REAL_DRUMS.hat_openclassic) },
+  { id: 'hat_openlong', cat: 'hat', name: 'Lange offene Hat', tip: 'Metallisch und lang, zieht sich bis zur nächsten geschlossenen.', peak: 0.5, decay: 8.5,
+    kit: 'hat', params: cleanParams('hat', REAL_DRUMS.hat_openlong) },
 ];
 
 // osc: [Wellenform, Tonhöhe mal, Verstimmung, Lautstärke]. drive: Härte. lp: Filter von, bis, in Sekunden, q: wie sehr er pfeift.

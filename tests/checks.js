@@ -2050,6 +2050,55 @@ export const CHECKS = {
     assert.ok(cymbal[1] > cymbal[0] * 0.8, `das Becken wird abgeschnitten: ${cymbal}`);
   },
 
+  'Drums nach echten Vorbildern: laut genug, ohne Zischen, und gleich wie im Baukasten': async (page) => {
+    const { sounds, plain, choked, own } = await page.evaluate(async () => {
+      const { KITS, REAL_DRUMS } = await import('./js/kits.js');
+      const { DRUM_BY_ID, registerCustom } = await import('./js/instruments.js');
+      const { Sound } = await import('./js/sounds.js');
+      const { measure } = await import('./js/measure.js');
+      const RATE = 44100;
+      const render = async (hits) => {
+        const s = new Sound();
+        s.setupDry(new OfflineAudioContext(1, RATE, RATE));
+        s.out.connect(s.ctx.destination);
+        for (const [id, t, tune] of hits) s.play(id, t, 1, tune);
+        return (await s.ctx.startRendering()).getChannelData(0);
+      };
+      const level = (d, from, to) => Math.sqrt(d.slice(from * RATE, to * RATE).reduce((sum, v) => sum + v * v, 0) / ((to - from) * RATE));
+      // Sekunden, bis der Sound 20 dB leiser ist als an seiner lautesten Stelle.
+      const ring = (d) => {
+        const parts = Array.from({ length: 200 }, (_, i) => level(d, i * 0.005, (i + 1) * 0.005)), top = Math.max(...parts);
+        return (parts.findLastIndex((v) => v > top / 10) + 1) * 0.005;
+      };
+      const of = async (id) => {
+        const d = await render([[id, 0]]), m = measure([d], RATE);
+        return { loud: level(d, 0, 0.06), hiss: m.high - m.rms, ring: ring(d) };
+      };
+      const sounds = {}, plain = {};
+      for (const id of Object.keys(REAL_DRUMS)) {
+        const { cat, kit, params } = DRUM_BY_ID[id];
+        sounds[id] = { cat, preset: KITS[kit].presets.some((p) => Object.entries(p.params).every(([k, v]) => params[k] === v)), ...await of(id) };
+      }
+      for (const id of ['kick', 'snare', 'clap', 'hat', 'openhat']) plain[id] = await of(id);
+      const rest = async (...hits) => level(await render(hits), 0.17, 0.25);
+      registerCustom({ id: 'my_warm', base: 'kick_warm', tune: { len: -1 } });
+      return { sounds, plain,
+        choked: [await rest(['hat_openlong', 0]), await rest(['hat_openlong', 0], ['hat_classic', 0.1]), await rest(['hat_openlong', 0], ['hat', 0.1])],
+        own: [(await of('my_warm')).ring, sounds.kick_warm.ring] };
+    });
+    const show = JSON.stringify({ sounds, plain, choked, own });
+    assert.equal(Object.keys(sounds).length, 10);
+    for (const [id, s] of Object.entries(sounds)) {
+      assert.ok(s.preset, `${id} fehlt als Startpunkt`);
+      const like = plain[id.startsWith('hat_open') ? 'openhat' : s.cat];
+      assert.ok(s.loud > like.loud * 0.5 && s.loud < like.loud * 2, `${id} ist zu laut oder zu leise: ${show}`);
+      if (s.cat === 'snare' || s.cat === 'kick') assert.ok(s.hiss < like.hiss - 3, `${id} zischt: ${show}`);
+      if (s.cat === 'hat') assert.ok(s.ring > like.ring * 1.2, `${id} ist zu kurz: ${show}`);
+    }
+    assert.ok(choked[1] < choked[0] / 2 && choked[2] < choked[0] / 5, `offene wird nicht abgeschnitten: ${show}`);
+    assert.ok(own[0] < own[1] * 0.6, `als eigener Sound lässt sie sich nicht kürzen: ${show}`);
+  },
+
   'Varianten anhören, nehmen und weiter abwandeln': async (page) => {
     const knobs = () => page.$$eval('.kit-knob output', (all) => all.map((o) => o.textContent).join());
     const round = (n) => page.waitForFunction((t) => document.querySelector('.kit-round').textContent === t
@@ -3998,7 +4047,11 @@ export const CHECKS = {
       window.AudioContext = class extends make { constructor(...a) { super(...a); this.suspend(); this.slow = new Promise((done) => setTimeout(done, 1500)).then(() => resume.call(this)); } };
       make.prototype.resume = function () { return this.slow; };
       const copy = AudioBuffer.prototype.copyToChannel;
-      AudioBuffer.prototype.copyToChannel = function (d, c) { window.took ||= d.length / this.sampleRate; return copy.call(this, d, c); };
+      // Nur die Aufnahme selbst zählt, nicht die Sounds aus dem Baukasten, deren Welle nebenher für die Bibliothek ausgerechnet wird.
+      AudioBuffer.prototype.copyToChannel = function (d, c) {
+        if (window.began && !document.querySelector('#rec').classList.contains('recording')) window.took ||= d.length / this.sampleRate;
+        return copy.call(this, d, c);
+      };
     });
     await press(page, 'Eigene Sounds', '#sound-tabs');
     await page.click('#sound-rec');
