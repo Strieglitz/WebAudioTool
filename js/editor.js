@@ -1148,6 +1148,12 @@ export class Editor {
   // Verdeckt das Feld unten die Zeile, um die es geht, rückt die Seite so weit hoch, dass man sie sieht.
   // Beim ersten Öffnen kommt möglichst das ganze Raster mit ins Bild.
   _keepGridVisible(rowOnly) {
+    if (this.fxFor === WHOLE) { // dann geht es um alles: von allen Rastern so viel wie möglich zeigen
+      const shown = [this.secs.drums, this.secs.notes, this.secs.parts].filter((x) => !x.hidden).map((x) => x.getBoundingClientRect());
+      const by = shown.length && Math.min(shown.at(-1).bottom - window.innerHeight + this.dock.offsetHeight + 12, shown[0].top - 8);
+      if (by > 0) window.scrollBy({ top: by, behavior: 'smooth' });
+      return;
+    }
     const synth = !!SYNTH_BY_ID[this._dockSound()];
     const sec = synth ? this.secs.notes : this.secs.drums;
     const row = sec.querySelector('.cell.picked')?.parentElement || sec.querySelector(synth ? '.ed-sec-head' : '.ed-row.tuning');
@@ -1186,7 +1192,7 @@ export class Editor {
     this.tuning = null;
     if (SYNTH_BY_ID[scope]) this.curSound = scope;
     this._renderTuned();
-    if (scope !== WHOLE) this._keepGridVisible(false);
+    this._keepGridVisible(false);
   }
 
   // Die Töne, für die eine Leiste mit einem Balken pro Step an dieser Stelle gilt: die, die hier zuletzt angefangen haben und noch klingen.
