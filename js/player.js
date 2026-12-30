@@ -12,6 +12,7 @@ import { trackFxAt } from './track-fx.js';
 const LOOKAHEAD = 0.12; // Sekunden im Voraus planen
 const TICK_MS = 25;
 const CLIPS = Symbol('clips'); // daran erkennt sound.silence() die Klänge der Clip-Schleife
+const BAUSTEIN = Symbol('baustein'); // und daran die vom Baustein, den man gerade anhört
 
 // Daran erkennt sound.silence() die Klänge einer Ebene, wenn man sie mitten im Song stummschaltet.
 export const trackOwner = (id) => `ebene:${id}`;
@@ -93,9 +94,20 @@ export class Player {
     return Math.min(all, Math.max(0, ...this.song.clips.filter((c) => c.track === this.solo).map((c) => this._endOf(c))) - 1e-5);
   }
 
-  playBaustein(id) {
+  // from: ab diesem Step. Am Ende geht es immer ganz von vorn weiter.
+  playBaustein(id, from = 0) {
     this.bausteinId = id;
-    this._start('baustein', 0);
+    this._start('baustein', from);
+  }
+
+  // Der laufende Baustein springt zu diesem Step. Was noch klingt, hört auf, sonst läge es doppelt übereinander.
+  // Die Runde bleibt dieselbe, damit mitgehörte längere Bausteine nicht an ihren Anfang zurückfallen.
+  jumpBaustein(to) {
+    if (this.mode !== 'baustein') return;
+    const { steps } = this.song.bausteine[this.bausteinId];
+    const round = Math.floor((this.currentStep() ?? 0) / steps);
+    for (const owner of [BAUSTEIN, ...this.along(this.bausteinId)]) this.sound.silence(owner);
+    this._start('baustein', round * steps + to);
   }
 
   // Clips so, wie sie in der Zeitleiste liegen, mit ihrem Tempo, ihrer Lautstärke und Länge. Die Pause davor fällt weg.
@@ -170,6 +182,12 @@ export class Player {
       if (skip) this.sound.prepareNote(n.sound, n.p, len * this.secPerStep, n.tune, fit, skip);
     };
     for (const b of Object.values(bausteine ?? {})) for (const n of b.resolvedNotes) prepare(n, 0, 1);
+    if (this.mode === 'baustein') {
+      for (const id of [this.bausteinId, ...this.along(this.bausteinId)]) {
+        const b = bausteine[id], from = b ? this.firstStep % b.steps : 0;
+        if (from) for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > from) prepare(n, from - n.s, 1);
+      }
+    }
     for (const c of clips ?? []) {
       const played = this._within(c, range);
       if (!played) continue;
@@ -265,10 +283,15 @@ export class Player {
       for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > cut.from + 1e-5) noteAt(n, cut.from - n.s);
     };
     if (this.mode === 'baustein') {
-      const b = bausteine[this.bausteinId];
-      if (b) add(b, step % b.steps, 1, 1);
+      // Geht es mittendrin los, fehlt der Anfang: Lange Töne und Aufnahmen von davor klingen dort weiter.
+      const play = (b) => {
+        const at = step % b.steps;
+        if (step === this.firstStep) add(b, 0, 1, 1, { from: at, to: b.steps }); else add(b, at, 1, 1);
+      };
+      owner = BAUSTEIN;
+      if (bausteine[this.bausteinId]) play(bausteine[this.bausteinId]);
       // Jeder in seiner eigenen Länge, alle vom selben Anfang aus gezählt. So bleiben sie im Takt.
-      for (owner of this.along(this.bausteinId)) add(bausteine[owner], step % bausteine[owner].steps, 1, 1);
+      for (owner of this.along(this.bausteinId)) play(bausteine[owner]);
     } else if (this.mode === 'clips') {
       const { items, len } = this.clipLoop;
       owner = CLIPS;

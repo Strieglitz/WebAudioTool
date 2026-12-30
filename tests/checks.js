@@ -1645,6 +1645,123 @@ export const CHECKS = {
     assert.deepEqual(off, [], 'Mithören ist gegen das Raster verschoben');
   },
 
+  'Im Baustein auf eine Stelle klicken: ab dort anhören, und beim Abspielen dorthin springen': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const song = JSON.stringify({
+        tempo: 150, songBars: 16, nextId: 4, sections: [], clips: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        bausteine: {
+          lang: { name: 'Lang', color: '#ff4d6d', steps: 256, instruments: ['kick', 'hoover'], pattern: {}, notes: [{ s: 0, p: 0, len: 256, sound: 'hoover' }] },
+          kombi: { name: 'Kombi', color: '#4da3ff', steps: 256, instruments: [], pattern: {}, children: [{ baustein: 'lang', start: 0, lane: 0 }] },
+        },
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#library [data-id="lang"] canvas');
+    const before = await saved(page);
+    await page.click('#library [data-id="lang"] canvas');
+    await page.waitForSelector('.ed-drums .cell');
+    await scrolled(page);
+    const num = (s) => `.ed-drums .ed-num[data-s="${s}"]`;
+    const now = () => page.$eval('.ed-drums .ed-row:not(.ed-numbers)', (row) => [...row.querySelectorAll('.cell')].findIndex((c) => c.classList.contains('now')));
+    const isAt = async (from, what) => {
+      await page.waitForFunction(() => document.querySelector('.ed-drums .cell.now'));
+      const s = await now();
+      assert.ok(s >= from && s < from + 16, `${what}: spielt bei Step ${s} statt ab ${from}`);
+    };
+    assert.equal(await text(page, '.ed-play'), '► Anhören');
+    assert.equal(await page.$('.ed-start'), null);
+
+    // Mitten im Beat geklickt: rastet auf ihn ein. Die Linie steht genau vor dem Kästchen, in beiden Rastern von oben bis unten.
+    await page.click(num(130));
+    assert.equal(await text(page, '.ed-play'), '► Ab Takt 9');
+    const off = await page.evaluate(() => ['.ed-drums', '.ed-notes'].map((g) => {
+      const grid = document.querySelector(g), line = grid.querySelector('.ed-start').getBoundingClientRect(), box = grid.getBoundingClientRect();
+      const cell = grid.querySelector('.ed-row:not(.ed-numbers, .ed-reach)').querySelectorAll('.cell')[128].getBoundingClientRect();
+      return Math.abs(line.right - cell.left) < 3 && Math.abs(line.height - box.height) < 1;
+    }));
+    assert.deepEqual(off, [true, true], 'die Startlinie steht falsch');
+
+    // Der Ton hat acht Takte früher angefangen und klingt trotzdem. Nach dem Stoppen bleibt der Startpunkt.
+    await hears(page, 'ab Takt 9', () => page.click('.ed-play'));
+    await isAt(128, 'Anhören');
+    await page.click(num(32));
+    await wait(200);
+    await isAt(32, 'Sprung zurück');
+    assert.equal(await text(page, '.ed-play'), '■ Stopp');
+    await page.click(num(252));
+    await page.waitForFunction(() => [...document.querySelectorAll('.ed-drums .ed-row:not(.ed-numbers) .cell')].slice(0, 16).some((c) => c.classList.contains('now')), { timeout: 4000 })
+      .catch(() => assert.fail('nach dem Ende geht es nicht von vorn weiter'));
+    await page.click('.ed-play');
+    assert.equal(await text(page, '.ed-play'), '► Ab Takt 16 · Beat 4');
+
+    // Mit Strg auf einzelne Steps, Klick auf die 1: wieder ganz normal.
+    await page.keyboard.down('Control');
+    await page.click(num(130));
+    await page.keyboard.up('Control');
+    assert.ok(await page.$(`${num(130)} .ed-start`), 'Strg rastet nicht auf Steps ein');
+    await page.click(num(0));
+    assert.equal(await text(page, '.ed-play'), '► Anhören');
+
+    assert.deepEqual(await saved(page), before, 'der Startpunkt hat den Song verändert');
+
+    // Kürzer gemacht, liegt der Startpunkt dahinter: von vorn.
+    await page.click(num(128));
+    await page.select('.ed-len select', '64');
+    assert.equal(await text(page, '.ed-play'), '► Anhören');
+    await ctrl(page, 'z');
+
+    // Ein Baustein nur aus Bausteinen hat sein eigenes Lineal.
+    await page.$eval('#library [data-id="kombi"] canvas', (el) => el.scrollIntoView({ block: 'center' }));
+    await scrolled(page);
+    await page.click('#library [data-id="kombi"] canvas');
+    await scrolled(page);
+    assert.equal(await text(page, '.ed-play'), '► Anhören');
+    const ruler = await (await page.$('.kb-ruler')).boundingBox();
+    await page.mouse.click(ruler.x + ruler.width * 0.505, ruler.y + 8);
+    assert.equal(await text(page, '.ed-play'), '► Ab Takt 9');
+    await page.click('.ed-play');
+    await page.waitForFunction(() => !document.querySelector('.kb-head').hidden);
+    const head = () => page.$eval('.kb-head', (el) => parseFloat(el.style.left));
+    assert.ok(await head() >= 50 && await head() < 57, `die Kombi spielt bei ${await head()} %`);
+    await page.click('.ed-play');
+  },
+
+  'Springen im Baustein hält Mitgehörtes im Takt und legt nichts doppelt übereinander': async (page) => {
+    const got = await page.evaluate(async () => {
+      const { Player } = await import('./js/player.js');
+      const { normalize, resolveAll } = await import('./js/data.js');
+      const song = { tempo: 150, clips: [], bausteine: {
+        a: normalize({ steps: 16, notes: [{ s: 0, p: 0, len: 16, sound: 'acid' }] }),
+        b: normalize({ steps: 64, pattern: { kick: Array.from({ length: 64 }, (_, i) => (i === 40 ? 1 : 0)) } }),
+      } };
+      resolveAll(song);
+      const ctx = { currentTime: 0 }, played = [], silenced = [];
+      const sound = {
+        ctx, ensure: () => ctx, prepareNote() {}, silence(o) { silenced.push(o); },
+        play: (id, t) => played.push([id, t]), playNote(id, p, dur, t) { played.push([id, t, dur, this.owner]); },
+      };
+      const player = new Player(sound, song);
+      player.along = () => ['b'];
+      const run = (sec) => { for (const end = ctx.currentTime + sec; ctx.currentTime < end; ctx.currentTime += 0.01) player._tick(); };
+      player.playBaustein('a');
+      clearInterval(player._timer);
+      run(player.secPerStep * 34); // dritte Runde, Step 2
+      const { owner } = Object.fromEntries(played.map(([id, , , o]) => [id, { owner: o }])).acid;
+      played.length = 0;
+      player.jumpBaustein(4);
+      clearInterval(player._timer);
+      const { startTime } = player;
+      run(player.secPerStep * 6);
+      player.stop();
+      const step = (t) => Math.round((t - startTime) / player.secPerStep);
+      return { played: played.map(([id, t, dur]) => [id, step(t), dur ? Math.round(dur / player.secPerStep) : null]), silenced: silenced.includes(owner) && silenced.includes('b') };
+    });
+    // Rest vom Ton (12 von 16 Steps), und die mitgehörte Kick auf Step 40 kommt vier Steps nach dem Sprung auf Step 36.
+    assert.deepEqual(got, { played: [['acid', 0, 12], ['kick', 4, null]], silenced: true });
+  },
+
   'Mitgehörte Bausteine bleiben bei jeder Länge im Takt': async (page) => {
     const wrong = await page.evaluate(async () => {
       const { Player } = await import('./js/player.js');
