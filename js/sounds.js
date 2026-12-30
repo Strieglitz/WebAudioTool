@@ -389,8 +389,8 @@ export class Sound {
     if (skip && !smp) return;
     if (offset && !(offset < smp.duration * Math.min(1, len))) return;
     if (smp) { this._sample(ctx, t, smp, pitch, len, this._cut(this._target(id, gain, hard, 'sample', fx, t, smp.duration / pitch), t, until, offset > 0), offset); return; }
-    if (from.kit) { this._kit(ctx, t, id, from, pitch, len, this._cut(this._target(id, gain, hard, KITS[from.kit].cat, fx, t, RING_SEC * len), t, until)); return; }
-    const def = DRUM_BY_ID[from.id];
+    const def = DRUM_BY_ID[from.id], made = from.kit ? from : def; // made: auch manche eingebauten kommen aus dem Baukasten
+    if (made?.kit) { this._kit(ctx, t, id, made, pitch, len, this._cut(this._target(id, gain, hard, KITS[made.kit].cat, fx, t, RING_SEC * len), t, until)); return; }
     if (!def) return; // Sample noch nicht geladen
     this.dest = this._cut(this._target(id, gain, hard, def.cat, fx, t, RING_SEC * len), t, until);
     if (def.engine) this['_engine_' + def.engine](ctx, t, tuneParams(def.engine, def.params, pitch, len));

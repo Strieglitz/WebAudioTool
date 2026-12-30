@@ -254,6 +254,7 @@ const SECTIONS = [
       ['„Mehr Regler“', 'Seltenere Regler, z. B. Zerhacken und Krach für Industrial'],
       ['„Stimme“ beim Synth', 'Lässt den Ton singen. Fertig gibt es das als „Rave-Aaah“ und „Rave-Uuuh“ bei den Synths und als Startpunkte im Baukasten. Mit „Echt“ singen echte Sängerinnen statt des Computers'],
       ['Song mit „Rave-Aaah“ oder „Rave-Uuuh“ veröffentlichen', 'Bitte dazuschreiben: „Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, doi.org/10.5281/zenodo.1442513, epic-choir by thepok“'],
+      ['„Warm“, „Druck“, „Punch“, „Hall“, „Classic“, „Crisp“', 'Drums, die nach Messwerten echter Samples eingestellt sind. Fertig stehen sie auch in der Bibliothek, z. B. als „Warm-Kick“'],
       ['„Dreck-Länge“ bei der Kick', 'Wie lange die Verzerrung bleibt. Schnarrt eine lange Kick hinten, zieh den Regler nach links: der Anschlag bleibt hart, der Rest wird sauber'],
       ['Punkte im Bild ziehen', 'Nur bei Kicks: Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
       ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],

@@ -49,6 +49,21 @@ export const AAAH = { shape: 100, fat: 70, chord: 0, len: 2000, bright: 95, acid
 export const SINGERS_AH = { shape: 100, fat: 50, chord: 0, len: 2000, bright: 100, acid: 0, slide: 0, wobble: 0, drive: 12, voice: 100, high: 65, real: 100, mouth: 50, hall: 35 };
 export const SINGERS_UH = { ...SINGERS_AH, drive: 5, high: 55, mouth: 0, hall: 45 };
 
+// Drums, abgestimmt auf Messwerte echter Samples (TR-909, TR-808, Sonic Pi, LMMS, Hydrogen). Auch sie gibt es als Startpunkt und
+// fertig in der Bibliothek. Songs benutzen sie, die Werte also nicht mehr ändern.
+export const REAL_DRUMS = {
+  kick_warm: { start: 240, fall: 85, tone: 50, len: 370, click: 6, drive: 18, bite: 0, bright: 42, rumble: 0 },
+  kick_druck: { start: 420, fall: 75, tone: 54, len: 420, click: 14, drive: 50, bite: 20, bright: 42, rumble: 0, biteHz: 500 },
+  snare_warm: { len: 240, bright: 30, tone: 70, pitch: 180, zap: 12, snap: 12, drive: 8 },
+  snare_punch: { len: 300, bright: 40, tone: 60, pitch: 205, zap: 25, snap: 30, drive: 45 },
+  clap_warm: { hands: 4, gap: 10.5, tone: 1250, len: 150, drive: 0, room: 45 },
+  clap_hall: { hands: 3, gap: 12, tone: 1500, len: 220, drive: 20, room: 100 },
+  hat_classic: { len: 120, bright: 48, metal: 35, pitch: 46, tick: 20, drive: 0, room: 12 },
+  hat_crisp: { len: 120, bright: 62, metal: 60, pitch: 54, tick: 35, drive: 12, room: 0 },
+  hat_openclassic: { len: 480, bright: 48, metal: 35, pitch: 46, tick: 15, drive: 0, room: 0 },
+  hat_openlong: { len: 600, bright: 60, metal: 55, pitch: 52, tick: 20, drive: 15, room: 0 },
+};
+
 export const KITS = {
   kick: {
     name: 'Kick',
@@ -86,6 +101,7 @@ export const KITS = {
       { name: 'Techno', params: { start: 260, fall: 70, tone: 50, len: 330, click: 40, drive: 22, bite: 0, bright: 70, rumble: 0 } },
       { name: 'Deep', params: { start: 140, fall: 90, tone: 44, len: 420, click: 8, drive: 6, bite: 0, bright: 45, rumble: 0 } },
       { name: 'Rumble', params: { start: 380, fall: 70, tone: 48, len: 230, click: 45, drive: 40, bite: 10, bright: 55, rumble: 70 } },
+      { name: 'Warm', params: REAL_DRUMS.kick_warm },
       { name: 'Hardtech', hard: true, params: { start: 900, fall: 80, tone: 60, len: 260, click: 50, drive: 55, bite: 25, bright: 75, rumble: 0 } },
       { name: 'Schranz', hard: true, params: { start: 320, fall: 65, tone: 50, len: 320, click: 40, drive: 62, bite: 35, bright: 38, rumble: 35 } },
       { name: 'Rawstyle', hard: true, params: { start: 750, fall: 140, tone: 55, len: 400, click: 40, drive: 72, bite: 75, bright: 65, rumble: 0 } },
@@ -96,6 +112,7 @@ export const KITS = {
       { name: 'Uptempo', hard: true, params: { start: 1400, fall: 110, tone: 76, len: 260, click: 50, drive: 95, bite: 90, bright: 95, rumble: 0, biteHz: 2300 } },
       { name: 'Kreisch', hard: true, params: { start: 900, fall: 160, tone: 58, len: 420, click: 40, drive: 88, bite: 100, bright: 85, rumble: 0, biteHz: 1700, fold: 45 } },
       { name: 'Industrial', hard: true, params: { start: 380, fall: 80, tone: 46, len: 420, click: 35, drive: 82, bite: 45, bright: 58, rumble: 40, biteHz: 500, fold: 20, grit: 60 } },
+      { name: 'Druck', hard: true, params: REAL_DRUMS.kick_druck },
     ],
   },
   clap: {
@@ -127,6 +144,8 @@ export const KITS = {
       { name: 'Crowd', params: { hands: 6, gap: 6, tone: 1500, len: 100, drive: 10, room: 55 } },
       { name: 'Big', params: { hands: 3, gap: 11, tone: 850, len: 120, drive: 15, room: 85 } },
       { name: 'Schnips', params: { hands: 1, gap: 6, tone: 2500, len: 55, drive: 0, room: 35 } },
+      { name: 'Warm', params: REAL_DRUMS.clap_warm },
+      { name: 'Hall', params: REAL_DRUMS.clap_hall },
       { name: 'Hardtech', hard: true, params: { hands: 3, gap: 10, tone: 1500, len: 130, drive: 65, room: 15 } },
       { name: 'Gabber', hard: true, params: { hands: 2, gap: 12, tone: 1250, len: 170, drive: 100, room: 30 } },
       { name: 'Happy', hard: true, params: { hands: 5, gap: 6.5, tone: 2000, len: 110, drive: 30, room: 45 } },
@@ -170,6 +189,7 @@ export const KITS = {
       { name: 'Fat', params: { len: 240, bright: 35, tone: 85, pitch: 140, zap: 30, snap: 20, drive: 35 } },
       { name: 'Noise', params: { len: 360, bright: 85, tone: 8, pitch: 200, zap: 0, snap: 10, drive: 0 } },
       { name: 'Rimshot', params: { len: 35, bright: 80, tone: 90, pitch: 780, zap: 20, snap: 60, drive: 25 } },
+      { name: 'Warm', params: REAL_DRUMS.snare_warm },
       { name: 'Zap', hard: true, params: { len: 130, bright: 55, tone: 90, pitch: 170, zap: 95, snap: 20, drive: 30 } },
       { name: 'Hardcore', hard: true, params: { len: 230, bright: 55, tone: 75, pitch: 210, zap: 50, snap: 60, drive: 85 } },
       { name: 'Hardtech', hard: true, params: { len: 95, bright: 65, tone: 65, pitch: 260, zap: 60, snap: 75, drive: 55 } },
@@ -177,6 +197,7 @@ export const KITS = {
       { name: 'Halle', hard: true, params: { len: 120, bright: 50, tone: 75, pitch: 180, zap: 35, snap: 45, drive: 45, room: 90 } },
       { name: 'Krach', hard: true, params: { len: 280, bright: 45, tone: 35, pitch: 240, zap: 70, snap: 40, drive: 100, room: 40 } },
       { name: 'Industrial', hard: true, params: { len: 110, bright: 40, tone: 55, pitch: 150, zap: 20, snap: 60, drive: 85, metal: 80, room: 60 } },
+      { name: 'Punch', hard: true, params: REAL_DRUMS.snare_punch },
     ],
   },
   hat: {
@@ -217,6 +238,10 @@ export const KITS = {
       { name: 'Shaker', params: { len: 110, bright: 45, metal: 0, pitch: 46, tick: 0, soft: 30, drive: 0, room: 10 } },
       { name: 'Ride', params: { len: 700, bright: 50, metal: 90, pitch: 74, tick: 45, drive: 0, room: 0 } },
       { name: 'Crash', params: { len: 1500, bright: 40, metal: 30, pitch: 61, tick: 20, drive: 10, room: 20 } },
+      { name: 'Classic', params: REAL_DRUMS.hat_classic },
+      { name: 'Crisp', params: REAL_DRUMS.hat_crisp },
+      { name: 'Classic offen', params: REAL_DRUMS.hat_openclassic },
+      { name: 'Lang offen', params: REAL_DRUMS.hat_openlong },
       { name: 'Hardtech', hard: true, params: { len: 60, bright: 75, metal: 50, pitch: 60, tick: 60, drive: 50, room: 0 } },
       { name: 'Gabber', hard: true, params: { len: 260, bright: 55, metal: 35, pitch: 50, tick: 40, drive: 75, room: 0 } },
       { name: 'Schranz', hard: true, params: { len: 130, bright: 30, metal: 60, pitch: 36, tick: 30, drive: 60, room: 25 } },
