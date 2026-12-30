@@ -110,6 +110,7 @@ export class Editor {
     this.fxMore = new Set();  // Effekte, deren Zeile man bei einzelnen Sounds dazugenommen hat
     this.fxCurve = undefined; // Effekt, dessen Kurve groß zu sehen ist. null = keiner, undefined = noch nichts gewählt (dann der erste mit Kurve)
     this.probe = null;        // Effekt, der gerade nur probegehört wird: { id, b: Baustein, started: hat er das Abspielen angefangen? }
+    this.startAt = 0;     // ab diesem Step spielt „Anhören“ (siehe _startHere)
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
     this.back = [];       // Kombis, aus denen man per Doppelklick in ein Teil gesprungen ist
@@ -122,6 +123,7 @@ export class Editor {
     if (!keepBack) this.back = [];
     this.flash = '';
     if (this.player.mode === 'baustein' && this.player.bausteinId !== id) this.player.stop();
+    if (this.id !== id) this.startAt = 0;
     this.id = id;
     this._showLooks(false);
     this._showAdds(false);
@@ -396,7 +398,7 @@ export class Editor {
     });
     this.playBtn.addEventListener('click', () => {
       if (this.player.mode === 'baustein' && this.player.bausteinId === this.id) this.player.stop();
-      else this.player.playBaustein(this.id);
+      else this.player.playBaustein(this.id, this.startAt);
       this.updatePlayButton();
     });
     r.querySelector('.ed-dup').addEventListener('click', () => {
@@ -642,6 +644,7 @@ export class Editor {
       g.style.setProperty('--cell', cell);
     }
     this.lastStep = -1;
+    if (this.startAt >= b.steps) this.startAt = 0; // der Baustein ist kürzer geworden
     this.drumCells = [];
     this.noteCells = [];
     this.levelCells = [];
@@ -649,6 +652,7 @@ export class Editor {
     if (!this.secs.drums.hidden) this._renderDrums(); else this.drumGrid.innerHTML = '';
     if (!this.secs.notes.hidden) this._renderNotes(); else this.noteGrid.innerHTML = '';
     if (!this.secs.parts.hidden) this._renderKombi();
+    this._paintStart();
     this._alignHits(); // erst jetzt hat das Raster seine neue Breite
     this.updatePlayButton();
     this.onLayout();
@@ -724,7 +728,8 @@ export class Editor {
       const n = document.createElement('span');
       n.className = 'ed-num';
       placeStep(n, s);
-      n.title = posText(s / STEPS_PER_BEAT);
+      n.dataset.s = s;
+      n.title = `${posText(s / STEPS_PER_BEAT)} · Klick: ab hier anhören`;
       if (s % STEPS_PER_BEAT === 0) {
         const bar = Math.floor(s / STEPS_PER_BAR) + 1;
         const beat = (s % STEPS_PER_BAR) / STEPS_PER_BEAT + 1;
@@ -733,7 +738,48 @@ export class Editor {
       }
       head.appendChild(n);
     }
+    this._onRuler(head, (e) => { const n = e.target.closest('.ed-num'); return n && Number(n.dataset.s); });
     g.appendChild(head);
+  }
+
+  // ---------- Startpunkt: ab hier wird angehört ----------
+  // Ein Klick auf die Zahlen über dem Raster setzt ihn, wie im Lineal vom Song. Läuft der Baustein, springt er hin.
+  // Gespeichert wird er nicht, am Baustein ändert sich nichts.
+
+  // stepAt(e): Step unter der Maus oder null. Ziehen gehört weiterhin dem Kasten zum Auswählen.
+  _onRuler(el, stepAt) {
+    let down = null; // mousedown, denn pointerdown fängt _pressOutside schon ab
+    el.addEventListener('mousedown', (e) => { down = e.button === 0 && !e.shiftKey ? { x: e.clientX, y: e.clientY } : null; });
+    el.addEventListener('click', (e) => {
+      const at = down;
+      down = null;
+      if (!at || Math.hypot(e.clientX - at.x, e.clientY - at.y) > 4) return;
+      const s = stepAt(e);
+      if (s !== null) this._startHere(s, e.ctrlKey || e.altKey || e.metaKey);
+    });
+  }
+
+  // Rastet auf Beats ein, exact: auf einzelne Steps.
+  _startHere(s, exact) {
+    this.startAt = exact ? s : s - (s % STEPS_PER_BEAT);
+    this._paintStart();
+    this.updatePlayButton();
+    if (this.player.mode !== 'baustein' || this.player.bausteinId !== this.id) return;
+    this._keepProbe(() => this.player.jumpBaustein(this.startAt));
+  }
+
+  // Grüne Linie durch das Raster und die Reihen der Bausteine. Ganz am Anfang ist keine nötig.
+  _paintStart() {
+    for (const el of this.root.querySelectorAll('.ed-start')) el.remove();
+    const s = this.startAt;
+    if (!s) return;
+    const line = () => Object.assign(document.createElement('i'), { className: 'ed-start' });
+    for (const n of this.root.querySelectorAll(`.ed-num[data-s="${s}"]`)) n.prepend(line());
+    if (this.secs.parts.hidden) return;
+    const el = line();
+    el.style.left = (s / this.baustein.steps) * 100 + '%';
+    el.style.height = this.kbRuler.offsetHeight + this.kbLanes.offsetHeight + 'px';
+    this.kbRuler.append(el);
   }
 
   _renderDrums() {
@@ -1282,7 +1328,7 @@ export class Editor {
     const b = this.baustein, { id } = this;
     if (this.player.playing) return;
     await this.onChain();
-    if (this.baustein === b && this.chainOpen && !this.player.playing) this.player.playBaustein(id, true);
+    if (this.baustein === b && this.chainOpen && !this.player.playing) this.player.playBaustein(id, this.startAt, true);
     this.updatePlayButton();
   }
 
@@ -1301,10 +1347,15 @@ export class Editor {
     if (this.probe !== probe) return;
     this._drawChain();
     if (this.player.mode === 'baustein' && this.player.bausteinId === this.id) return;
-    probe.starting = true; // das Anhalten von dem, was vorher lief, beendet die Probe nicht
-    this.player.playBaustein(this.id);
-    probe.starting = false;
+    this._keepProbe(() => this.player.playBaustein(this.id, this.startAt));
     this.updatePlayButton();
+  }
+
+  // Neu anfangen hält erst an, was vorher lief. Das soll die Probe nicht beenden.
+  _keepProbe(play) {
+    if (this.probe) this.probe.starting = true;
+    play();
+    if (this.probe) this.probe.starting = false;
   }
 
   _endProbe() {
@@ -3444,7 +3495,8 @@ export class Editor {
 
   updatePlayButton() {
     const on = this.player.mode === 'baustein' && this.player.bausteinId === this.id;
-    this.playBtn.textContent = on ? '■ Stopp' : '► Anhören';
+    const beat = this.startAt / STEPS_PER_BEAT;
+    this.playBtn.textContent = on ? '■ Stopp' : beat ? `► Ab ${posText(beat)}` : '► Anhören';
     this.playBtn.classList.toggle('active', on);
     if (this.fx) this.fx.playBtn.textContent = this.playBtn.textContent;
   }
@@ -3488,7 +3540,7 @@ export class Editor {
       const bar = Math.floor(beat / BEATS_PER_BAR) + 1;
       n.textContent = isBar ? (beat === 0 ? `Takt ${bar}` : String(bar)) : `${bar}.${(beat % BEATS_PER_BAR) + 1}`;
       n.className = isBar ? 'bar' : 'beat';
-      n.title = posText(beat);
+      n.title = `${posText(beat)} · Klick: ab hier anhören`;
       n.style.left = (beat / lenBeats) * 100 + '%';
       this.kbRuler.appendChild(n);
     }
@@ -3551,6 +3603,7 @@ export class Editor {
     this.partsHide.hidden = b.children.length > 0;
     this._renderKombiTip();
     this._paintChildSel();
+    this._paintStart();
   }
 
   _renderKombiTip() {
@@ -3630,6 +3683,10 @@ export class Editor {
   }
 
   _bindKombi() {
+    this._onRuler(this.kbRuler, (e) => {
+      const r = this.kbRuler.getBoundingClientRect(), { steps } = this.baustein;
+      return Math.max(0, Math.min(steps - 1, Math.floor(((e.clientX - r.left) / r.width) * steps)));
+    });
     const L = this.kbLanes;
     this.placedAt = -Infinity;
     this.mouse = null; // { x, y } auf dem Bildschirm, solange die Maus über den Reihen steht
