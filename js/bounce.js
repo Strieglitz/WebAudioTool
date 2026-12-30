@@ -6,6 +6,7 @@
 
 import { Player } from './player.js';
 import { singersLoaded } from './singers.js';
+import { soloLoaded } from './solo.js';
 import { Sound, RING_SEC } from './sounds.js';
 
 const PIECE_SEC = 12;
@@ -17,6 +18,7 @@ const SILENT = 1e-4; // leiser zählt am Ende des Songs als Stille
 // Sonst { sides: [links, rechts], dry: dasselbe vor dem Kompressor, rate, seconds } oder { silent: true }, wenn gar nichts zu hören ist.
 export async function bounceSong(song, sound, { onProgress = () => {}, stopped = () => false } = {}) {
   await singersLoaded;
+  await soloLoaded;
   const live = sound.create().sampleRate;
   const rate = live === 48000 ? live : 44100;
   // Ausgerechnete Baukasten-Sounds passen nur zu ihrer Abtastrate.
