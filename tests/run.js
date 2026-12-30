@@ -13,7 +13,7 @@ import { listenIn } from './listen.js';
 
 const { values: opt } = parseArgs({ options: {
   browser: { type: 'string' }, // firefox oder chrome, fehlt = beide
-  only: { type: 'string' },    // nur Tests, deren Name diesen Text enthält
+  only: { type: 'string' },    // nur Tests, deren Name diesen Text enthält, mehrere mit | dazwischen
   root: { type: 'string', default: resolve(import.meta.dirname, '..') }, // anderer Stand des Tools
   shots: { type: 'string' },   // Ordner für Bilder von fehlgeschlagenen Tests
 } });
@@ -120,7 +120,7 @@ async function testBrowser(name, url, card) {
 }
 
 const names = opt.browser ? [opt.browser] : Object.keys(BROWSERS);
-const checks = Object.entries(CHECKS).filter(([name]) => !opt.only || name.includes(opt.only));
+const checks = Object.entries(CHECKS).filter(([name]) => !opt.only || opt.only.split('|').some((part) => name.includes(part)));
 if (names.some((n) => !BROWSERS[n])) throw new Error(`Unbekannter Browser. Es gibt: ${Object.keys(BROWSERS).join(', ')}`);
 if (!checks.length) throw new Error(`Kein Test heißt wie „${opt.only}“.`);
 

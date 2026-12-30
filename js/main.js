@@ -34,6 +34,7 @@ import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
 import { peakOf } from './dsp.js';
 import { bounceSong } from './bounce.js';
+import { Prints } from './prints.js';
 import { bausteinFeedback, onlyBaustein, songFeedback, soundFeedback } from './feedback.js';
 import { FeedbackPanel } from './feedback-panel.js';
 import { encodeWav } from './recorder.js';
@@ -53,6 +54,18 @@ const sound = new Sound();
 sound.setVolumes(song.volumes, song.muted);
 sound.tempo = song.tempo;
 const player = new Player(sound, song);
+// Bausteine mit Effekt-Kette rechnet er im Hintergrund aus, nach jeder Änderung neu.
+const prints = sound.prints = new Prints(sound);
+prints.first = () => editor.id;
+prints.look = () => (editor.chainOpen ? editor.id : null);
+prints.onPrint = (b) => {
+  timeline.requestDraw();
+  for (const canvas of library.querySelectorAll('.card-curve')) if (song.bausteine[canvas.closest('.card')?.dataset.id] === b) drawCard(canvas);
+  editor.printReady(b);
+};
+prints.onBusy = () => editor.printReady();
+let loadingSounds = 0; // solange noch Klang-Dateien fehlen, lohnt es sich nicht
+function syncPrints() { return loadingSounds ? Promise.resolve() : prints.sync(song); }
 // Klang-Datei geladen: ihre echte Kurve in den Bausteinen zeigen.
 sound.onLoaded = (id, buffer) => {
   rememberWave(id, buffer);
@@ -61,6 +74,7 @@ sound.onLoaded = (id, buffer) => {
   editor.paintLengths();
   timeline.requestDraw();
   for (const canvas of library.querySelectorAll('.card-curve')) drawCard(canvas);
+  syncPrints();
 };
 
 // ---------- Feedback-Export für Claude ----------
@@ -102,6 +116,7 @@ function changed() {
   along.render();
   updateTrackPlays();
   renderLibrary();
+  syncPrints();
   saveSoon();
 }
 
@@ -710,6 +725,7 @@ const editor = new Editor({
   onRecord: () => openRecorder(),
   onLayout: () => along.layout(),
   onShare: shareBaustein,
+  prints, onChain: syncPrints,
 });
 
 // ---------- Mithören: andere Bausteine beim Anhören mitlaufen lassen ----------
@@ -1165,9 +1181,10 @@ async function saveSlices({ name, tune, pieces, rate, steps, hits }) {
 // Klang-Dateien aller Sounds des offenen Songs laden.
 // Das Ergebnis ist fertig, sobald alle da sind.
 function loadSongSamples() {
+  loadingSounds++;
   return Promise.all(song.samples.filter((s) => !s.base && !s.kit && !sound.sampleBuffers[s.id]).map((s) => getSampleData(s.id)
     .then((bytes) => bytes && sound.loadSample(s.id, bytes, takeOf(s)))
-    .catch(() => { /* fehlt oder kaputt: bleibt still */ })));
+    .catch(() => { /* fehlt oder kaputt: bleibt still */ }))).then(() => { loadingSounds--; syncPrints(); });
 }
 
 // Einmalig: Sounds, die schon vor der Bibliothek in Songs geladen wurden, in die Bibliothek übernehmen.
@@ -1215,6 +1232,7 @@ async function retune() {
   const ids = await sound.setTempo(song.tempo);
   for (const id of ids) waves.delete(id);
   if (ids.length) renderSounds();
+  syncPrints();
 }
 
 function toggleSong() {
@@ -1249,7 +1267,7 @@ player.onStop = () => {
   kitPanel.playStopped();
   recPanel.playStopped();
   labPanel.playStopped();
-  editor.setPlayStep(-1);
+  editor.playStopped();
   along.setStep(null);
   updatePosition(timeline.cursorBeat);
   updateTransport();
@@ -2140,6 +2158,7 @@ const mixerPanel = document.getElementById('mixer-panel');
 
 function mixerChanged() {
   sound.setVolumes(song.volumes, song.muted);
+  syncPrints();
   saveSoon();
   markMixer();
 }

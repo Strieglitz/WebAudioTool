@@ -71,6 +71,7 @@ const sizeText = (z) => z && `Länge ${num(z.len)} Steps${z.fit ? ' gestaucht' :
 function bausteinText(song, id, name) {
   const b = song.bausteine[id];
   const lines = [`### ${name.baustein(id)} [${id}]`, list([lengthFull(b.steps), `Volume ${pct(b.volume)}`, b.fx && `Effekte: ${fxText(b.fx)}`]), ...curveText(b.fxCurves)];
+  if (b.chain) lines.push('Effekt-Kette über dem ganzen Baustein, der Reihe nach (dieselben Effekte wie im Sound-Labor, Stellen als Takt.Beat.Step in diesem Baustein):', ...chainLines(b.chain, (x) => stepPos((x / SPOTS) * b.steps)));
   const setting = (sound) => list([tuneText(b.tunes[sound]), b.soundVolumes[sound] !== undefined && `Volume ${pct(b.soundVolumes[sound])}`]);
   for (const { id: sound } of INSTRUMENTS) {
     const row = b.pattern[sound];
@@ -92,7 +93,7 @@ function bausteinText(song, id, name) {
   for (const c of [...b.children].sort((x, y) => x.start - y.start)) {
     if (song.bausteine[c.baustein]) lines.push(`- Baustein „${name.baustein(c.baustein)}“: ${list([`${pos(c.start)} → ${pos(c.start + placeBeats(song, c))}`, ...badgesOf(c)])}`);
   }
-  if (lines.length < 3 && !b.fxCurves) lines.push('- leer');
+  if (lines.length < 3 && !b.fxCurves && !b.chain) lines.push('- leer');
   return lines;
 }
 
@@ -117,6 +118,15 @@ function levelText(song, id) {
   return list([song.muted[id] && 'stumm im Mixer', (song.volumes[id] ?? 1) !== 1 && `im Mixer auf ${pct(song.volumes[id])}`]);
 }
 
+// Kette vom Sound-Labor oder über einem Baustein, ein Effekt pro Zeile. at(Stelle): wo das ist, als Text.
+function chainLines(chain, at) {
+  return chain.map((l, i) => {
+    const e = LAB_BY_ID[l.id], way = (points, value) => points.map(([x, v]) => `bei ${at(x)} = ${value(v)}`).join(', ');
+    return `- ${i + 1}. ${e.name}${l.off ? ' (ausgeschaltet)' : ''}: ${list([`${e.a[0]} ${knobValue(l, 'a')}`, !l.curveB && `${e.b[0]} ${knobValue(l, 'b')}`, l.part && `nur von ${at(l.part[0])} bis ${at(l.part[1])}`,
+      l.curve && `Verlauf von „${e.a[0]}“ (mal Regler): ${way(l.curve, pct)}`, l.curveB && `Verlauf von „${e.b[0]}“: ${way(l.curveB, (b) => knobValue({ ...l, b }, 'b'))}`])}`;
+  });
+}
+
 // Woraus ein Sound besteht, mit allen Reglern. s: Eintrag eines eigenen Sounds (siehe soundMeta) oder ein eingebauter.
 function recipe(s) {
   const lines = [];
@@ -130,11 +140,7 @@ function recipe(s) {
   } else if (s.lab) {
     const { from, chain, cut } = cleanLab(s.lab), at = (x) => pct(x / SPOTS);
     lines.push(`Aus dem Sound-Labor${from ? `, gemacht aus „${from}“` : ''}. Effekte der Reihe nach:`);
-    chain.forEach((l, i) => {
-      const e = LAB_BY_ID[l.id];
-      lines.push(`- ${i + 1}. ${e.name}${l.off ? ' (ausgeschaltet)' : ''}: ${list([`${e.a[0]} ${knobValue(l, 'a')}`, `${e.b[0]} ${knobValue(l, 'b')}`,
-        l.part && `nur von ${at(l.part[0])} bis ${at(l.part[1])} des Klangs`, l.curve && `Verlauf der Stärke über den Klang: ${l.curve.map(([x, v]) => `bei ${at(x)} = ${pct(v)}`).join(', ')}`])}`);
-    });
+    lines.push(...chainLines(chain, at));
     if (!chain.length) lines.push('- keine');
     if (cut) lines.push(`- Danach zugeschnitten: ${list([`von ${cut.from || 0} ms bis ${cut.to === undefined ? 'zum Ende' : `${cut.to} ms`}`, `Fade-in ${cut.fadeIn || 0} ms`, `Fade-out ${cut.fadeOut || 0} ms`])}`);
   } else if (s.fx || (!s.base && s.id.startsWith('smp_'))) {

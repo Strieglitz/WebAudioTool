@@ -1,10 +1,12 @@
 // Feld „Effekte“ am unteren Rand des Baustein-Editors, für den ganzen Baustein oder für einzelne Schläge und Töne.
-// Ganzer Baustein: ein Regler pro Effekt, oder statt des Reglers eine Kurve (immer nur eine groß zu sehen, siehe fx-curve.js). Ein Sound: eine Zeile mit Balken pro Effekt, die genau unter den Kästchen im Raster stehen.
+// Ein Sound: eine Zeile mit Balken pro Effekt, die genau unter den Kästchen im Raster stehen.
+// Ganzer Baustein: die Kette aus Karten wie im Sound-Labor (chain, siehe chain-view.js), darunter Volume. Die einfachen Regler von früher (LIVE_FX)
+// stehen nur noch da, wenn der Baustein sie schon benutzt. Er klingt damit weiter wie immer, bis man sie in die Kette übernimmt.
 // Volume steht nur beim ganzen Baustein und hat statt des Reglers immer das kleine Bild der Kurve.
 // Was sich ändert und wie es klingt, regelt der Editor.
 
 import { curveLane, miniCurve } from './fx-curve.js';
-import { CURVE_FX, LIVE_FX, cleanLiveFx, fxValue } from './live-fx.js';
+import { CURVE_FX, LIVE_FX, VOLUME, cleanLiveFx, fxValue } from './live-fx.js';
 import { resetButton } from './reset-button.js';
 import { placeStep } from './step-columns.js';
 
@@ -15,8 +17,9 @@ export const WHOLE = '*'; // Auswahl „Ganzer Baustein“
 // curves(), setCurve(key, points): Kurven des ganzen Bausteins. curve: welche groß offen ist (oder null), onCurve(key): eine andere öffnen.
 // listen(s): nach einer Änderung anspielen, möglichst an Step s. marked(id): hat dieser Bereich Effekte? empty(id): hat der Sound keine Schläge?
 // kind: Sorte des Sounds. more: Effekte, deren Zeile zusätzlich offen ist, onMore(key): eine dazunehmen.
+// chain: { el: Kette, shelf: Regal, onMove: die alten Regler in die Kette übernehmen }.
 // Gibt { el, scroller, cells, playBtn, paint } zurück.
-export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, curves, setCurve, curve, onCurve, setHit, kind, more, onMore, marked, empty, onScope, onPlay, onReset, onClose, listen }) {
+export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, curves, setCurve, curve, onCurve, setHit, kind, more, onMore, marked, empty, onScope, onPlay, onReset, onClose, listen, chain }) {
   const whole = scope === WHOLE;
   const el = document.createElement('div');
   el.className = 'tune-panel fx-panel';
@@ -26,8 +29,11 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
       <span class="fx-tools"><button class="btn small fx-play" type="button">► Anhören</button>
       <button class="btn small ghost fx-reset" type="button"></button>
       <button class="mini-btn fx-close" type="button" title="Schließen (Esc)" aria-label="Effekte schließen">✕</button></span></div>
-    <div class="fx-rows"></div>
+    <div class="fx-chain"></div>
     <div class="tune-scroll"></div>
+    <div class="fx-old kit-tip" hidden>Diese Regler sind von früher und klingen weiter wie immer. <button class="btn small" type="button">In die Kette übernehmen</button></div>
+    <div class="fx-rows"></div>
+    <div class="fx-shelf-place"></div>
     <div class="fx-more" hidden><span class="muted">Mehr Effekte</span></div>
     <div class="fx-hint muted"></div>`;
   const $ = (sel) => el.querySelector(sel);
@@ -48,7 +54,7 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     return btn;
   });
   reset.textContent = 'Effekte aus';
-  reset.title = whole ? 'Alle Effekte über dem ganzen Baustein ausschalten. Die an einzelnen Schlägen bleiben.' : 'Alle Effekte an den einzelnen Schlägen dieses Sounds ausschalten';
+  reset.title = whole ? 'Alle Effekte über dem ganzen Baustein wegnehmen. Die an einzelnen Schlägen bleiben.' : 'Alle Effekte an den einzelnen Schlägen dieses Sounds ausschalten';
 
   const labelOf = (effect) => {
     const label = document.createElement('span');
@@ -76,8 +82,13 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     $('.fx-more').appendChild(btn);
   }
 
+  const old = LIVE_FX.filter(({ key }) => whole && (get()?.[key] || curves()?.[key]));
+  if (whole) { $('.fx-chain').append(chain.el); $('.fx-shelf-place').append(chain.shelf); }
+  $('.fx-old').hidden = !old.length;
+  $('.fx-old button').addEventListener('click', () => chain.onMove());
+
   const sliders = [], cells = [];
-  for (const effect of whole ? CURVE_FX : lanes) {
+  for (const effect of whole ? [...old, VOLUME] : lanes) {
     const { key, both, rest } = effect;
     const row = document.createElement('div');
     row.style.setProperty('--fc', effect.color);
@@ -166,7 +177,6 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     scroller.appendChild(lane.el);
     cells.push(lane.cells);
   }
-  scroller.hidden = whole && !drawn;
 
   // Alles an den Baustein anpassen: Regler, Balken und welche Bereiche Effekte haben.
   function paint() {
@@ -214,5 +224,5 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
   reset.addEventListener('click', onReset);
   $('.fx-close').addEventListener('click', onClose);
   paint();
-  return { el, scroller, cells, playBtn, paint };
+  return { el, scroller, cells, playBtn, paint, vars };
 }

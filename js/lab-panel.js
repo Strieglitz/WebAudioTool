@@ -1,47 +1,25 @@
 // Fenster „Sound-Labor“: ein Sound hinein, Effekte zu einer Kette stapeln, als neuen Sound speichern. Gerechnet wird in lab-fx.js.
-// Links das Regal mit allen Effekten, rechts der Klang, die Kette und für einen Effekt sein Verlauf: wo im Sound er wirkt.
+// Links das Regal mit allen Effekten, rechts der Klang, die Kette und für einen Effekt sein Verlauf: wo im Sound er wirkt (siehe chain-view.js).
 // Gespeicherte Labor-Sounds öffnen mit ihrer Kette, jeder Regler lässt sich weiter ändern.
 
+import { ChainView, button, el } from './chain-view.js';
 import { PAD, cutGrips, drawCut } from './cut-grips.js';
 import { cleanCut } from './fx.js';
-import { curveLane, miniCurve } from './fx-curve.js';
-import { LAB_BY_ID, LAB_FX, LAB_PRESETS, LabRun, SPOTS, cleanLab, cutLab, knobValue, newLink, polished, randomChain } from './lab-fx.js';
+import { LAB_BY_ID, LAB_PRESETS, LabRun, cleanLab, cutLab, newLink, polished, randomChain } from './lab-fx.js';
 import { drawWave } from './preview.js';
 import { NAME_MAX, freeName } from './samples.js';
 import { SlicePanel } from './slice-panel.js';
 import { combineTunes } from './tune.js';
 
 const DRAFT = 'lab_draft';  // Kennung, unter der der Klang läuft, solange das Fenster offen ist
-const RAW_COLOR = '#4a5268', BEFORE_COLOR = '#8a93a8';
-const WAVE_H = 130, LANE_H = 96, SHELF_W = 72;
+const RAW_COLOR = '#4a5268';
+const WAVE_H = 130;
 const PEEK_SEC = 2.5;       // so viel vom Klang zeigen die kleinen Bilder im Regal
 const STEPS_PER_BAR = 16;
 const TEXT_KEYS = 'input:not([type=range]):not([type=checkbox]), select, textarea'; // hier gehört die Leertaste dem Feld
 const SLICES = 'slices';    // so heißt die Schleife mit den zerschnittenen Stücken
 const TONES = [[2, '½ Beat'], [4, '1 Beat'], [8, '2 Beats'], [16, '1 Takt']];
 
-// Wo wirkt der Effekt? Fertige Verläufe zum Anklicken, Stellen als Anteil vom Klang.
-const SHAPES = [
-  ['Erste Hälfte', 'Nur vorne', [[0, 1], [0.5, 1], [0.53, 0], [1, 0]]],
-  ['Zweite Hälfte', 'Nur hinten', [[0, 0], [0.47, 0], [0.5, 1], [1, 1]]],
-  ['Wird mehr', 'Von aus bis ganz stark', [[0, 0], [1, 1]]],
-  ['Wird weniger', 'Von ganz stark bis aus', [[0, 1], [1, 0]]],
-];
-const PARTS = [['Erste Hälfte', [0, SPOTS / 2]], ['Mitte', [SPOTS / 4, (SPOTS * 3) / 4]], ['Zweite Hälfte', [SPOTS / 2, SPOTS]]];
-
-const el = (tag, className = '', text = '') => {
-  const e = document.createElement(tag);
-  if (className) e.className = className;
-  if (text) e.textContent = text;
-  return e;
-};
-const button = (className, text, title, onClick) => {
-  const b = el('button', className, text);
-  b.type = 'button';
-  b.title = title;
-  b.addEventListener('click', onClick);
-  return b;
-};
 const seconds = (sec) => sec.toFixed(1).replace('.', ',') + ' s';
 
 export class LabPanel {
@@ -57,7 +35,7 @@ export class LabPanel {
       const r = dialog.getBoundingClientRect();
       if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close();
     });
-    window.addEventListener('resize', () => { if (dialog.open && this.stages) { this._draw(); this._drawChain(); this._openLane(); this.slices?.draw(); } });
+    window.addEventListener('resize', () => { if (dialog.open && this.stages) { this._draw(); this.view.drawCards(); this.view.openLane(); this.slices?.draw(); } });
   }
 
   // key: Sound oder Baustein, der hinein soll. Fehlt er, geht es mit dem Angefangenen weiter.
@@ -79,7 +57,7 @@ export class LabPanel {
 
   _enter(src, chain, meta = undefined, cut = undefined) {
     this._silence();
-    Object.assign(this, { src, chain, cut, meta, history: [], stages: null, full: null, out: null, lane: null, ghost: null, saving: false, slices: null });
+    Object.assign(this, { src, chain, cut, meta, history: [], stages: null, full: null, out: null, ghost: null, saving: false, slices: null });
     this.saved = { chain, cut };
     this.opened = JSON.stringify(this.saved);
     this.run = new LabRun(src.raw, this.getTempo());
@@ -172,7 +150,12 @@ export class LabPanel {
     $('h2').textContent = meta ? `Sound-Labor: „${meta.name}“ ändern` : 'Sound-Labor';
     $('.kit-close').addEventListener('click', () => dialog.close());
     this._buildSource();
-    this._buildShelf();
+    this.view = new ChainView({ box: $('.lab-chain'), lane: $('.lab-lane'), host: {
+      chain: () => this.chain, set: (chain) => { this.ghost = null; this._set(chain); }, tweak: (i, change) => this._tweak(i, change), commit: () => this._commit(),
+      try: (id) => this._try(id), hover: (id) => this._showGhost(id),
+      wave: (i) => { const d = this.stages?.[i]?.sides[0]; return d && { data: d, length: d.length }; },
+    } });
+    this.view.buildShelf($('.lab-shelf'));
 
     $('.lab-play').addEventListener('click', () => this._play());
     $('.lab-wave canvas').addEventListener('click', () => this._play());
@@ -209,7 +192,6 @@ export class LabPanel {
     start('Zufall', 'Eine zufällige Kette. Einfach öfter klicken, bis etwas Gutes kommt.', randomChain);
     this.undoBtn = button('btn small', '↶ Zurück', 'Letzte Änderung zurücknehmen (Strg+Z)', () => this._undo());
     $('.kit-starts').append(this.undoBtn);
-    this._listenChain($('.lab-chain'));
 
     $('.kit-name').value = meta ? meta.name : freeName(`Labor-${src.name}`.slice(0, NAME_MAX));
     const b = this.getBaustein(), offer = !!b && !(meta && b.instruments.includes(meta.id)) && src.key !== `baustein:${b.id}`;
@@ -263,33 +245,6 @@ export class LabPanel {
     }
   }
 
-  _buildShelf() {
-    const shelf = this.$('.lab-shelf');
-    let group = '';
-    this.shelf = LAB_FX.map((e) => {
-      if (e.group !== group) shelf.append(el('h4', '', group = e.group));
-      const row = el('div', 'lab-fx');
-      row.dataset.id = e.id;
-      row.draggable = true;
-      row.style.setProperty('--kc', e.color);
-      const add = button('lab-add', '', 'An die Kette hängen. Oder an eine Stelle in der Kette ziehen', () => this._add(e.id));
-      const name = el('strong', '', e.name);
-      add.append(name, el('small', '', e.tip));
-      if (e.isNew) name.after(el('span', 'lab-new', 'neu'));
-      const canvas = el('canvas');
-      canvas.addEventListener('click', () => this._add(e.id));
-      const listen = button('lab-try', '►', 'Probehören, ohne ihn zu nehmen', () => this._try(e.id));
-      listen.setAttribute('aria-label', `${e.name} probehören`);
-      row.append(listen, add, canvas);
-      row.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons) this._showGhost(e.id); });
-      row.addEventListener('pointerleave', () => this._showGhost(null));
-      row.addEventListener('dragstart', (ev) => { this.dragged = { id: e.id }; ev.dataTransfer.setData('text/plain', e.name); ev.dataTransfer.effectAllowed = 'copy'; });
-      row.addEventListener('dragend', () => this._dropDone());
-      shelf.append(row);
-      return { e, canvas };
-    });
-  }
-
   // ---------- Kette ----------
 
   // Neue Kette, als eigener Schritt für „Zurück“.
@@ -299,11 +254,6 @@ export class LabPanel {
     this.saved = { chain, cut: this.cut };
     this._chainChanged();
     this._hear();
-  }
-
-  _add(id, at = this.chain.length) {
-    this.ghost = null;
-    this._set([...this.chain.slice(0, at), newLink(id), ...this.chain.slice(at)]);
   }
 
   _undo() {
@@ -317,7 +267,7 @@ export class LabPanel {
   // Ein Glied ändern, während noch gezogen wird. Nach dem Loslassen kommt _commit().
   _tweak(i, change) {
     this.chain = this.chain.map((l, k) => (k === i ? { ...l, ...change } : l));
-    this._markCards();
+    this.view.mark();
     this._render();
   }
 
@@ -392,195 +342,9 @@ export class LabPanel {
   }
 
   _chainChanged() {
-    const box = this.$('.lab-chain');
-    if (this.lane !== null && !this.chain[this.lane]) this.lane = null;
     this.undoBtn.disabled = !this.history.length;
-    box.replaceChildren(...this.chain.map((l, i) => this._card(l, i)));
-    if (!this.chain.length) box.append(el('p', 'lab-empty', 'Noch kein Effekt. Klick im Regal auf einen Namen oder zieh ihn hierher.'));
-    this._openLane();
-    this._markCards();
+    this.view.render();
     this._render();
-  }
-
-  _card(link, i) {
-    const e = LAB_BY_ID[link.id];
-    const card = el('section', 'kit-group lab-card');
-    card.dataset.i = i;
-    card.classList.toggle('off', !!link.off);
-    card.style.setProperty('--kc', e.color);
-    const head = el('div', 'kit-group-head');
-    head.draggable = true;
-    head.title = 'Ziehen, um die Reihenfolge zu ändern';
-    const sw = el('input');
-    sw.type = 'checkbox';
-    sw.checked = !link.off;
-    sw.setAttribute('aria-label', `${e.name} an oder aus`);
-    sw.addEventListener('change', () => this._set(this.chain.map((l, k) => (k === i ? { ...l, off: sw.checked ? undefined : 1 } : l))));
-    head.append(sw, el('strong', '', `${i + 1}. ${e.name}`));
-    const view = el('div', 'lab-mini');
-    view.append(el('canvas'));
-    card.append(head, view);
-    for (const key of ['a', 'b']) {
-      const row = el('label', 'kit-knob'), value = el('output', '', knobValue(link, key)), input = el('input');
-      input.type = 'range';
-      [input.min, input.max, input.value] = ['0', key === 'a' && e.id === 'pitch' ? '24' : '100', '0'];
-      const scale = Number(input.max);
-      input.value = String(Math.round(link[key] * scale));
-      input.setAttribute('aria-label', `${e.name}: ${e[key][0]}`);
-      input.addEventListener('input', () => {
-        const v = Number(input.value) / scale;
-        this._tweak(i, { [key]: v });
-        value.textContent = knobValue(this.chain[i], key);
-        input.setAttribute('aria-valuetext', value.textContent);
-      });
-      input.addEventListener('change', () => this._commit());
-      input.addEventListener('dblclick', () => { input.value = String(Math.round(e[key][1] * scale)); input.dispatchEvent(new Event('input')); this._commit(); });
-      input.addEventListener('pointerup', () => input.blur()); // damit die Leertaste wieder abspielt
-      row.title = 'Doppelklick: zurück auf den Startwert';
-      row.append(el('span', '', e[key][0]), value, input);
-      card.append(row);
-    }
-    const where = button('btn small ghost lab-where', '', 'Nur einen Teil vom Sound treffen', () => { this.lane = this.lane === i ? null : i; this._openLane(); this._drawChain(); });
-    card.append(where);
-    const tools = el('div', 'lab-tools');
-    const tool = (text, title, off, chain) => {
-      const b = button('mini-btn', text, title, () => this._set(chain()));
-      b.setAttribute('aria-label', `${e.name}: ${title}`);
-      b.disabled = off;
-      tools.append(b);
-    };
-    const { chain } = this, without = () => chain.filter((_, k) => k !== i);
-    const move = (to) => () => { const rest = without(); rest.splice(to, 0, link); return rest; };
-    tool('←', 'Nach links', !i, move(i - 1));
-    tool('→', 'Nach rechts', i === chain.length - 1, move(i + 1));
-    tool('⧉', 'Noch einmal dahinter', false, () => [...chain.slice(0, i + 1), { ...link }, ...chain.slice(i + 1)]);
-    tool('✕', 'Entfernen', false, without);
-    card.append(tools);
-    return card;
-  }
-
-  // Ziehen: aus dem Regal an eine Stelle oder innerhalb der Kette.
-  _listenChain(box) {
-    const clear = () => { for (const x of box.querySelectorAll('.before, .after')) x.classList.remove('before', 'after'); box.classList.remove('over'); };
-    this._dropDone = () => { this.dragged = null; clear(); box.querySelector('.dragging')?.classList.remove('dragging'); };
-    const spot = (e) => {
-      const card = e.target.closest?.('.lab-card');
-      if (!card) return { at: this.chain.length };
-      const r = card.getBoundingClientRect(), late = e.clientX > r.left + r.width / 2;
-      return { card, late, at: Number(card.dataset.i) + late };
-    };
-    box.addEventListener('dragstart', (e) => {
-      const card = (e.target.closest ? e.target : e.target.parentElement)?.closest('.lab-card');
-      if (!card) return;
-      this.dragged = { i: Number(card.dataset.i) };
-      e.dataTransfer.setData('text/plain', card.querySelector('strong').textContent); // ohne Inhalt fängt Firefox nicht an zu ziehen
-      e.dataTransfer.effectAllowed = 'move';
-      setTimeout(() => card.classList.add('dragging'));
-    });
-    box.addEventListener('dragend', () => this._dropDone());
-    box.addEventListener('dragover', (e) => {
-      if (!this.dragged) return;
-      e.preventDefault();
-      clear();
-      const { card, late } = spot(e);
-      if (card) card.classList.add(late ? 'after' : 'before'); else box.classList.add('over');
-    });
-    box.addEventListener('dragleave', (e) => { if (!box.contains(e.relatedTarget)) clear(); });
-    box.addEventListener('drop', (e) => {
-      const { dragged } = this;
-      if (!dragged) return;
-      e.preventDefault();
-      const { at } = spot(e);
-      this._dropDone();
-      if (dragged.id) { this._add(dragged.id, at); return; }
-      const { i } = dragged;
-      if (at === i || at === i + 1) return;
-      const chain = this.chain.filter((_, k) => k !== i);
-      chain.splice(at > i ? at - 1 : at, 0, this.chain[i]);
-      this._set(chain);
-    });
-  }
-
-  // ---------- Verlauf: wo im Sound wirkt der Effekt? ----------
-
-  _openLane() {
-    const box = this.$('.lab-lane'), i = this.lane, link = this.chain[i];
-    box.hidden = !link;
-    box.replaceChildren();
-    this.laneView = null;
-    if (!link) return;
-    const e = LAB_BY_ID[link.id];
-    box.style.setProperty('--kc', e.color);
-    const head = el('div', 'kit-starts');
-    head.append(el('strong', '', `Wo wirkt ${i + 1}. ${e.name}?`));
-    const view = el('div', 'lab-lane-view'), canvas = el('canvas');
-    view.append(canvas);
-    if (e.cuts) this._partLane(head, view, i);
-    else {
-      const lane = curveLane({
-        effect: { key: 'lab', color: e.color }, steps: SPOTS, vars: {}, shapes: SHAPES, plain: true,
-        get: () => this.chain[i]?.curve || null, start: () => 1,
-        set: (curve) => { this._tweak(i, { curve: curve ? cleanLab({ chain: [{ ...link, curve }] }).chain[0].curve : undefined }); lane.paint(); if (!curve) this._commit(); },
-        done: () => this._commit(),
-      });
-      const side = lane.el.querySelector('.fx-curve-side');
-      side.querySelector('.fx-curve-del').textContent = 'Ganzer Sound';
-      head.append(...side.children);
-      side.remove();
-      view.append(lane.el);
-    }
-    head.append(button('btn small ghost lab-lane-close', '✕', 'Verlauf zuklappen', () => { this.lane = null; this._openLane(); this._drawChain(); }));
-    box.append(head, view, el('p', 'kit-tip', e.cuts
-      ? 'Grüne Griffe ziehen: Nur das Stück dazwischen ändert sich. Wird es länger oder kürzer, rückt der Rest nach.'
-      : 'Oben wirkt der Effekt so stark wie sein Regler, unten gar nicht. Klicken setzt einen Punkt, Ziehen malt, Doppelklick löscht einen Punkt.'));
-    this.laneView = canvas;
-    this._drawLane();
-  }
-
-  _partLane(head, view, i) {
-    const part = () => this.chain[i]?.part || [0, SPOTS];
-    const place = () => {
-      const [from, to] = part();
-      grips[0].style.left = `${(from / SPOTS) * 100}%`;
-      grips[1].style.left = `${(to / SPOTS) * 100}%`;
-      shade.style.cssText = `left: ${(from / SPOTS) * 100}%; right: ${100 - (to / SPOTS) * 100}%`;
-      grips.forEach((g, k) => { g.setAttribute('aria-valuenow', part()[k]); });
-    };
-    const set = (from, to) => {
-      const whole = from <= 0 && to >= SPOTS;
-      this._tweak(i, { part: whole ? undefined : [Math.max(0, from), Math.min(SPOTS, to)] });
-      place();
-    };
-    for (const [name, [from, to]] of PARTS) head.append(button('btn small ghost', name, 'Nur dieses Stück', () => { set(from, to); this._commit(); }));
-    head.append(button('btn small ghost', 'Ganzer Sound', 'Überall', () => { set(0, SPOTS); this._commit(); }));
-    const shade = el('div', 'lab-part');
-    const grips = ['start', 'end'].map((side, k) => {
-      const grip = el('div', `kit-grip ${side}`);
-      grip.tabIndex = 0;
-      grip.setAttribute('role', 'slider');
-      grip.setAttribute('aria-label', k ? 'Ende vom Stück' : 'Anfang vom Stück');
-      grip.setAttribute('aria-valuemin', '0');
-      grip.setAttribute('aria-valuemax', SPOTS);
-      const move = (to) => {
-        const now = part(), at = Math.round(to);
-        if (k) set(now[0], Math.max(now[0] + 1, Math.min(SPOTS, at))); else set(Math.max(0, Math.min(now[1] - 1, at)), now[1]);
-      };
-      let held = false;
-      grip.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); grip.focus(); grip.setPointerCapture(e.pointerId); held = true; });
-      grip.addEventListener('pointermove', (e) => { if (held) { const r = view.getBoundingClientRect(); move(((e.clientX - r.left) / r.width) * SPOTS); } });
-      const drop = () => { if (held) { held = false; this._commit(); } };
-      grip.addEventListener('pointerup', drop);
-      grip.addEventListener('pointercancel', drop);
-      grip.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-        e.preventDefault();
-        move(part()[k] + (e.key === 'ArrowLeft' ? -1 : 1));
-        this._commit();
-      });
-      return grip;
-    });
-    view.append(shade, ...grips);
-    place();
   }
 
   // ---------- Rechnen ----------
@@ -599,8 +363,8 @@ export class LabPanel {
       this.full = run.finish(stages.at(-1));
       this._trim();
       this._draw();
-      this._drawChain();
-      this._drawLane();
+      this.view.drawCards();
+      this.view.drawLane();
       this._drawShelf();
       return true;
     })().catch((err) => { console.error(err); return false; });
@@ -743,45 +507,14 @@ export class LabPanel {
     $('.lab-plain').disabled = !this.chain.length && !this.cut;
   }
 
-  _drawChain() {
-    this._markCards();
-    if (!this.stages) return;
-    this.$('.lab-chain').querySelectorAll('.lab-card').forEach((card, i) => {
-      const link = this.chain[i], e = LAB_BY_ID[link.id], view = card.querySelector('.lab-mini');
-      if (!this.stages[i + 1]) return; // gerade erst dazugekommen, wird noch gerechnet
-      drawWave(view.querySelector('canvas'), this.stages[i + 1].sides[0], e.color, { w: view.clientWidth, h: 32, peak: 1 });
-      view.querySelector('svg')?.remove();
-      if (link.curve) view.append(miniCurve({}, link.curve));
-    });
-  }
-
-  // Was an den Karten steht, sofort und nicht erst, wenn der Klang gerechnet ist.
-  _markCards() {
-    this.$('.lab-chain').querySelectorAll('.lab-card').forEach((card, i) => {
-      const link = this.chain[i];
-      const where = card.querySelector('.lab-where'), some = link.curve || link.part;
-      where.textContent = some ? 'Wirkt: nur zum Teil' : 'Wirkt: ganzer Sound';
-      where.classList.toggle('some', !!some);
-      where.setAttribute('aria-expanded', String(this.lane === i));
-      card.classList.toggle('picked', this.lane === i);
-    });
-  }
-
-  _drawLane() {
-    const canvas = this.laneView, stage = this.stages?.[this.lane];
-    if (canvas && stage) drawWave(canvas, stage.sides[0], BEFORE_COLOR, { w: canvas.parentNode.clientWidth, h: LANE_H, peak: 1 });
-  }
-
   // Die kleinen Bilder im Regal, eins nach dem anderen, damit nichts ruckelt.
   _drawShelf() {
-    const { run, stages } = this, rest = [...this.shelf], stage = stages.at(-1);
+    const { run, stages } = this, rest = [...this.view.shelf], stage = stages.at(-1);
     clearTimeout(this.shelfTimer);
     const next = () => {
       if (this.run !== run || this.stages !== stages || !rest.length) return;
-      const { e, canvas } = rest.shift(), after = run.peek(stage, newLink(e.id), PEEK_SEC).sides[0];
-      const before = stage.sides[0].subarray(0, Math.round(PEEK_SEC * run.rate)), size = { w: SHELF_W, h: 30, length: Math.max(before.length, after.length), peak: 1 };
-      drawWave(canvas, before, RAW_COLOR, size);
-      drawWave(canvas, after, e.color, { ...size, keep: true });
+      const one = rest.shift();
+      this.view.drawPeek(one, stage.sides[0].subarray(0, Math.round(PEEK_SEC * run.rate)), run.peek(stage, newLink(one.e.id), PEEK_SEC).sides[0]);
       this.shelfTimer = setTimeout(next, 10);
     };
     this.shelfTimer = setTimeout(next, 250);

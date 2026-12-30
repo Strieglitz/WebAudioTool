@@ -28,7 +28,7 @@ export function valueOf({ both }, level) {
 }
 
 // Beschriftung am Rand: [[Wert, Text], …], von oben nach unten.
-export const marksOf = ({ both, rest }) => (both ? [[1, both[1]], [0, 'aus'], [-1, both[0]]] : rest ? [[1, '100 %'], [0, 'still']] : [[1, 'viel'], [0, 'aus']]);
+export const marksOf = ({ both, rest, marks }) => (marks ? marks : both ? [[1, both[1]], [0, 'aus'], [-1, both[0]]] : rest ? [[1, '100 %'], [0, 'still']] : [[1, 'viel'], [0, 'aus']]);
 
 // Kleines Bild der Kurve, so breit und hoch wie sein Platz.
 export function miniCurve(effect, points) {
@@ -46,7 +46,7 @@ function drawn(effect, line, left, right, zero) {
   ];
 }
 
-// effect: Eintrag aus CURVE_FX. get(): Punkte oder null. start(): fester Wert, solange es keine Kurve gibt.
+// effect: Eintrag aus CURVE_FX, oder eigene Beschriftung mit marks (siehe marksOf) und show(Wert). get(): Punkte oder null. start(): fester Wert, solange es keine Kurve gibt.
 // set(points): Kurve ändern, null = löschen. done(step): fertig gezogen, step = wo.
 // shapes: Knöpfe mit fertigen Kurven, Punkte darin auch als [Anteil der Länge, Wert]. plain: Spalten ohne Takte, für das Labor.
 // Gibt { el, cells, paint } zurück.
@@ -151,7 +151,7 @@ export function curveLane({ effect, steps, vars, get, start, set, done, shapes =
   };
   const showTip = (step, v) => {
     tip.hidden = false;
-    tip.textContent = fxValue(effect, v);
+    tip.textContent = effect.show ? effect.show(v) : fxValue(effect, v);
     const x = toX(step), y = toY(v);
     tip.style.left = Math.max(48, Math.min(edges.at(-1) - 48, x)) + 'px';
     tip.style.top = (y < 34 ? y + 12 : y - 30) + 'px';

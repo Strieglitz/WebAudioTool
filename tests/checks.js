@@ -132,6 +132,21 @@ async function saved(page) {
 }
 const savedBaustein = async (page) => Object.values((await saved(page)).bausteine).at(-1);
 
+// Dem neuesten Baustein die einfachen Effekt-Regler geben, die es für ganze Bausteine früher gab, und ihn wieder öffnen.
+// In alten Songs stehen sie noch und müssen klingen wie immer.
+async function withOldFx(page, fx, fxCurves) {
+  await saved(page);
+  await page.evaluate((fx, fxCurves) => {
+    const key = `webaudiotool.song.${JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current}`, song = JSON.parse(localStorage.getItem(key));
+    Object.assign(Object.values(song.bausteine).at(-1), { fx, fxCurves });
+    localStorage.setItem(key, JSON.stringify(song));
+  }, fx, fxCurves);
+  await page.reload();
+  await page.waitForSelector('#library .card[data-id]');
+  await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
+  await scrolled(page);
+}
+
 // „Für Claude“: öffnen und warten, bis alles vermessen ist.
 async function openFeedback(page, open) {
   await open();
@@ -1626,7 +1641,7 @@ export const CHECKS = {
     await check('.tune-hit:not(.tune-whole)', 128);
     await page.click('.ed-fx');
     await scrolled(page);
-    await page.click('[data-fx="filter"] .fx-curve-btn');
+    await page.click('[data-fx="volume"] .fx-curve-btn');
     await check('.fx-curve-cell', 128);
 
     // Mithören darüber richtet sich nach denselben Spalten.
@@ -4092,11 +4107,13 @@ export const CHECKS = {
     // Ganzer Baustein. Andere Effekte bleiben, und die Leertaste spielt danach weiter ab.
     await synthBaustein(page, 'Acid');
     await page.click('.ed-notes .ed-row:nth-child(5) .cell:nth-child(4)');
+    await withOldFx(page, { room: 0.5, filter: 0.3, echo: 0.3 });
     await page.click('.ed-fx');
     await scrolled(page);
-    await page.click('[data-fx="room"] input');
-    await check('.fx-row[data-fx="filter"]', '0');
-    await check('.fx-row[data-fx="echo"]', '0');
+    for (const key of ['filter', 'echo']) {
+      await page.click(`.fx-row[data-fx="${key}"] .knob-reset`);
+      await check(`.fx-row[data-fx="${key}"]`, '0');
+    }
     assert.deepEqual((await savedBaustein(page)).fx, { room: 0.5 });
     await quiet(page, 'nach dem Zurückstellen');
     await hears(page, 'Leertaste', () => page.keyboard.press('Space'));
@@ -5013,7 +5030,8 @@ export const CHECKS = {
     const plain = await saved();
     assert.ok(!('fx' in plain) && !('hitFx' in plain) && !('fx' in plain.notes[0]), 'ohne Effekte darf nichts davon im Song stehen');
 
-    // Ganzer Baustein: Hall in die Mitte ziehen.
+    // Ganzer Baustein, noch mit den Reglern von früher: Hall in die Mitte ziehen.
+    await withOldFx(page, { room: 0.2 });
     await page.click('.ed-fx');
     await scrolled(page);
     await hears(page, 'Hall einstellen', () => page.click('[data-fx="room"] input'));
@@ -5076,6 +5094,7 @@ export const CHECKS = {
     }
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     await page.click('.ed-notes .ed-row:nth-child(5) .cell:nth-child(10)');
+    await withOldFx(page, { room: 0.01, filter: 0.01 }); // so gut wie aus: die Regler von früher, noch ohne Kurve
     await page.click('.ed-fx');
     await page.click('[data-fx="room"] .fx-curve-btn');
     await scrolled(page);
@@ -5180,7 +5199,7 @@ export const CHECKS = {
     await hit('Kick');
     await page.click('.ed-fx');
     await scrolled(page);
-    await page.click('[data-fx="filter"] .fx-curve-btn');
+    await page.click('[data-fx="volume"] .fx-curve-btn');
     await press(page, 'Rauf', '.fx-curve-side');
 
     // 5,3 Sekunden, auf ganze Beats aufgerundet. Der Text kommt einmal, der Kick füllt die neue Länge, die Kurve geht bis ans Ende.
@@ -5195,7 +5214,7 @@ export const CHECKS = {
     assert.deepEqual(hits(b.pattern[id]), [0], 'der Text fängt mehrmals an');
     const kick = Object.keys(b.pattern).find((k) => k !== id && b.pattern[k].some((v) => v));
     assert.deepEqual(hits(b.pattern[kick]), Array.from({ length: Math.ceil(steps / old.steps) }, (_, i) => i * old.steps));
-    assert.equal(b.fxCurves.filter.at(-1)[0], steps, 'die Kurve geht nicht über das ganze Audio');
+    assert.equal(b.fxCurves.volume.at(-1)[0], steps, 'die Kurve geht nicht über das ganze Audio');
     const [grid, curve] = await page.evaluate(() => ['.ed-drums .ed-row:nth-last-child(2) .cell', '.fx-curve-cell'].map((sel) => [...document.querySelectorAll(sel)].at(-1).getBoundingClientRect().right));
     assert.ok(Math.abs(grid - curve) < 2, `die Kurve endet nicht unter dem Raster: ${curve} statt ${grid}`);
     const chosen = () => page.$eval('.ed-len select', (el) => el.selectedOptions[0].text);
@@ -5342,6 +5361,7 @@ export const CHECKS = {
     await scrolled(page);
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     assert.deepEqual(await rows(), [], 'ohne Effekte darf nichts da stehen');
+    await withOldFx(page, { echo: 0.2, filter: 0.2 });
     await page.click('.ed-fx');
     await scrolled(page);
     await page.click('[data-fx="echo"] input');
@@ -5374,6 +5394,268 @@ export const CHECKS = {
     await page.click('.fx-reset');
     await page.click('.fx-close');
     assert.deepEqual(await rows(), []);
+  },
+
+  // ---------- Effekt-Kette über einem Baustein ----------
+
+  'Effekt-Kette im Baustein: probehören, dazunehmen, umsortieren, zurück': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    for (const name of ['Kick', 'Acid']) {
+      await page.click('.ed-add-btn');
+      await press(page, name, '.ed-adds');
+      await scrolled(page);
+    }
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    await page.click('.ed-notes .ed-row:nth-child(5) .cell:nth-child(6)');
+    await quiet(page, 'nach dem Setzen');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    const names = () => page.$$eval('.fx-panel .lab-card strong', (all) => all.map((x) => x.textContent));
+    const chain = async () => (await savedBaustein(page)).chain?.map((l) => l.id);
+    const wanted = await page.evaluate(async () => (await import('./js/lab-fx.js')).LAB_FX.map((e) => e.id));
+    assert.deepEqual(await page.$$eval('.fx-panel .lab-fx', (all) => all.map((x) => x.dataset.id)), wanted, 'im Baustein fehlen Effekte aus dem Labor');
+    await page.waitForFunction(() => { const c = document.querySelector('.fx-panel .lab-fx[data-id=vinyl] canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v); }); // das letzte Bild im Regal
+
+    // Probehören läuft durch, ohne dass etwas im Song landet. Ein zweiter Klick beendet es.
+    await hears(page, 'Echo zur Probe', () => page.click('.fx-panel .lab-fx[data-id=echo] .lab-try'));
+    assert.match(await text(page, '.lab-trial'), /Probe: Echo/);
+    assert.equal(await chain(), undefined, 'Probehören darf nichts speichern');
+    await page.click('.fx-panel .lab-fx[data-id=vowel] .lab-try'); // gleich der nächste
+    await page.waitForFunction(() => /Probe: Vokal/.test(document.querySelector('.lab-trial')?.textContent));
+    await page.click('.fx-panel .lab-fx[data-id=vowel] .lab-try');
+    assert.equal(await page.$('.lab-trial'), null);
+    await quiet(page, 'nach der Probe');
+    assert.equal(await text(page, '.ed-play'), '► Anhören');
+
+    await page.click('.fx-panel .lab-fx[data-id=echo] .lab-try');
+    await press(page, 'Dazunehmen', '.lab-trial');
+    assert.deepEqual(await names(), ['1. Echo']);
+    await page.click('.ed-play');
+    await quiet(page, 'nach dem Anhalten');
+    await hears(page, 'Verzerrung dazu', () => page.click('.fx-panel .lab-fx[data-id=drive] .lab-add'));
+    assert.deepEqual(await chain(), ['echo', 'drive']);
+    await page.click('.fx-panel .lab-card:nth-child(2) [title="Nach links"]');
+    assert.deepEqual(await chain(), ['drive', 'echo']);
+    await page.click('.fx-panel .lab-card:nth-child(1) [title="Entfernen"]');
+    assert.deepEqual(await chain(), ['echo']);
+    await ctrl(page, 'z');
+    await page.waitForFunction(() => document.querySelectorAll('.fx-panel .lab-card').length === 2);
+    assert.deepEqual(await chain(), ['drive', 'echo'], 'Strg+Z holt den Effekt nicht zurück');
+
+    // Zu: Oben steht, was darüber liegt. Nach dem Neuladen auch, und es klingt.
+    await page.click('.fx-close');
+    const rows = () => page.$$eval('.ed-fxview-row', (all) => all.map((r) => r.querySelector('.ed-fxview-label').textContent));
+    assert.deepEqual(await rows(), ['1. Verzerrung60 %', '2. Echo50 %']);
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id]');
+    await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
+    await scrolled(page);
+    assert.deepEqual(await rows(), ['1. Verzerrung60 %', '2. Echo50 %']);
+    await hears(page, 'mit Kette', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+    await quiet(page, 'Stopp hält auch den fertigen Klang an');
+
+    // Alles weg.
+    await page.click('.ed-fxview-row');
+    await page.click('.fx-reset');
+    assert.equal(await chain(), undefined);
+    assert.deepEqual(await names(), []);
+  },
+
+  'Effekt-Kette im Baustein: Kurven für beide Regler und nur ein Stück': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    for (const n of [2, 6, 10, 14]) await page.click(`.ed-drums .ed-row:nth-child(2) .cell:nth-child(${n})`);
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await page.click('.fx-panel .lab-fx[data-id=room] .lab-add');
+    await page.click('.lab-card .lab-curve[data-key=b]');
+    assert.equal((await savedBaustein(page)).chain[0].curveB, undefined, 'nur Öffnen darf noch nichts ändern');
+    await press(page, 'Rauf', '.fx-panel .lab-lane');
+    assert.deepEqual((await savedBaustein(page)).chain[0].curveB, [[0, 0], [64, 1]]);
+    assert.ok(await page.$eval('.lab-card [data-key=b] input', (el) => !el.offsetParent), 'mit Kurve steht dort ihr Bild statt des Reglers');
+
+    // Die Kurve steht genau unter dem Raster, und ein Punkt rastet auf Steps ein.
+    const cell = await (await page.$('.ed-drums .ed-row:nth-child(2) .cell:nth-child(6)')).boundingBox();
+    await page.$eval('.fx-panel .fx-curve', (el) => el.scrollIntoView({ block: 'nearest' }));
+    await scrolled(page);
+    const spot = await (await page.$('.fx-panel .fx-curve-cell:nth-of-type(5)')).boundingBox(), plot = await (await page.$('.fx-panel .fx-curve-plot')).boundingBox();
+    assert.ok(Math.abs(plot.x - (await (await page.$('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)')).boundingBox()).x) < 2 && spot, 'die Kurve steht nicht unter dem Raster');
+    await page.mouse.click(cell.x, plot.y + plot.height * 0.1);
+    const points = (await savedBaustein(page)).chain[0].curveB;
+    assert.equal(points.length, 3);
+    assert.equal(points[1][0], 16, 'der Punkt sitzt nicht auf Beat 2');
+
+    // Die Stärke hat ihre eigene Kurve, beide bleiben.
+    await page.click('.lab-card .lab-curve[data-key=a]');
+    await press(page, 'Wird mehr', '.fx-panel .lab-lane');
+    const { curve, curveB } = (await savedBaustein(page)).chain[0];
+    assert.deepEqual([curve, curveB.length], [[[0, 0], [64, 1]], 3]);
+    await press(page, 'Ganzer Baustein', '.fx-panel .lab-lane');
+    assert.equal((await savedBaustein(page)).chain[0].curve, undefined);
+
+    // Rückwärts nur am Ende.
+    await page.click('.fx-panel .lab-fx[data-id=reverse] .lab-add');
+    assert.equal(await page.$('.lab-card:nth-child(2) .lab-curve'), null);
+    await page.click('.lab-card:nth-child(2) .lab-where');
+    await press(page, 'Letztes Viertel', '.fx-panel .lab-lane');
+    assert.deepEqual((await savedBaustein(page)).chain[1].part, [48, 64]);
+    await page.focus('.fx-panel .kit-grip.start');
+    await page.keyboard.press('ArrowLeft');
+    assert.deepEqual((await savedBaustein(page)).chain[1].part, [44, 64], 'ein Step ist hier vier Stellen breit');
+    await page.click('.fx-close');
+    assert.deepEqual(await page.$$eval('.ed-fxview-row .muted', (all) => all.map((x) => x.textContent)), ['Kurve', 'Stück']);
+  },
+
+  'Effekt-Kette klingt überall gleich: gekürzt, schneller, verschachtelt, im Export': async (page) => {
+    // Ein EQ auf 0 dB ändert nichts. Mit ihm muss alles so klingen wie ohne Kette, nur eben fertig ausgerechnet.
+    const res = await page.evaluate(async () => {
+      const [D, { bounceSong }, { Sound }, { Prints }, { newLink }] = await Promise.all(['data', 'bounce', 'sounds', 'prints', 'lab-fx'].map((f) => import(`./js/${f}.js`)));
+      const song = (chain, edit) => {
+        const raw = {
+          tempo: 150, songBars: 4, nextId: 9, tracks: [{ id: 'e1', name: '1' }], sections: [], free: {}, volumes: {}, muted: {}, sounds: [], samples: [],
+          bausteine: {
+            b1: { name: 'A', color: '#fff', steps: 16, volume: 0.8, instruments: ['kick', 'acid'], pattern: { kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] }, notes: [{ s: 2, p: 0, len: 2, sound: 'acid' }, { s: 14, p: 5, len: 4, sound: 'acid' }], ...(chain && { chain }) },
+            b2: { name: 'B', color: '#fff', steps: 32, instruments: [], children: [{ baustein: 'b1', start: 0, lane: 0 }, { baustein: 'b1', start: 4, lane: 0, speed: 2 }] },
+          },
+          clips: [{ track: 'e1', baustein: 'b1', start: 0 }, { track: 'e1', baustein: 'b1', start: 4 }],
+        };
+        edit(raw);
+        return D.loadSong(D.importSong(JSON.stringify(raw), 'Test'));
+      };
+      const loud = async (chain, edit) => {
+        const s = new Sound(), x = song(chain, edit);
+        s.tempo = x.tempo;
+        s.prints = new Prints(s);
+        const { dry: [d], rate } = await bounceSong(x, s), out = [], per = Math.round(rate * 0.05);
+        for (let i = 0; i < d.length; i += per) { let sum = 0; for (let k = i; k < Math.min(d.length, i + per); k++) sum += d[k] * d[k]; out.push(Math.sqrt(sum / per)); }
+        return { out, prints: x.bausteine.b1.printed?.size || 0 };
+      };
+      const all = {
+        einfach: () => {},
+        schneller: (r) => { r.clips = [{ track: 'e1', baustein: 'b1', start: 0, speed: 2, volume: 0.5 }]; },
+        'krummes Tempo': (r) => { r.clips = [{ track: 'e1', baustein: 'b1', start: 0, speed: 1 / 3 }]; },
+        gekürzt: (r) => { r.clips = [{ track: 'e1', baustein: 'b1', start: 0, from: 4, to: 12 }, { track: 'e1', baustein: 'b1', start: 3, to: 8 }]; },
+        verschachtelt: (r) => { r.clips = [{ track: 'e1', baustein: 'b2', start: 0 }]; },
+        Volume: (r) => { r.bausteine.b1.fxCurves = { volume: [[0, 0], [16, 1]] }; },
+        Ebene: (r) => { r.tracks[0].fx = { room: 0.3 }; },
+      };
+      const res = {};
+      for (const [name, edit] of Object.entries(all)) {
+        const x = await loud(null, edit), y = await loud([newLink('eq', 0.5, 0.5)], edit), top = Math.max(...x.out);
+        res[name] = { worst: Math.max(...Array.from({ length: Math.max(x.out.length, y.out.length) }, (_, i) => Math.abs((x.out[i] || 0) - (y.out[i] || 0)))) / top, prints: y.prints };
+      }
+      return res;
+    });
+    for (const [name, { worst, prints }] of Object.entries(res)) {
+      assert.ok(prints > 0, `${name}: die Kette wurde nicht gerechnet`);
+      assert.ok(worst < 0.12, `${name}: weicht um ${Math.round(worst * 100)} % ab`);
+    }
+  },
+
+  'Effekt-Kette rechnet richtig: Raster bleibt, Pumpen lässt den Kick stehen, Kurven bewegen sich': async (page) => {
+    const res = await page.evaluate(async () => {
+      const { LAB_FX, LabRun, cleanLab, newLink } = await import('./js/lab-fx.js');
+      const rate = 44100, span = rate * 2, beat = Math.round(rate * 0.4), raw = new AudioBuffer({ numberOfChannels: 2, length: span + rate, sampleRate: rate }), spare = [];
+      for (let c = 0; c < 2; c++) {
+        const d = raw.getChannelData(c), kick = new Float32Array(span + rate);
+        for (let i = 0; i < span; i++) { const t = (i % beat) / rate; kick[i] = 0.7 * Math.sin(2 * Math.PI * 60 * t) * Math.exp(-t * 14); d[i] = kick[i] + 0.2 * Math.sin((2 * Math.PI * 440 * i) / rate); }
+        spare.push(kick);
+      }
+      const run = (block) => new LabRun(raw, 150, { span, most: 40, ...block });
+      const out = async (chain, block) => { const r = run(block); return r.mixed((await r.stages(cleanLab({ chain }).chain)).at(-1)); };
+      const rms = (d, from, to) => { let s = 0; for (let i = Math.round(from * rate); i < to * rate; i++) s += d[i] * d[i]; return Math.sqrt(s / ((to - from) * rate)); };
+      const bad = [];
+      for (const e of LAB_FX) for (const more of e.cuts ? [{}, { part: [48, 64] }] : [{}, { curveB: [[0, 0], [64, 1]] }]) {
+        const d = await out([newLink(e.id, e.a[1], e.b[1], more)]);
+        if (d.some((x) => x.length < span || x.some((v) => !Number.isFinite(v))) || !(rms(d[0], 0, 0.3) > 0.01)) bad.push(e.id);
+        // Nur das letzte Viertel: Davor bleibt alles, wie es war.
+        if (more.part) { let far = 0, all = 0; const same = await out([]); const by = rms(d[0], 0, 1.4) / rms(same[0], 0, 1.4); for (let i = 0; i < 1.4 * rate; i++) { far += (d[0][i] / by - same[0][i]) ** 2; all += same[0][i] ** 2; } if (Math.sqrt(far / all) > 0.01) bad.push(`${e.id} verschiebt das Raster`); }
+      }
+      const pump = [newLink('pump', 1, 0.8)], held = await out(pump, { spare }), gone = await out(pump);
+      const eq = await out([newLink('eq', 0.9, 0.5, { curveB: [[0, 0], [64, 1]] })]), size = await out([newLink('room', 0.8, 0, { curveB: [[0, 0], [64, 1]] })]), small = await out([newLink('room', 0.8, 0)]);
+      return { bad, kick: rms(held[0], 0, 0.05) / rms(gone[0], 0, 0.05), eq: rms(eq[0], 0.1, 0.4) !== rms(eq[0], 1.7, 2), tail: rms(size[0], 2.2, 2.6) / Math.max(1e-5, small[0].length > 2.6 * rate ? rms(small[0], 2.2, 2.6) : 0) };
+    });
+    assert.deepEqual(res.bad, []);
+    assert.ok(res.kick > 2, `Pumpen drückt den Kick mit weg (${res.kick})`);
+    assert.ok(res.tail > 3, `der Hall wird am Ende nicht größer (${res.tail})`);
+    assert.ok(res.eq);
+  },
+
+  'Effekt-Kette im laufenden Song: mittendrin anfangen, stumm, ändern, löschen': async (page) => {
+    const log = await page.evaluate(async () => {
+      const [{ Player }, D] = await Promise.all(['player', 'data'].map((f) => import(`./js/${f}.js`)));
+      const song = D.loadSong(D.importSong(JSON.stringify({
+        tempo: 150, songBars: 8, nextId: 9, tracks: [{ id: 'e1', name: '1' }, { id: 'e2', name: '2' }], sections: [], free: {}, volumes: {}, muted: {}, sounds: [], samples: [],
+        bausteine: { b1: { name: 'A', color: '#fff', steps: 16, instruments: ['kick'], pattern: { kick: Array(16).fill(1) }, chain: [{ id: 'echo', a: 0.5, b: 0.5 }] } },
+        clips: [{ track: 'e1', baustein: 'b1', start: 0 }, { track: 'e1', baustein: 'b1', start: 4 }],
+      }), 'Test'));
+      const b = song.bausteine.b1, print = (key) => ({ key, seconds: 1.6, buffer: { duration: 3 } });
+      const log = [], score = { play: () => log.push('Schlag'), playNote() {}, silence: (tag, at) => log.push(`aus@${Math.round(at * 10)}`), playPrint: (p, time, gain, fx, until, skip) => log.push(`${p.key}@${Math.round(time * 10)}+${Math.round(skip * 10)}*${gain}`) };
+      const player = new Player(score, song);
+      player.mode = 'song';
+      let step = 6;
+      const go = (n, name) => { log.push(name); for (let i = 0; i < n; i++, step++) player._schedule(step, step * player.secPerStep); };
+      go(1, 'ohne Abdruck');
+      b.printed = new Map([[1, print('x')]]);
+      go(3, 'fertig');
+      b.printed.set(1, print('y'));
+      go(2, 'neu gerechnet');
+      song.tracks[0].muted = true;
+      go(1, 'stumm');
+      delete song.tracks[0].muted;
+      go(4, 'wieder laut');
+      go(3, 'nächster Baustein');
+      song.clips.pop();
+      go(1, 'gelöscht');
+      b.printed.set(1, { ...print('z'), seconds: 2 });
+      step = 0;
+      go(1, 'falsche Länge');
+      return log;
+    });
+    assert.deepEqual(log, ['ohne Abdruck', 'Schlag', 'fertig', 'x@7+7*1', 'neu gerechnet', 'y@10+10*1', 'aus@10', 'stumm', 'aus@12', 'wieder laut', 'y@13+13*1', 'y@16+0*1', 'nächster Baustein', 'gelöscht', 'aus@20', 'falsche Länge', 'Schlag']);
+  },
+
+  'Alte Effekt-Regler klingen weiter und lassen sich in die Kette übernehmen': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    await withOldFx(page, { drive: 0.4 }, { filter: [[0, -0.5], [16, 0.5]], volume: [[0, 1], [16, 0.5]] });
+    await page.click('.ed-fx');
+    await scrolled(page);
+    const rows = () => page.$$eval('.fx-row', (all) => all.map((el) => el.dataset.fx));
+    assert.deepEqual(await rows(), ['drive', 'filter', 'volume'], 'nur was der Baustein schon hat, und Volume');
+    assert.equal((await savedBaustein(page)).chain, undefined, 'von selbst darf sich nichts ändern');
+    await press(page, 'In die Kette übernehmen', '.fx-panel');
+    const { fx, fxCurves, chain } = await savedBaustein(page);
+    assert.deepEqual([fx, fxCurves], [undefined, { volume: [[0, 1], [16, 0.5]] }]);
+    assert.deepEqual(chain.map((l) => [l.id, l.a]), [['drive', 0.4], ['filter', 0.5]]);
+    assert.deepEqual(chain[1].curveB, [[0, 0], [64, 1]]);
+    assert.deepEqual(await rows(), ['volume']);
+    await ctrl(page, 'z');
+    assert.deepEqual((await savedBaustein(page)).fx, { drive: 0.4 }, 'Strg+Z bringt die Regler nicht zurück');
+  },
+
+  'Effekt-Kette steht im Feedback und in der Datei': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    await page.click('.ed-fx');
+    await page.click('.fx-panel .lab-fx[data-id=room] .lab-add');
+    await page.click('.lab-card .lab-curve[data-key=b]');
+    await press(page, 'Rauf', '.fx-panel .lab-lane');
+    await page.click('.fx-close');
+    await openFeedback(page, () => page.click('.ed-share'));
+    const out = await feedbackText(page);
+    assert.match(out, /Effekt-Kette über dem ganzen Baustein/);
+    assert.match(out, /1\. Hall: Stärke 50 % · Verlauf von „Größe“: bei 1 = 0 %, bei 2 = 100 %/);
+    assert.match(out, /"chain":\[\{"id":"room"/);
   },
 
   'Jeder Effekt verändert jede Sorte Sound und bleibt gut laut': async (page) => {
@@ -5462,9 +5744,7 @@ export const CHECKS = {
     await scrolled(page);
     const keys = (sel) => page.$$eval(sel, (all) => all.map((el) => el.dataset.fx || el.dataset.more));
     const all = ['drive', 'filter', 'echo', 'room', 'pump', 'gate', 'crush', 'flanger', 'choir', 'robot'];
-    assert.deepEqual(await keys('.fx-row'), [...all, 'volume']);
-    for (const key of all.slice(4)) await hears(page, key, () => page.click(`.fx-panel [data-fx="${key}"] input`));
-    await page.click('.fx-reset');
+    assert.deepEqual(await keys('.fx-row'), ['volume'], 'über dem ganzen Baustein gibt es die Kette');
 
     await page.click('.fx-scopes [data-scope="acid"]');
     await scrolled(page);
@@ -7165,12 +7445,12 @@ export const CHECKS = {
     assert.ok(await page.$$eval('.lab-fx canvas', (all) => all.every((c) => c.offsetWidth === 72 && c.offsetHeight === 30)), 'Bilder im Regal sofort in fester Größe');
     await page.click('.lab-fx[data-id=robot] .lab-add');
     await page.click('.lab-fx[data-id=reverse] .lab-add');
-    await page.click('.lab-card .lab-where');
+    await page.click('.lab-card:nth-child(2) .lab-where');
     await press(page, 'Zweite Hälfte', '.lab-lane');
-    assert.equal(await text(page, '.lab-card .lab-where'), 'Wirkt: nur zum Teil');
-    await page.waitForSelector('.lab-mini svg');
+    assert.equal(await text(page, '.lab-card:nth-child(2) .lab-where'), 'Wirkt: nur zum Teil');
     await press(page, 'Ganzer Sound', '.lab-lane');
-    await page.waitForFunction(() => document.querySelector('.lab-where').textContent === 'Wirkt: ganzer Sound');
+    await page.waitForFunction(() => document.querySelector('.lab-where').textContent === 'Wirkt: überall');
+    await page.click('.lab-card .lab-curve[data-key=a]');
     // Ganz links nach unten malen: vorne kein Effekt, hinten bleibt er.
     const plot = await (await page.$('.lab-lane .fx-curve-plot')).boundingBox();
     const x = (f) => plot.x + plot.width * f;
@@ -7178,6 +7458,7 @@ export const CHECKS = {
     await page.mouse.down();
     await page.mouse.move(x(0.25), plot.y + plot.height - 4, { steps: 8 });
     await page.mouse.up();
+    await page.waitForSelector('.lab-mini svg');
     // Rückwärts: Griffe statt Kurve.
     await page.click('.lab-card:nth-child(2) .lab-where');
     assert.equal(await page.$('.lab-lane .fx-curve'), null);
@@ -7292,7 +7573,7 @@ export const CHECKS = {
     await press(page, 'Hinten kaputt', '#lab .kit-starts');
     await openFeedback(page, () => page.click('#lab .kit-share'));
     const out = await feedbackText(page);
-    for (const part of ['Aus dem Sound-Labor, gemacht aus „Kick“', '1. Bitcrush: Stärke 85 %', 'Verlauf der Stärke', 'Allein gemessen']) assert.ok(out.includes(part), `„${part}“ fehlt im Text`);
+    for (const part of ['Aus dem Sound-Labor, gemacht aus „Kick“', '1. Bitcrush: Stärke 85 %', 'Verlauf von „', 'Allein gemessen']) assert.ok(out.includes(part), `„${part}“ fehlt im Text`);
     await page.evaluate(() => { for (const d of document.querySelectorAll('dialog[open]')) d.close(); });
     await page.click('#lab-open');
     await page.waitForSelector('#lab[open] .lab-card');

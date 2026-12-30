@@ -6,15 +6,16 @@
 // Die Regler zum Verändern eines Sounds („Edit“) und die Effekte liegen am unteren Bildschirmrand, damit die Raster zusammenhängend bleiben.
 // Alles wirkt sofort auf jede Stelle im Song, an der der Baustein vorkommt.
 
-import { isLab } from './lab-fx.js';
+import { LAB_BY_ID, LAB_PRESETS, SPOTS, activeLinks, chainFromFx, chainText, isLab, knobValue, newLink, randomChain } from './lab-fx.js';
+import { ChainView, button, el } from './chain-view.js';
 import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, isGoodPitch, sourceOf } from './instruments.js';
 import {
   COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, dragStart, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitToAudio, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
   replaceBaustein, replaceCandidates, inSong, addInstrument, removeInstrument, instrumentUses, MAX_LEVEL, noteLevel, soundLevel, hitTune, noteTune, hitFx, noteFx, hitWave, stepSeconds,
-  HIT_KEYS, hitLevel, hitPitch, setHitTune,
+  HIT_KEYS, hitLevel, hitPitch, setHitTune, heardChain, setChain,
 } from './data.js';
-import { drawPreview } from './preview.js';
+import { drawPreview, drawWave } from './preview.js';
 import { tunePanel } from './tune-panel.js';
 import { KITS } from './kits.js';
 import { miniCurve } from './fx-curve.js';
@@ -76,8 +77,8 @@ export function coloredOption(b, id) {
 }
 
 export class Editor {
-  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare, onLab }) {
-    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare, onLab });
+  constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare, onLab, prints, onChain }) {
+    Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare, onLab, prints, onChain });
     this.id = null;
     this.drumCells = [];
     this.noteCells = [];
@@ -108,6 +109,7 @@ export class Editor {
     this.fxFor = null;    // offene Effekte: WHOLE = ganzer Baustein, sonst die Kennung eines Sounds. Edit und Effekte sind nie zugleich offen
     this.fxMore = new Set();  // Effekte, deren Zeile man bei einzelnen Sounds dazugenommen hat
     this.fxCurve = undefined; // Effekt, dessen Kurve groß zu sehen ist. null = keiner, undefined = noch nichts gewählt (dann der erste mit Kurve)
+    this.probe = null;        // Effekt, der gerade nur probegehört wird: { id, b: Baustein, started: hat er das Abspielen angefangen? }
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
     this.back = [];       // Kombis, aus denen man per Doppelklick in ein Teil gesprungen ist
@@ -603,11 +605,14 @@ export class Editor {
       this.tuning = null;
       this.fxFor = null;
       this.fxCurve = undefined;
+      this._endProbe();
+      if (this.chain) this.chain.lane = null;
       this.childSel.clear();
       this.brush = null;
       this.scaleFor = null;
       this.curDrum = null;
     }
+    if (this.probe && this.probe.b !== b) this.probe = null; // nach Rückgängig ist der Baustein ein neuer
     const synths = this._synths();
     if (this.tuning && !b.instruments.includes(this.tuning.id)) this.tuning = null;
     if (this.fxFor && this.fxFor !== WHOLE && !b.instruments.includes(this.fxFor)) this.fxFor = WHOLE;
@@ -1157,6 +1162,7 @@ export class Editor {
     if (!this.tuning && !this.fxFor) return false;
     this.tuning = null;
     this.fxFor = null;
+    this._endProbe();
     this._renderTuned();
     return true;
   }
@@ -1175,6 +1181,7 @@ export class Editor {
   // Über den ganzen Baustein (b.fx und als Kurve b.fxCurves) oder an einzelnen Schlägen und Tönen (b.hitFx und fx am Ton).
 
   _openFx(scope) {
+    if (scope !== WHOLE) this._endProbe();
     this.fxFor = scope;
     this.tuning = null;
     if (SYNTH_BY_ID[scope]) this.curSound = scope;
@@ -1203,9 +1210,184 @@ export class Editor {
     return src.kit ? KITS[src.kit].cat : SYNTH_BY_ID[src.id]?.type ?? DRUM_BY_ID[src.id]?.cat;
   }
 
+  // ---------- Kette über dem ganzen Baustein ----------
+  // Dieselben Karten wie im Sound-Labor (chain-view.js). Gespeichert in b.chain, gerechnet im Hintergrund (prints.js).
+
+  get chainOpen() { return this.fxFor === WHOLE && !!this.baustein; }
+
+  _chainEl() {
+    if (this.chainRoot) return this.chainRoot;
+    const root = this.chainRoot = el('div'), tools = el('div', 'kit-starts');
+    const lane = el('div', 'lab-lane'), cards = el('div', 'lab-chain'), shelf = el('div', 'lab-shelf');
+    this.chainShelf = el('div', 'fx-shelf');
+    const start = (name, title, chain) => tools.append(button('btn small', name, title, () => this._setChain(chain())));
+    tools.append(el('span', 'muted', 'Fertige Ketten'));
+    for (const p of LAB_PRESETS) start(p.name, `Kette: ${p.chain().map((l) => LAB_BY_ID[l.id].name).join(', ')}`, p.chain);
+    start('Zufall', 'Eine zufällige Kette. Einfach öfter klicken, bis etwas Gutes kommt.', randomChain);
+    this.chainBusy = el('span', 'muted fx-busy');
+    this.chainBusy.setAttribute('role', 'status');
+    tools.append(this.chainBusy);
+    root.append(cards, lane);
+    this.chainShelf.append(tools, shelf);
+    this.chain = new ChainView({ box: cards, lane, host: {
+      chain: () => this.baustein.chain || [],
+      set: (chain) => this._setChain(chain),
+      tweak: (i, change) => { setChain(this.baustein, this.baustein.chain.map((l, k) => (k === i ? { ...l, ...change } : l))); this.chain.mark(); this.onChain(); },
+      commit: () => { this._chainChanged(); this._hearChain(); },
+      try: (id) => this._try(id),
+      wave: (i) => this._chainWave(i),
+      trial: () => this.probe && { id: this.probe.id, take: () => this._setChain([...(this.baustein.chain || []), newLink(this.probe.id)]), quit: () => this._try(this.probe.id) },
+      onLane: () => { if (this.fxCurve !== null) { this.fxCurve = null; this._renderTune(); } },
+    } });
+    this.chain.buildShelf(shelf);
+    return root;
+  }
+
+  // Die Kette in das gerade neu gebaute Feld setzen. Der große Verlauf steht dort in denselben Spalten wie das Raster.
+  _showChain() {
+    const b = this.baustein;
+    const row = el('div', 'lab-lane-row');
+    this.fx.scroller.prepend(row);
+    this.chain.grid = { row, get: () => ({ steps: b.steps, vars: this.fx.vars }) };
+    this.chain.render();
+    this.chain.markTrial(this.probe?.id);
+    this._drawChain();
+    this.onChain().then(() => this._drawShelf());
+  }
+
+  _setChain(chain) {
+    this.probe = null;
+    delete this.baustein.trial;
+    setChain(this.baustein, chain);
+    this._chainChanged();
+    this.chain.markTrial();
+    this.chain.render();
+    this._drawChain();
+    this._hearChain();
+  }
+
+  _chainChanged() {
+    this._fxChanged();
+    this.onChain().then(() => this._drawShelf());
+  }
+
+  // Nach einer Änderung einmal vorspielen, sobald sie ausgerechnet ist. Läuft schon etwas, kommt der neue Klang von selbst dazu.
+  async _hearChain() {
+    const b = this.baustein, { id } = this;
+    if (this.player.playing) return;
+    await this.onChain();
+    if (this.baustein === b && this.chainOpen && !this.player.playing) this.player.playBaustein(id, true);
+    this.updatePlayButton();
+  }
+
+  // Probehören: Der Effekt liegt nur so lange dahinter, bis man ihn dazunimmt, einen anderen probiert oder anhält.
+  async _try(id) {
+    const b = this.baustein, playing = this.player.mode === 'baustein' && this.player.bausteinId === this.id;
+    if (this.probe?.id === id) { const { started } = this.probe; this._endProbe(); if (started) this.player.stop(); return; }
+    const probe = this.probe = { id, b, started: this.probe ? this.probe.started : !playing };
+    b.trial = [...(b.chain || []), newLink(id)];
+    resolveAll(this.song);
+    if (playing) this.player.once = false; // läuft jetzt so lange, bis man anhält
+    this.chain.markTrial(id);
+    this.chain.render();
+    this._drawChain();
+    await this.onChain();
+    if (this.probe !== probe) return;
+    this._drawChain();
+    if (this.player.mode === 'baustein' && this.player.bausteinId === this.id) return;
+    probe.starting = true; // das Anhalten von dem, was vorher lief, beendet die Probe nicht
+    this.player.playBaustein(this.id);
+    probe.starting = false;
+    this.updatePlayButton();
+  }
+
+  _endProbe() {
+    if (!this.probe) return;
+    delete this.probe.b.trial;
+    this.probe = null;
+    resolveAll(this.song);
+    this.onChain();
+    if (!this.chainOpen || !this.fx) return;
+    this.chain.markTrial();
+    this.chain.render();
+    this._drawChain();
+  }
+
+  // Alles angehalten, egal von wem.
+  playStopped() {
+    this.setPlayStep(-1);
+    if (this.probe && !this.probe.starting) this._endProbe();
+  }
+
+  // Ein Baustein mit Effekt-Kette ist fertig ausgerechnet (b), oder das Rechnen hat angefangen oder aufgehört. Siehe prints.js.
+  printReady(b) {
+    if (!this.id || (b && b !== this.baustein)) return;
+    if (b && !this.fxView.hidden) this._paintFxView();
+    if (!this.chainOpen || !this.chain) return;
+    clearTimeout(this.busyTimer);
+    if (this.prints.busy) this.busyTimer = setTimeout(() => { this.chainBusy.textContent = 'Wird ausgerechnet …'; }, 400); else this.chainBusy.textContent = '';
+    if (b) this._drawChain();
+  }
+
+  // Welle nach so vielen Gliedern. Ausgeschaltete ändern nichts.
+  _chainWave(i) {
+    const b = this.baustein, chain = b.chain || [], waves = b.printed?.get(1)?.waves;
+    const data = waves?.[activeLinks(chain.slice(0, i)).length];
+    return data && { data, length: data.length };
+  }
+
+  _drawChain() { if (this.chainRoot?.isConnected) { this.chain.drawCards(); this.chain.drawLane(); } }
+
+  _drawShelf() {
+    if (!this.chainOpen || this.probe) return;
+    const { shelf } = this.chain;
+    this.prints.peeks(this.id, shelf.map(({ e }) => e.id), ({ id, before, after }) => this.chain.drawPeek(shelf.find(({ e }) => e.id === id), before, after));
+  }
+
+  // Regler von früher (b.fx) als Kette: dieselben Effekte in der Reihenfolge, in der sie bisher gewirkt haben. Volume bleibt, wo es ist.
+  _moveToChain() {
+    const b = this.baustein, { [VOLUME.key]: volume } = b.fxCurves || {};
+    const chain = [...chainFromFx(b.fx, b.fxCurves, b.steps), ...(b.chain || [])];
+    delete b.fx;
+    if (volume) b.fxCurves = { [VOLUME.key]: volume }; else delete b.fxCurves;
+    this.fxCurve = null;
+    this._setChain(chain);
+    this._renderTune();
+  }
+
+  // Zeile für die Ansicht oben im Baustein: der Klang nach diesem Effekt und sein Verlauf.
+  _chainRow(link, i) {
+    const e = LAB_BY_ID[link.id], row = button('ed-fxview-row', '', `${e.name} über dem ganzen Baustein. Klicken zum Ändern`, () => {
+      const key = e.cuts ? link.part && 'part' : link.curve ? 'a' : link.curveB && 'b';
+      this.fxCurve = null;
+      this._chainEl();
+      this.chain.lane = key ? { i, key } : null;
+      this._openFx(WHOLE);
+    });
+    row.dataset.link = link.id;
+    row.style.setProperty('--fc', e.color);
+    row.classList.toggle('off', !!link.off);
+    const label = el('span', 'ed-fxview-label'), lane = el('span', 'ed-fxview-lane'), wave = this._chainWave(i + 1);
+    label.append(`${i + 1}. ${e.name}`, el('span', 'muted', link.off ? 'aus' : link.part ? 'Stück' : link.curve || link.curveB ? 'Kurve' : knobValue(link, 'a')));
+    if (wave) {
+      const canvas = el('canvas');
+      drawWave(canvas, wave.data, e.color, { w: 600, h: 30, length: wave.length, peak: 1 });
+      canvas.style.width = '100%';
+      lane.append(canvas);
+    }
+    for (const points of [link.curve, link.curveB]) if (points) lane.append(miniCurve({}, points));
+    if (link.part) {
+      const part = el('span', 'lab-part');
+      part.style.cssText = `--kc: #ffffff; left: ${(link.part[0] / SPOTS) * 100}%; right: ${100 - (link.part[1] / SPOTS) * 100}%`;
+      lane.append(part);
+    }
+    row.append(label, lane);
+    return row;
+  }
+
   _hasFx(scope) {
     const b = this.baustein;
-    return scope === WHOLE ? !!(b.fx || b.fxCurves) : !!b.hitFx[scope] || b.notes.some((n) => n.sound === scope && n.fx);
+    return scope === WHOLE ? !!(b.fx || b.fxCurves || b.chain) : !!b.hitFx[scope] || b.notes.some((n) => n.sound === scope && n.fx);
   }
 
   // Effekte zum Anspielen: Kurven laufen im Tempo des Songs mit. Die Lautstärke bleibt dabei voll, sonst wäre ein Schlag
@@ -1221,7 +1403,7 @@ export class Editor {
     // Ohne Raster darüber (nur Bausteine darin) passt sich die Kurve an die Breite an, wie die Zeitleiste der Bausteine.
     const noGrid = this.secs.drums.hidden && this.secs.notes.hidden;
     const vars = { '--cols': stepColumns(b.steps), '--cell': noGrid ? '0px' : this.drumGrid.style.getPropertyValue('--cell') };
-    const curve = this.fxCurve === undefined ? CURVE_FX.find(({ key }) => b.fxCurves?.[key])?.key : this.fxCurve;
+    const curve = this.fxCurve === undefined ? (b.chain ? null : CURVE_FX.find(({ key }) => b.fxCurves?.[key])?.key) : this.fxCurve;
     this.fx = fxPanel({
       scope, steps: b.steps,
       sounds: [...this._synths(), ...this._drums().map((i) => ({ id: i.id, name: i.name, color: i.color || b.color }))],
@@ -1238,7 +1420,8 @@ export class Editor {
       },
       kind: this._kindOf(scope), more: this.fxMore,
       onMore: (key) => { this.fxMore.add(key); this._renderTune(); this._keepGridVisible(false); },
-      onCurve: (key) => { this.fxCurve = key; this._renderTune(); },
+      onCurve: (key) => { this.fxCurve = key; this.chain.lane = null; this._renderTune(); },
+      chain: scope === WHOLE && { el: this._chainEl(), shelf: this.chainShelf, onMove: () => this._moveToChain() },
       setHit: (s, fx) => {
         if (SYNTH_BY_ID[scope]) {
           for (const n of this._group(scope, s)) if (fx) n.fx = { ...fx }; else delete n.fx;
@@ -1257,16 +1440,20 @@ export class Editor {
         if (scope === WHOLE) {
           delete b.fx;
           delete b.fxCurves;
+          this._endProbe();
+          delete b.chain;
         } else {
           delete b.hitFx[scope];
           for (const n of b.notes) if (n.sound === scope) delete n.fx;
         }
         this._fxChanged();
+        if (scope === WHOLE) this._renderTune();
       },
       onClose: () => this.closeTune(),
       listen: (s) => this._listenFx(s),
     });
     this.dock.replaceChildren(this.fx.el);
+    if (scope === WHOLE) this._showChain();
     // Ist der Baustein breiter als das Bild, scrollt man an der Kurve genauso seitlich wie am Raster.
     this.fx.scroller.addEventListener('scroll', () => { if (scope === WHOLE) this._scrollGrids(this.fx.scroller.scrollLeft); });
     this.updatePlayButton();
@@ -1295,10 +1482,11 @@ export class Editor {
   _paintFxView() {
     const b = this.baustein;
     const used = CURVE_FX.filter(({ key }) => b.fxCurves?.[key] || b.fx?.[key]);
-    this.fxView.hidden = !used.length || this.fxFor === WHOLE;
+    const links = (b.chain || []).map((link, i) => this._chainRow(link, i));
+    this.fxView.hidden = !(used.length + links.length) || this.fxFor === WHOLE;
     this.fxView.style.setProperty('--beats', b.steps / STEPS_PER_BEAT);
     this.fxView.style.setProperty('--bars', b.steps / STEPS_PER_BAR);
-    this.fxView.firstElementChild.replaceChildren(...used.map((effect) => {
+    this.fxView.firstElementChild.replaceChildren(...links, ...used.map((effect) => {
       const { key, name, color } = effect;
       const points = b.fxCurves?.[key], v = b.fx?.[key];
       const row = document.createElement('button');
@@ -1319,6 +1507,7 @@ export class Editor {
       row.append(label, lane);
       row.addEventListener('click', () => {
         this.fxCurve = points ? key : null;
+        this.chain && (this.chain.lane = null);
         this._openFx(WHOLE);
       });
       return row;
@@ -1328,13 +1517,14 @@ export class Editor {
   _wholeText() {
     const { fx, fxCurves = {} } = this.baustein;
     const fixed = Object.fromEntries(Object.entries(fx || {}).filter(([key]) => !fxCurves[key]));
-    return [fxText(fixed), ...CURVE_FX.filter(({ key }) => fxCurves[key]).map((e) => `${e.name} als Kurve`)].filter(Boolean).join(' · ');
+    return [chainText(this.baustein.chain), fxText(fixed), ...CURVE_FX.filter(({ key }) => fxCurves[key]).map((e) => `${e.name} als Kurve`)].filter(Boolean).join(' · ');
   }
 
   // Nach dem Loslassen einmal anspielen: den veränderten Schlag, beim ganzen Baustein den letzten vor dieser Stelle oder den ersten. Läuft schon etwas, hört man es dort.
   _listenFx(s) {
     if (this.player.playing) return;
     const b = this.baustein;
+    if (this.fxFor === WHOLE && heardChain(b).length) { this._hearChain(); return; }
     const first = (id) => Array.from({ length: b.steps }, (_, i) => i).find((i) => this._fxHitAt(id, i));
     let id = this.fxFor;
     if (id === WHOLE) {
@@ -3265,7 +3455,7 @@ export class Editor {
       head.hidden = step < 0;
       head.style.left = (step / this.baustein.steps) * 100 + '%';
     }
-    for (const row of [...this.drumCells, ...this.scaleCells, this.hitLevelCells, ...this.noteCells, this.levelCells, ...(this.fx?.cells || [])]) {
+    for (const row of [...this.drumCells, ...this.scaleCells, this.hitLevelCells, ...this.noteCells, this.levelCells, ...(this.fx?.cells || []), ...(this.chain?.laneCells.length ? [this.chain.laneCells] : [])]) {
       if (this.lastStep >= 0 && row[this.lastStep]) row[this.lastStep].classList.remove('now');
       if (step >= 0 && row[step]) row[step].classList.add('now');
     }
