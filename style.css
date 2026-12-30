@@ -410,6 +410,15 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-numbers { font-size: 11px; color: #6f788d; text-align: center; }
 .ed-num.bar { color: #dfe3ec; font-weight: 600; }
 .ed-num.beat { color: #8a93a8; }
+/* Klick auf die Zahlen: ab hier anhören. Die grüne Linie geht durch das ganze Raster, sie richtet sich deshalb nach .ed-grid und nicht nach der Zeile. */
+.ed-grid { position: relative; }
+.ed-row.ed-numbers { position: static; }
+.ed-num { padding: 3px 0; }
+.ed-num, .kb-ruler { cursor: pointer; }
+.ed-num:hover, .kb-ruler span:hover { color: #7ee0a1; }
+.ed-start { display: block; position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -3px; background: #7ee0a1; pointer-events: none; z-index: 3; }
+.ed-start::before { content: ''; position: absolute; top: 0; left: 0; border: 4px solid transparent; border-left-color: #7ee0a1; border-top-color: #7ee0a1; }
+.kb-ruler .ed-start { bottom: auto; margin-left: -1px; }
 .ed-num-legend { text-align: left; color: #6f788d; font-style: italic; }
 .ed-label {
   font: inherit;

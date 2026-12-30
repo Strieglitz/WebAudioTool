@@ -139,6 +139,10 @@ const SECTIONS = [
       ['„Länge“ oben im Baustein', 'Beim Verlängern wiederholen sich Schläge und Töne, Effekt-Kurven ziehen sich mit'],
       ['„So lang wie das Audio“', 'Steht ganz oben in der Auswahl, wenn eine Aufnahme oder Klang-Datei im Baustein liegt. Er endet dann mit ihr, auf den nächsten Beat aufgerundet'],
     ] },
+    { name: 'Ab einer Stelle anhören', rows: [
+      ['Klick auf die Zahlen über dem Raster', 'Startpunkt setzen (grüne Linie). Er rastet auf Beats ein, mit `Strg` oder `Alt` auf einzelne Steps. Läuft der Baustein, springt er sofort hin. Am Ende geht es ganz von vorn weiter'],
+      ['Klick auf die 1', 'Wieder vom Anfang an hören'],
+    ] },
     { name: 'Mithören', rows: [
       ['„Mithören“ oben im Baustein', 'Öffnet eine Fläche über dem Baustein. Was darin liegt, läuft beim Anhören im Takt mit. Am Baustein und am Song ändert sich nichts'],
       ['Karte auf die Fläche ziehen', 'Diesen Baustein mithören, auch mehrere. Beim Ziehen erscheint die Fläche von selbst. Oder über „＋ Baustein…“ auswählen'],
