@@ -2745,7 +2745,7 @@ function groupHead(folder, count) {
 }
 
 // Wie oft jeder Sound im Song vorkommt. Steht auf seiner Karte, sobald er zum Song gehört: unten als „✓ 5× im Song“.
-// Ist ein Baustein offen, braucht dessen Knopf den Platz. Dann steht die Zahl auf der Wellenform.
+// Ist ein Baustein offen, steht nur die Zahl da.
 let uses = new Map();
 const usesOf = (id) => uses.get(id) || (inSong(song, id) ? 0 : -1);
 function showUses(card) {
@@ -2885,10 +2885,10 @@ function soundCard({ id, name, color, shape, wave, listen }) {
   waveBox.append(canvas, head);
   const foot = document.createElement('div');
   foot.className = 'sound-foot';
-  foot.append(...useControls(id, used));
-  if (editor.id) waveBox.append(badge);
-  else if (used) foot.firstChild.append('✓ ', badge, ' im Song');
-  else foot.firstChild.append(badge);
+  const state = document.createElement('span');
+  state.className = 'card-meta';
+  state.append(...(used && !editor.id ? ['✓ ', badge, ' im Song'] : [badge]));
+  foot.append(state, labButton(id));
   card.append(title, waveBox, foot);
   showUses(card);
 
@@ -2901,7 +2901,7 @@ function soundCard({ id, name, color, shape, wave, listen }) {
     len.className = 'sound-len';
     len.textContent = fmtSec(w.seconds);
     len.title = 'Länge des Sounds';
-    title.appendChild(len);
+    waveBox.appendChild(len); // nicht neben den Namen, der braucht den Platz
   });
   card.addEventListener('click', async () => {
     const w = await wave();
@@ -2916,32 +2916,21 @@ function soundCard({ id, name, color, shape, wave, listen }) {
   return { card, title, foot };
 }
 
-// Fußzeile: ist der Sound im offenen Baustein? Wenn nicht, der Knopf dafür. Ist keiner offen: ist er im Song?
-function useControls(id, used) {
-  const state = document.createElement('span');
-  state.className = 'card-meta';
+function labButton(id) {
   const lab = document.createElement('button');
   lab.type = 'button';
   lab.className = 'mini-btn sound-lab';
   lab.textContent = 'Labor';
   lab.title = 'Ins Sound-Labor: Effekte stapeln und als neuen Sound speichern. Dieser hier bleibt, wie er ist';
   lab.addEventListener('click', (e) => { e.stopPropagation(); openLab(`sound:${id}`); });
-  if (used && editor.id) state.textContent = '✓ im Baustein';
-  if (used || !editor.id) return [state, lab];
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.className = 'mini-btn sound-use';
-  add.textContent = '＋ in Baustein';
-  add.title = `In den offenen Baustein „${editor.baustein.name}" nehmen`;
-  add.addEventListener('click', (e) => { e.stopPropagation(); useSound(id); });
-  return [state, add, lab];
+  return lab;
 }
 
 // Eigener Sound: zusätzlich umbenennen und aus der Bibliothek löschen.
 function ownCard(meta) {
   const { card, title, foot } = soundCard({
     id: meta.id,
-    name: '◆ ' + meta.name,
+    name: meta.name,
     color: ownColor(meta),
     shape: meta,
     wave: () => ownWave(meta),

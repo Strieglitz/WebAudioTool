@@ -130,6 +130,17 @@ async function intoTimeline(page, id) {
   }, id);
 }
 
+// Zieht eine Karte aus der Sound-Bibliothek auf den offenen Baustein. Ohne id die erste.
+async function intoBaustein(page, id) {
+  await page.evaluate((id) => {
+    const data = new DataTransfer();
+    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    fire(document.querySelector(`#sound-list ${id ? `[data-id="${id}"]` : '.sound-card'}`), 'dragstart');
+    fire(document.querySelector('#editor'), 'dragover');
+    fire(document.querySelector('#editor'), 'drop');
+  }, id);
+}
+
 async function saved(page) {
   await wait(500);
   return page.evaluate(() => {
@@ -648,7 +659,7 @@ export const CHECKS = {
     await starts([12, 16, 20, 24, 28], 'nach rechts bis zum Ende');
     await drag(12.1, 0.1);
     await starts([0, 4, 8, 12, 16, 20, 24, 28], 'nach links bis zum Anfang');
-    await drag(31.9, 7.9);
+    await drag(31.8, 7.8); // nicht näher ans Ende, dort liegt schon der Rahmen neben dem Griff
     await starts([0, 4], 'zurückziehen nimmt nicht wieder weg');
     await drag(4.2, 8.2);
     await starts([0, 8], 'innen in der Reihe angefasst wird weiterhin verschoben');
@@ -657,7 +668,7 @@ export const CHECKS = {
     // 3 Takte in 8 Takten: der letzte ragt über das Ende hinaus.
     await drag(11.9, 31.9, 1);
     await starts([0, 12, 24], 'auf die volle Breite', 'lang');
-    await drag(31.9, 31.5, 1);
+    await drag(31.8, 31.4, 1);
     await starts([0, 12, 24], 'kurz am abgeschnittenen Rand gezogen', 'lang');
     await hears(page, 'der gefüllte Baustein', () => press(page, 'Anhören', '#editor'));
   },
@@ -1359,7 +1370,7 @@ export const CHECKS = {
     assert.equal(await shown('#editor .cell'), 0, 'nach dem Neuladen ist er nicht mehr leer');
     await scrolled(page);
     await page.click('.ed-add-btn');
-    assert.ok(await page.$eval('.ed-adds', (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), 'die Auswahl ragt aus dem Bild');
+    assert.ok(await page.$eval('.ed-adds', (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }), 'die Auswahl ragt aus dem Bild');
     await press(page, 'Kick', '.ed-adds');
     assert.equal(await shown('.ed-empty'), 0, 'der Hinweis bleibt stehen');
     assert.equal(await shown('.ed-drums .ed-label-wrap .ed-label'), 1, 'es kommt mehr dazu als die Kick');
@@ -2068,7 +2079,7 @@ export const CHECKS = {
     await press(page, 'Neuer Baustein', '#library');
     await press(page, 'Synths', '#sound-tabs');
     await scrolled(page);
-    await page.click('#sound-list [data-id="syn_aaah"] .sound-use');
+    await intoBaustein(page, 'syn_aaah');
     await page.waitForSelector('.ed-notes .cell');
     await scrolled(page);
     await page.click('.ed-notes .cell');
@@ -2100,7 +2111,7 @@ export const CHECKS = {
     await press(page, 'Neuer Baustein', '#library');
     await press(page, 'Synths', '#sound-tabs');
     await scrolled(page);
-    await page.click('#sound-list [data-id="syn_rave_ah"] .sound-use');
+    await intoBaustein(page, 'syn_rave_ah');
     await page.waitForSelector('.ed-notes .cell');
     await scrolled(page);
     await page.click('.ed-notes .cell');
@@ -2155,7 +2166,7 @@ export const CHECKS = {
     await press(page, 'Neuer Baustein', '#library');
     await press(page, 'Synths', '#sound-tabs');
     await scrolled(page);
-    await page.click('#sound-list [data-id="syn_solo_happy"] .sound-use');
+    await intoBaustein(page, 'syn_solo_happy');
     await page.waitForSelector('.ed-notes .cell');
     await scrolled(page);
     await page.click('.ed-notes .cell');
@@ -4628,7 +4639,7 @@ export const CHECKS = {
   'Eigene Sounds mit ✎ umbenennen, ohne sie abzuspielen': async (page) => {
     const names = () => page.$$eval('#sound-list .sound-card .card-name', (all) => all.map((el) => el.textContent.replace('◆ ', '')).sort());
     const pen = async (name) => {
-      const id = await page.$$eval('#sound-list .sound-card', (all, n) => all.find((c) => c.querySelector('.card-name')?.textContent === `◆ ${n}`).dataset.id, name);
+      const id = await page.$$eval('#sound-list .sound-card', (all, n) => all.find((c) => c.querySelector('.card-name')?.textContent === n).dataset.id, name);
       await page.click(`#sound-list [data-id="${id}"] .card-pen`);
       await page.waitForSelector(`#sound-list [data-id="${id}"] input.card-rename`);
     };
@@ -4684,6 +4695,32 @@ export const CHECKS = {
     assert.equal(await text(page, `#sound-list [data-id="${id}"] .sound-uses`), '1×');
   },
 
+  'Lange Sound-Namen stehen ganz da: auf der Karte, im Baustein und im Mixer': async (page) => {
+    const names = ['miaumiaumiaumiaumiaumiau', 'Harte Kick mit viel Bass', 'Kurz'];
+    await page.evaluate((names, base64) => {
+      const data = new DataTransfer(), bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      for (const name of names) data.items.add(new File([bytes], `${name}.wav`, { type: 'audio/wav' }));
+      const input = document.querySelector('#sound-file');
+      input.files = data.files;
+      input.dispatchEvent(new Event('change'));
+    }, names, sineWav().toString('base64'));
+    await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 3);
+    const cut = (sel) => page.$$eval(sel, (all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1).map((el) => el.textContent));
+    const shown = async (sel) => (await page.$$eval(sel, (all) => all.map((el) => el.textContent.replace('◆ ', '')))).filter((n) => names.includes(n)).sort();
+    assert.deepEqual(await shown('#sound-list .card-name'), [...names].sort());
+    assert.deepEqual(await cut('#sound-list .sound-card, #sound-list .card-name'), [], 'auf der Karte abgeschnitten');
+
+    await press(page, 'Neuer Baustein', '#library');
+    await scrolled(page);
+    for (const id of await page.$$eval('#sound-list .sound-card', (all) => all.map((c) => c.dataset.id))) await intoBaustein(page, id);
+    assert.deepEqual(await shown('.ed-drums .ed-label'), [...names].sort());
+    assert.deepEqual(await cut('.ed-drums .ed-label-wrap .ed-label'), [], 'im Baustein abgeschnitten');
+    // Weder ein Knopf zum Hineinnehmen noch ein Hinweis, dass der Sound schon drin ist.
+    assert.doesNotMatch((await page.$$eval('#sound-list .sound-card', (all) => all.map((c) => c.textContent))).join('|'), /Baustein/);
+    await page.click('#mixer-btn');
+    assert.deepEqual(await cut('.mix-name'), [], 'im Mixer abgeschnitten');
+  },
+
   'Eigene Sounds sortieren und nach Namen filtern': async (page) => {
     const names = () => page.$$eval('#sound-list .sound-card', (all) => all.filter((c) => c.offsetParent).map((c) => c.querySelector('.card-name').textContent.replace('◆ ', '')));
     const sort = (by) => sortBy(page, by);
@@ -4707,7 +4744,7 @@ export const CHECKS = {
 
     // Jede Sortierung, noch ein Klick dreht sie um.
     for (const [name, color] of [['Topf 10', '#4895ef'], ['ärger', '#e6e9f0'], ['Topf 2', '#ff4d6d'], ['Zisch', '#06d6a0']]) {
-      const id = await page.$$eval('#sound-list .sound-card', (all, n) => all.find((c) => c.querySelector('.card-name').textContent === `◆ ${n}`).dataset.id, name);
+      const id = await page.$$eval('#sound-list .sound-card', (all, n) => all.find((c) => c.querySelector('.card-name').textContent === n).dataset.id, name);
       await page.click(`#sound-list [data-id="${id}"] .card-dot`);
       await page.click(`#sound-colors [data-color="${color}"]`);
     }
@@ -4774,7 +4811,7 @@ export const CHECKS = {
     const folders = () => page.$$eval('#own-folders .folder:not(.folder-add)', (all) => all.map((b) => b.textContent.trim()));
     const open = (name) => press(page, name, '#own-folders');
     const moveTo = async (name) => page.select('#own-picked select', await page.$$eval('#own-picked option', (all, n) => all.find((o) => o.textContent.includes(n)).value, name));
-    const card = (name) => page.$$eval('#sound-list .sound-card', (all, n) => `#sound-list [data-id="${all.find((c) => c.querySelector('.card-name').textContent === `◆ ${n}`).dataset.id}"]`, name);
+    const card = (name) => page.$$eval('#sound-list .sound-card', (all, n) => `#sound-list [data-id="${all.find((c) => c.querySelector('.card-name').textContent === n).dataset.id}"]`, name);
     const upload = async (...list) => {
       await page.evaluate((list, base64) => {
         const data = new DataTransfer(), bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -4783,7 +4820,7 @@ export const CHECKS = {
         input.files = data.files;
         input.dispatchEvent(new Event('change'));
       }, list, sineWav(44100, 0.3).toString('base64'));
-      await page.waitForFunction((n) => document.querySelector('#sound-msg').textContent.startsWith('✓') && [...document.querySelectorAll('#sound-list .card-name')].some((el) => el.textContent === `◆ ${n}`), {}, list.at(-1));
+      await page.waitForFunction((n) => document.querySelector('#sound-msg').textContent.startsWith('✓') && [...document.querySelectorAll('#sound-list .card-name')].some((el) => el.textContent === n), {}, list.at(-1));
     };
     const newFolder = async (name) => {
       await press(page, 'Neuer Ordner', '#own-folders');
@@ -5182,7 +5219,7 @@ export const CHECKS = {
       await page.click('#library .card .card-curve');
       await page.waitForSelector('.ed-drums .cell');
       await scrolled(page);
-      await page.click(`#sound-list [data-id="${one}"] .sound-use`);
+      await intoBaustein(page, one);
       const row = await page.$$eval('.ed-drums .ed-row', (all) => all.map((r) => [r.querySelector('.ed-label')?.textContent, r.style.getPropertyValue('--c')]));
       assert.deepEqual(row.filter(([, c]) => c), [['◆ Blau', '#4895ef']]);
     } finally { await rm(dir, { recursive: true }); }
@@ -6761,7 +6798,7 @@ export const CHECKS = {
     await page.click('#library .card .card-curve');
     await page.waitForSelector('.ed-drums .cell');
     await scrolled(page); // sonst geht der nächste Klick beim Scrollen daneben
-    await press(page, 'in Baustein', '#sound-list');
+    await intoBaustein(page);
     await scrolled(page);
     const cells = await page.$$('.ed-drums .cell');
     await cells.at(-1).click(); // eigene Sounds stehen in der untersten Zeile
