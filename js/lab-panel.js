@@ -24,8 +24,9 @@ const seconds = (sec) => sec.toFixed(1).replace('.', ',') + ' s';
 
 export class LabPanel {
   // getSources(): [{ group, items: [{ key, name }] }], loadSource(key, Tonlänge in Steps): { key, name, color, raw, tonal } oder wirft einen Fehler.
-  constructor({ dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onSlices, onShare, onLeave }) {
-    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onSlices, onShare, onLeave });
+  // onUnnamed(Kennung): ein neuer Sound ist gespeichert und das Fenster zu, aber er heißt noch wie vorgeschlagen.
+  constructor({ dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onUnnamed, onSlices, onShare, onLeave }) {
+    Object.assign(this, { dialog, sound, player, getTempo, getBaustein, getSources, loadSource, onSave, onUnnamed, onSlices, onShare, onLeave });
     this.draft = null;     // angefangen, aber nicht gespeichert: { src, chain, cut }
     this.withBeat = false;
     this.tone = 4;
@@ -195,7 +196,8 @@ export class LabPanel {
     this.undoBtn = button('btn small', '↶ Zurück', 'Letzte Änderung zurücknehmen (Strg+Z)', () => this._undo());
     $('.lab-starts').append(this.undoBtn);
 
-    $('.kit-name').value = meta ? meta.name : freeName(`Labor-${src.name}`.slice(0, NAME_MAX));
+    this.suggested = meta ? meta.name : freeName(`Labor-${src.name}`.slice(0, NAME_MAX));
+    $('.kit-name').value = this.suggested;
     const b = this.getBaustein(), offer = !!b && !(meta && b.instruments.includes(meta.id)) && src.key !== `baustein:${b.id}`;
     $('.kit-use').hidden = !offer;
     if (offer) $('.kit-use span').textContent = `gleich in den Baustein „${b.name}“`;
@@ -539,14 +541,19 @@ export class LabPanel {
     if (this.saving) return;
     this.saving = true;
     const { meta, src } = this;
-    let name = this.$('.kit-name').value.trim() || meta?.name || 'Labor-Sound';
+    const typed = this.$('.kit-name').value.trim(), unnamed = !id && (!typed || typed === this.suggested.trim());
+    let name = typed || this.suggested;
     if (!id) name = freeName(name);
     this.$('.rec-problem').textContent = '';
     try {
       const saved = await this.onSave({ id, name, raw: src.raw, lab: this._lab(), use, tune: meta?.tune, copyOf: meta?.id, color: meta?.color || src.color });
       this.draft = null;
       if (again) this._enter(await this.loadSource(`sound:${saved.id}`, this.tone), []);
-      else { this.done = true; this.dialog.close(); }
+      else {
+        this.done = true;
+        this.dialog.close();
+        if (unnamed) this.onUnnamed(saved.id); // erst jetzt, das Schließen gibt den Fokus an den Knopf von vorher zurück
+      }
     } catch (err) {
       this.$('.rec-problem').textContent = err.message;
     }

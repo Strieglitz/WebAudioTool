@@ -1141,6 +1141,10 @@ const labPanel = new LabPanel({
   getSources: labSources,
   loadSource: labSource,
   onSave: saveLabSound,
+  onUnnamed: (id) => {
+    renameSoundCard(id);
+    soundList.querySelector('.card-rename')?.closest('.sound-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  },
   onSlices: saveSlices,
   onShare: shareSound,
   onLeave: () => soundNote('Dein Stand im Sound-Labor ist noch nicht gespeichert. Er wartet dort, bis du die Seite schließt.'),
@@ -3102,7 +3106,7 @@ function renameSoundCard(id) {
   input.maxLength = 24;
   card.draggable = false; // sonst zieht Markieren mit der Maus die Karte
   title.replaceWith(input);
-  input.focus();
+  input.focus({ preventScroll: true });
   input.select();
   let done = false;
   const finish = (save) => {
