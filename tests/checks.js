@@ -2389,6 +2389,32 @@ export const CHECKS = {
     assert.ok(cymbal[1] > cymbal[0] * 0.8, `das Becken wird abgeschnitten: ${cymbal}`);
   },
 
+  'Offene und geschlossene Hi-Hat auf demselben Step: beide sind zu hören, erst die nächste schneidet ab': async (page) => {
+    const levels = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const RATE = 44100;
+      // So laut ist es kurz nach dem Anschlag, wenn die geschlossene schon vorbei ist.
+      const rest = async (...hits) => {
+        const s = new Sound();
+        s._setup(new OfflineAudioContext(1, RATE, RATE));
+        for (const [id, t] of hits) s.play(id, t);
+        const d = (await s.ctx.startRendering()).getChannelData(0).slice(0.62 * RATE, 0.7 * RATE);
+        return Math.sqrt(d.reduce((sum, v) => sum + v * v, 0) / d.length);
+      };
+      const out = [];
+      for (const open of ['hat_openlong', 'openhat', 'hat_open909']) for (const closed of ['hat', 'hat_tight', 'hat_crisp']) {
+        out.push({ open, closed, alone: await rest([open, 0.5]), first: await rest([open, 0.5], [closed, 0.5]),
+          second: await rest([closed, 0.5], [open, 0.5]), later: await rest([open, 0.5], [closed, 0.5], ['hat_tight', 0.58]) });
+      }
+      return out;
+    });
+    for (const l of levels) {
+      const show = JSON.stringify(l);
+      assert.ok(l.first > l.alone * 0.7 && l.second > l.alone * 0.7, `die offene fehlt: ${show}`);
+      assert.ok(l.later < l.alone / 2, `die nächste geschlossene schneidet nicht ab: ${show}`);
+    }
+  },
+
   'Drums nach echten Vorbildern: laut genug, ohne Zischen, und gleich wie im Baukasten': async (page) => {
     const { sounds, plain, choked, own } = await page.evaluate(async () => {
       const { KITS, REAL_DRUMS } = await import('./js/kits.js');
