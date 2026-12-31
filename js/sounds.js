@@ -443,7 +443,7 @@ export class Sound {
     // Wie bei den eingebauten: Kurze Hi-Hats schneiden offene ab. Noch längere sind Becken, die klingen durch.
     const ring = Math.min((params.len / 1000) * len, src.buffer.duration);
     if (ring <= HAT_CLOSED) this._chokeHat(t);
-    else if (ring <= HAT_OPEN) this.openHat = { gain, end };
+    else if (ring <= HAT_OPEN) this.openHat = { gain, start: t, end };
   }
 
   // Einmal ausrechnen und merken. Beim Drehen an den Reglern kommen ständig neue dazu, deshalb fliegen die ältesten wieder raus.
@@ -903,9 +903,10 @@ export class Sound {
     src.connect(hp).connect(ng).connect(this.dest);
   }
 
-  // Eine geschlossene Hi-Hat schneidet eine noch klingende offene ab.
+  // Eine geschlossene Hi-Hat schneidet eine noch klingende offene ab. Fangen beide zusammen an, klingen beide.
+  // Sonst wäre die offene gar nicht zu hören, je nachdem, welche zufällig zuerst geplant wird.
   _chokeHat(t) {
-    if (!this.openHat || this.openHat.end <= t) return;
+    if (!this.openHat || this.openHat.end <= t || t - this.openHat.start < SAME_TIME) return;
     this.openHat.gain.gain.cancelScheduledValues(t);
     this.openHat.gain.gain.setTargetAtTime(0, t, 0.008);
     this.openHat = null;
@@ -918,7 +919,7 @@ export class Sound {
 
   openhat(ctx, t, pitch, len) {
     const g = this._metal(ctx, t, 0.32 * len, 0.55, pitch);
-    this.openHat = { gain: g, end: t + 0.32 * len };
+    this.openHat = { gain: g, start: t, end: t + 0.32 * len };
   }
 
   // ---------- Baupläne für die Varianten der Sound-Bibliothek (Werte: siehe library.js) ----------
@@ -1016,7 +1017,7 @@ export class Sound {
       if (p.bp) chain(n, fixedFilter(ctx, 'bandpass', p.bp, 0.6), input); else n.connect(input);
     }
     chain(input, g, this._output(ctx, p));
-    if (p.choke === 'open') this.openHat = { gain: g, end };
+    if (p.choke === 'open') this.openHat = { gain: g, start: t, end };
   }
 
   _engine_synth(ctx, t, f, dur, p) {
@@ -1138,6 +1139,7 @@ const METAL = [2, 3, 4.16, 5.43, 6.79, 8.21];
 
 // Selbst gebaute Hi-Hats: bis zu dieser Länge (Sekunden) gelten sie als geschlossen, danach als offen.
 const HAT_CLOSED = 0.12, HAT_OPEN = 0.6;
+const SAME_TIME = 0.002; // Sekunden, so nah beieinander gelten zwei Schläge als gleichzeitig
 
 // Steht im Speicher der ausgerechneten Sounds statt eines Baukastens: eine Solo-Stimme (solo.js).
 const SOLO = 'solo';
