@@ -1532,6 +1532,125 @@ export const CHECKS = {
     assert.deepEqual(await saved(page), before, 'Mithören hat den Song verändert');
   },
 
+  'Baustein aus der Zeitleiste ziehen: zum Mithören, ohne ihn zu verschieben': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const part = (name, color, hits) => ({ name, color, steps: 16, instruments: ['kick'], pattern: { kick: hits } });
+      const clip = (track, baustein, start) => ({ track, baustein, start });
+      const song = JSON.stringify({
+        tempo: 150, songBars: 8, nextId: 9, sections: [], tracks: [1, 2, 3].map((n) => ({ id: `e${n}`, name: `Ebene ${n}` })),
+        bausteine: { neu: part('Neu', '#4da3ff', []), kick: part('Kick', '#ff4d6d', [1, 0, 0, 0, 1]), rest: part('Rest', '#7ee0a1', [1]) },
+        clips: [clip('e1', 'kick', 0), clip('e2', 'rest', 0), clip('e3', 'kick', 16)],
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const rows = () => page.$$eval('.along-row', (all) => all.map((r) => r.dataset.id));
+    const hidden = (sel) => page.$eval(sel, (el) => el.hidden);
+    const clips = async () => (await saved(page)).clips.map((c) => [c.track, c.baustein, c.start]);
+    const undoable = () => page.$eval('#undo', (el) => !el.disabled);
+    const top = async () => { await page.evaluate(() => scrollTo(0, 0)); await scrolled(page); };
+    // Mitte einer Ebene, links im ersten Baustein.
+    const spot = (row) => page.evaluate((row) => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelectorAll('.track-head[data-id]')[row].getBoundingClientRect();
+      return { x: c.left + 12, y: h.top + h.height / 2, bottom: c.bottom };
+    }, row);
+    const grab = async (row) => {
+      await top();
+      const at = await spot(row);
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      return at;
+    };
+    await page.click('#library [data-id="neu"] canvas');
+    await scrolled(page);
+    const before = await clips();
+
+    // Unten heraus: Das Schild hängt an der Maus und die Fläche ist da. Am Fensterrand scrollt die Seite bis zu ihr, auch wenn die Maus ruht.
+    let at = await grab(0);
+    await page.mouse.move(at.x + 300, at.y + 80, { steps: 4 });
+    assert.equal(await hidden('#drag-ghost'), true, 'in der Zeitleiste ist es ein normales Verschieben');
+    await page.mouse.move(at.x + 300, at.bottom + 30, { steps: 4 });
+    assert.equal(await hidden('#drag-ghost'), false, 'herausgezogen hängt nichts an der Maus');
+    assert.equal(await text(page, '#drag-ghost'), 'Kick');
+    assert.equal(await hidden('#along'), false, 'die Fläche zum Mithören fehlt');
+    await page.mouse.move(at.x + 300, 895, { steps: 4 });
+    await scrolled(page);
+    assert.ok(await page.$('#along.over'), 'am unteren Rand scrollt die Seite nicht bis zum Mithören');
+    await page.mouse.up();
+    assert.deepEqual(await rows(), ['kick']);
+    assert.equal(await hidden('#drag-ghost'), true);
+    assert.deepEqual(await clips(), before, 'der Baustein wurde im Song verschoben');
+    assert.equal(await undoable(), false, 'das Herausziehen zählt als Änderung am Song');
+    await hears(page, 'aus der Zeitleiste mitgehört', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+    await page.click('.along-close');
+
+    // Daneben losgelassen passiert nichts.
+    at = await grab(0);
+    await page.mouse.move(at.x + 300, at.bottom + 30, { steps: 6 });
+    await page.mouse.up();
+    assert.equal(await hidden('#along'), true);
+    assert.equal(await hidden('#drag-ghost'), true);
+    assert.deepEqual(await clips(), before, 'daneben losgelassen ist der Song anders');
+
+    // Bis unten und am oberen Rand wieder zurück: Dann wird er doch verschoben.
+    at = await grab(0);
+    await page.mouse.move(at.x, 895, { steps: 6 });
+    await scrolled(page);
+    assert.ok(await page.evaluate(() => scrollY) > 0);
+    await page.mouse.move(at.x, 5, { steps: 6 });
+    await scrolled(page);
+    const to = await spot(1);
+    assert.ok(to.y > 0, 'am oberen Rand scrollt die Seite nicht zurück');
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    assert.equal(await hidden('#drag-ghost'), true, 'zurück in der Zeitleiste hängt das Schild noch an der Maus');
+    assert.equal(await hidden('#along'), true);
+    await page.mouse.up();
+    assert.deepEqual((await clips())[0], ['e2', 'kick', 0], 'zurück in der Zeitleiste lässt er sich nicht verschieben');
+    assert.equal(await undoable(), true);
+    await page.click('#undo');
+    assert.deepEqual(await clips(), before);
+
+    // Am Rand angefasst, wie es bei schmalen Bausteinen leicht passiert, geht es auch.
+    await top();
+    const edge = await page.evaluate(() => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), y = document.querySelector('.track-head[data-id]').getBoundingClientRect().top + 38;
+      return { left: c.left + 2, y, bottom: c.bottom };
+    });
+    await page.mouse.move(edge.left, edge.y);
+    assert.equal(await page.$eval('#timeline', (el) => el.style.cursor), 'ew-resize');
+    await page.mouse.down();
+    await page.mouse.move(edge.left, edge.bottom + 30, { steps: 6 });
+    assert.equal(await text(page, '#drag-ghost'), 'Kick');
+    assert.equal(await hidden('#drag-ghost'), false, 'am Rand angefasst lässt er sich nicht herausziehen');
+    await page.mouse.up();
+    assert.deepEqual(await clips(), before);
+
+    // Mehrere ausgewählte kommen zusammen mit, jeder einmal.
+    await page.keyboard.down('Control');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Control');
+    at = await grab(1);
+    await page.mouse.move(at.x, 895, { steps: 6 });
+    await scrolled(page);
+    assert.equal(await text(page, '#drag-ghost'), '2 Bausteine');
+    await page.mouse.up();
+    assert.deepEqual(await rows(), ['kick', 'rest']);
+    assert.deepEqual(await clips(), before);
+
+    // Ohne offenen Baustein gibt es unten kein Ziel: Dort bleibt es beim Verschieben.
+    await page.evaluate(() => document.activeElement.blur());
+    for (let i = 0; i < 3 && !(await hidden('#editor')); i++) await page.keyboard.press('Escape');
+    assert.equal(await hidden('#editor'), true);
+    at = await grab(0);
+    await page.mouse.move(at.x, at.bottom + 30, { steps: 6 });
+    assert.equal(await hidden('#drag-ghost'), true);
+    await page.mouse.up();
+    assert.deepEqual((await clips())[0], ['e3', 'kick', 0]);
+  },
+
   'Ausgewählte Bausteine leuchten in der Bibliothek auf und kommen zusammen zum Mithören': async (page) => {
     await page.evaluate(() => {
       const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));

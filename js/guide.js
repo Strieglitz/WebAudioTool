@@ -146,7 +146,8 @@ const SECTIONS = [
     { name: 'Mithören', rows: [
       ['„Mithören“ oben im Baustein', 'Öffnet eine Fläche über dem Baustein. Was darin liegt, läuft beim Anhören im Takt mit. Am Baustein und am Song ändert sich nichts'],
       ['Karte auf die Fläche ziehen', 'Diesen Baustein mithören, auch mehrere. Beim Ziehen erscheint die Fläche von selbst. Oder über „＋ Baustein…“ auswählen'],
-      ['Mehrere auf einmal', 'In der Zeitleiste auswählen, dann eine der aufleuchtenden Karten auf die Fläche ziehen: Alle ausgewählten laufen mit, jeder einmal. Der Baustein, den du gerade bearbeitest, bleibt draußen'],
+      ['Aus der Zeitleiste ziehen', 'Ist ein Baustein offen, kannst du einen anderen unten aus der Zeitleiste heraus auf die Fläche ziehen. Im Song bleibt er, wo er war. Am Fensterrand scrollt die Seite mit. Ziehst du ihn zurück in die Zeitleiste, verschiebst du ihn wieder'],
+      ['Mehrere auf einmal', 'In der Zeitleiste auswählen, dann einen davon oder eine der aufleuchtenden Karten auf die Fläche ziehen: Alle ausgewählten laufen mit, jeder einmal. Der Baustein, den du gerade bearbeitest, bleibt draußen'],
       ['„Mute“ und ✕ in der Zeile', 'Kurz stummschalten, oder herausnehmen'],
       ['✕ rechts oben', 'Fläche schließen. Alle Bausteine darin sind dann wieder weg'],
     ] },
