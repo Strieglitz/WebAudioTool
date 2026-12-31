@@ -1065,7 +1065,7 @@ export const CHECKS = {
       const { Sound } = await import('./js/sounds.js');
       const { play } = Sound.prototype;
       window.kicks = 0;
-      Sound.prototype.play = function (id, time, gain, ...rest) { window.kicks++; window.gain = gain; return play.call(this, id, time, gain, ...rest); };
+      Sound.prototype.play = function (id, time, gain, ...rest) { if (!(this.ctx instanceof OfflineAudioContext)) { window.kicks++; window.gain = gain; } return play.call(this, id, time, gain, ...rest); }; // ohne die Bilder der Sounds, die nebenbei ausgerechnet werden
     });
     const around = (got, want, what) => assert.ok(Math.abs(got - want) <= want * 0.3, `${what}: ${got} statt ${want} Schläge pro Sekunde`);
 
@@ -2049,6 +2049,7 @@ export const CHECKS = {
     const { missing, bad } = await page.evaluate(async () => {
       const { Sound } = await import('./js/sounds.js');
       const { SYNTHS } = await import('./js/instruments.js');
+      await (await import('./js/piano.js')).pianoLoaded; // sonst wechselt das Piano mittendrin von der Vertretung zur Aufnahme
       const { loudest } = await import('./js/dsp.js');
       const all = SYNTHS.filter((s) => s.type === 'synth'), bad = [];
       for (const { id } of all) {
@@ -2348,6 +2349,72 @@ export const CHECKS = {
     assert.deepEqual(Object.entries(got.tail).filter(([, [near, far]]) => !(near > 0.02 && far < 0.02)), [], 'Hall fehlt oder hört nicht auf');
     assert.deepEqual(got.mono, [], 'ohne Breite');
     assert.deepEqual(Object.entries(got.late).filter(([, v]) => !(v < 0.02)), [], 'mit fehlendem Anfang klingt es anders');
+  },
+
+  'Piano: echter Flügel, sofort im Baustein wählbar, gestimmt, verklingt von selbst, klingt auch ohne Aufnahmen': async (page) => {
+    await synthBaustein(page, 'Piano');
+    await page.waitForSelector('.ed-notes .cell');
+    await scrolled(page);
+    await page.click('.ed-notes .cell');
+    await hears(page, 'Baustein mit Piano', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+    assert.equal(Object.values((await savedOnce(page)).bausteine).at(-1).notes[0].sound, 'syn_grand');
+
+    const got = await page.evaluate(async () => {
+      const { havePiano, pianoLoaded } = await import('./js/piano.js');
+      const { Sound } = await import('./js/sounds.js');
+      const { loudest } = await import('./js/dsp.js');
+      await pianoLoaded;
+      const RATE = 44100;
+      const make = async (p, dur, sec, sides = 1) => {
+        const s = new Sound();
+        s.setupDry(new OfflineAudioContext(sides, sec * RATE, RATE));
+        s.out.gain.value = 1;
+        s.out.connect(s.ctx.destination);
+        s.playNote('syn_grand', p, dur, 0);
+        const all = await s.ctx.startRendering();
+        return sides === 1 ? all.getChannelData(0) : [all.getChannelData(0), all.getChannelData(1)];
+      };
+      const power = (d, hz) => {
+        let re = 0, im = 0;
+        for (let i = 0; i < 32768; i++) { const w = Math.sin((Math.PI * i) / 32768) ** 2 * d[4410 + i], x = (2 * Math.PI * hz * i) / RATE; re += w * Math.cos(x); im += w * Math.sin(x); }
+        return re * re + im * im;
+      };
+      const rms = (d, a, b) => { let s = 0; for (let i = Math.floor(a * RATE); i < b * RATE; i++) s += d[i] ** 2; return Math.sqrt(s / ((b - a) * RATE)); };
+      const tuned = {}, levels = {};
+      for (let p = -24; p <= 48; p++) {
+        const d = await make(p, 1, 1.5), f = 220 * 2 ** (p / 12);
+        levels[p] = loudest(d, RATE);
+        // Unten ist der Grundton selbst zu leise zum Messen, deshalb erst ab hier.
+        if (p >= -9) tuned[p] = [-100, -50, -25, 0, 25, 50, 100].map((c) => [c, power(d, f * 2 ** (c / 1200))]).sort((a, b) => b[1] - a[1])[0][0];
+      }
+      const long = await make(0, 12, 14), short = await make(0, 0.2, 2), [l, r] = await make(0, 1, 1.5, 2);
+      return { have: havePiano(), tuned, levels, fade: [0.2, 2, 11].map((t) => rms(long, t, t + 0.3)), off: [rms(short, 0.05, 0.2), rms(short, 0.5, 0.8)], wide: l.some((v, i) => Math.abs(v - r[i]) > 0.01) };
+    });
+    assert.ok(got.have, 'die Aufnahmen sind nicht geladen');
+    assert.deepEqual(Object.entries(got.tuned).filter(([, off]) => Math.abs(off) > 25), [], 'verstimmt (in Hundertstel Halbtönen)');
+    assert.deepEqual(Object.entries(got.levels).filter(([, v]) => !(v > 0.1 && v < 0.35)), [], `ungleich laut: ${JSON.stringify(got.levels)}`);
+    assert.ok(got.fade[1] < got.fade[0] / 2 && got.fade[1] > 0.003 && got.fade[2] < 0.001, `verklingt nicht wie ein Klavier: ${got.fade}`);
+    assert.ok(got.off[1] < got.off[0] / 100, `klingt nach dem Loslassen weiter: ${got.off}`);
+    assert.ok(got.wide, 'ohne Breite');
+
+    // Ohne die Aufnahmen spielt das Rave-Piano.
+    await page.evaluateOnNewDocument(() => { const real = fetch; window.fetch = (url, ...a) => (String(url).includes('piano.mp3') ? Promise.reject(new Error('Test')) : real(url, ...a)); });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const spare = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const top = [];
+      for (const skip of [undefined, 0.1]) {
+        const s = new Sound();
+        s._setup(new OfflineAudioContext(1, 44100, 44100));
+        await s.prepareNote('syn_grand', 0, 0.4, undefined, undefined, skip);
+        s.playNote('syn_grand', 0, 0.4, 0, 1, undefined, undefined, Infinity, undefined, skip);
+        top.push((await s.ctx.startRendering()).getChannelData(0).reduce((m, v) => Math.max(m, Math.abs(v)), 0));
+      }
+      return top;
+    });
+    assert.ok(spare.every((v) => v > 0.02), `stumm ohne Aufnahmen: ${spare}`);
   },
 
   'Selbst gebaute Hi-Hats: jeder Regler wirkt, so laut wie die eingebauten, kurze schneiden offene ab': async (page) => {
@@ -2959,6 +3026,7 @@ export const CHECKS = {
     const bad = await page.evaluate(async () => {
       const { Sound } = await import('./js/sounds.js');
       const { SYNTHS } = await import('./js/instruments.js');
+      await (await import('./js/piano.js')).pianoLoaded; // sonst wechselt das Piano mittendrin von der Vertretung zur Aufnahme
       const RATE = 44100, N = 12, bad = [];
       // Wie laut es ab `from` in N Abschnitten ist.
       const loud = async (id, tune, from, sec, dur, fit, skip) => {
@@ -3116,6 +3184,7 @@ export const CHECKS = {
       const { Sound } = await import('./js/sounds.js');
       const { Player } = await import('./js/player.js');
       const { SYNTHS } = await import('./js/instruments.js');
+      await (await import('./js/piano.js')).pianoLoaded; // sonst wechselt das Piano mittendrin von der Vertretung zur Aufnahme
       const { cleanNotes, setLength, normalize } = await import('./js/data.js');
       const RATE = 44100, bad = [];
       let seed; // jedes Mal dasselbe Rauschen

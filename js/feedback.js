@@ -6,6 +6,7 @@
 
 import { singersLoaded } from './singers.js';
 import { soloLoaded } from './solo.js';
+import { pianoLoaded } from './piano.js';
 import { planOf } from './scaffold.js';
 import { bounceSong } from './bounce.js';
 import { BEATS_PER_BAR, STEPS_PER_BAR, STEPS_PER_BEAT, lengthFull, soundCounts, songFile } from './data.js';
@@ -202,6 +203,7 @@ const dataBlock = (note, data) => ['', '## Daten', '', note, '', '```json', JSON
 async function measureOne(from, id, slices, tune) {
   await singersLoaded;
   await soloLoaded;
+  await pianoLoaded;
   const rate = 44100, s = new Sound(), synth = isSynth(id);
   s.tempo = from.tempo;
   s.sampleBuffers = from.sampleBuffers;

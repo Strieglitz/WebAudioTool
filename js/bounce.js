@@ -7,6 +7,7 @@
 import { Player } from './player.js';
 import { singersLoaded } from './singers.js';
 import { soloLoaded } from './solo.js';
+import { pianoLoaded } from './piano.js';
 import { Sound, RING_SEC } from './sounds.js';
 
 const PIECE_SEC = 12;
@@ -21,6 +22,7 @@ const SILENT = 1e-4; // leiser zählt am Ende des Songs als Stille
 export async function bounceSong(song, sound, { onProgress = () => {}, stopped = () => false, span = 0, only = null } = {}) {
   await singersLoaded;
   await soloLoaded;
+  await pianoLoaded;
   if (!span) await sound.prints?.ready(song);
   const live = sound.create().sampleRate;
   const rate = live === 48000 ? live : 44100;
