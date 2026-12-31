@@ -7664,6 +7664,7 @@ export const CHECKS = {
     await page.waitForFunction(() => document.querySelector('.lab-where').textContent === 'Wirkt: überall');
     await page.click('.lab-card .lab-curve[data-key=a]');
     // Ganz links nach unten malen: vorne kein Effekt, hinten bleibt er.
+    await page.waitForFunction(() => document.querySelector('.lab-lane .fx-curve-plot').offsetWidth > 0); // seine Breite bekommt er erst im nächsten Bild
     const plot = await (await page.$('.lab-lane .fx-curve-plot')).boundingBox();
     const x = (f) => plot.x + plot.width * f;
     await page.mouse.move(x(0.002), plot.y + plot.height - 4);
