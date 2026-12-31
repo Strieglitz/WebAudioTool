@@ -5646,6 +5646,17 @@ export const CHECKS = {
     await page.waitForFunction(() => document.querySelectorAll('.fx-panel .lab-card').length === 2);
     assert.deepEqual(await chain(), ['drive', 'echo'], 'Strg+Z holt den Effekt nicht zurück');
 
+    // Gleich nach einer Änderung probehören: Das kurze Vorspielen der Änderung darf die Probe nicht nach einer Runde beenden.
+    await page.evaluate(() => {
+      document.querySelector('.fx-panel .lab-card:nth-child(1) .lab-curve').click();
+      [...document.querySelectorAll('.fx-panel .lab-lane button')].find((x) => x.textContent === 'Wird mehr').click();
+      document.querySelector('.fx-panel .lab-fx[data-id=choir] .lab-try, .fx-panel .lab-fx[data-id=room] .lab-try').click();
+    });
+    await wait(3500);
+    assert.ok(await page.$('.lab-trial'), 'die Probe hört nach einer Runde auf');
+    await page.click('.fx-play');
+    await page.evaluate(() => [...document.querySelectorAll('.fx-panel .lab-lane button')].find((x) => x.textContent === 'Ganzer Baustein').click());
+
     // Zu: Oben steht, was darüber liegt. Nach dem Neuladen auch, und es klingt.
     await page.click('.fx-close');
     const rows = () => page.$$eval('.ed-fxview-row', (all) => all.map((r) => r.querySelector('.ed-fxview-label').textContent));

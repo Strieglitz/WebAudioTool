@@ -1328,7 +1328,7 @@ export class Editor {
     const b = this.baustein, { id } = this;
     if (this.player.playing) return;
     await this.onChain();
-    if (this.baustein === b && this.chainOpen && !this.player.playing) this.player.playBaustein(id, this.startAt, true);
+    if (this.baustein === b && this.chainOpen && !this.probe && !this.player.playing) this.player.playBaustein(id, this.startAt, true);
     this.updatePlayButton();
   }
 
