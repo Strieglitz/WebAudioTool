@@ -37,6 +37,8 @@ export const SYNTHS = [
   { id: 'acid',   type: 'bass', core: true,  name: 'Acid',        color: '#a4e22e', root: 110, tip: 'Quietschender, zwitschernder Synth-Bass. Klingt am besten mit vielen kurzen Tönen.' },
   { id: 'hoover', type: 'synth', group: 'long', core: true, name: 'Hoover',      color: '#b48cff', root: 220, tip: 'Der fette, schräge Rave-Sound aus Gabber und Hardcore. Gut mit langen Tönen.' },
   { id: 'stab',   type: 'synth', group: 'chord', core: true, name: 'Rave-Stab',   color: '#ffe14d', root: 220, tip: 'Kurzer, harter Akkord-Schlag. Ein Klick klingt gleich nach mehreren Tönen.' },
+  // Echte Aufnahmen, siehe piano.js.
+  { id: 'syn_grand', type: 'synth', group: 'melody', core: true, piano: true, name: 'Piano', color: '#5b7cff', root: 220, tip: 'Ein echter Flügel. Für Melodien und Akkorde, im Break ganz allein oder hart über dem Beat.' },
   ...SYNTH_VARIANTS,
 ];
 export const SYNTH_BY_ID = Object.fromEntries(SYNTHS.map((s) => [s.id, s]));

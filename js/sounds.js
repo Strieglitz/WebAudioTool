@@ -1,4 +1,4 @@
-// Synthetische Drum-, Bass- und Synth-Klänge mit der Web Audio API. Fast alles wird live erzeugt, nur die Stimmen sind Aufnahmen (singers.js, solo.js).
+// Synthetische Drum-, Bass- und Synth-Klänge mit der Web Audio API. Fast alles wird live erzeugt, nur die Stimmen und das Klavier sind Aufnahmen (singers.js, solo.js, piano.js).
 // Die festen Sounds haben je eine eigene Funktion. Die Varianten der Sound-Bibliothek (library.js)
 // sind Rezepte für wenige gemeinsame Baupläne: _engine_kick, _engine_snare, _engine_clap, _engine_hat, _engine_synth.
 
@@ -8,6 +8,7 @@ import { waveOf } from './samples.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
 import { haveSingers, singersLoaded } from './singers.js';
 import { haveSolo, singSolo, soloLoaded } from './solo.js';
+import { havePiano, playPiano, pianoLoaded } from './piano.js';
 import { renderTake, takeUsesTempo } from './lab-fx.js';
 import { LIVE_FX, SENDS, beatShape, crushCurve, crushLevel, crushMix, driveAmount, dullHz, echoSeconds, filter, fxPath, sendSeconds, thinHz, thinTopHz } from './live-fx.js';
 
@@ -130,6 +131,7 @@ export class Sound {
   static async wave(id, tune, buffers = {}) {
     await singersLoaded;
     await soloLoaded;
+    await pianoLoaded;
     const rate = 44100;
     const src = sourceOf(id, tune);
     const file = buffers[src.id];
@@ -150,6 +152,7 @@ export class Sound {
   static async dry(id, sound, dur) {
     await singersLoaded;
     await soloLoaded;
+    await pianoLoaded;
     const rate = sound.create().sampleRate, src = sourceOf(id), file = sound.sampleBuffers[src.id], note = isSynth(id);
     const seconds = file ? file.duration / pitchFactor(src.tune) : (note ? dur : 0) + 2 * Math.max(1, lengthFactor(src.tune));
     const s = new Sound();
@@ -167,6 +170,7 @@ export class Sound {
   async noteShape(id, p, dur, tune, fit, count, skip) {
     await singersLoaded;
     await soloLoaded;
+    await pianoLoaded;
     const rate = this.ctx?.sampleRate || 44100;
     const all = behind(dur, fit, skip), first = Math.round((count * all.gone) / dur);
     if (skip && this.ctx) this.prepareNote(id, p, dur, tune, fit, skip); // gleich wird er auch zu hören sein
@@ -430,7 +434,7 @@ export class Sound {
   // dur: Länge des Tons, nur bei Synths. Die klingen natürlich aus. pace: siehe renderKit(). gone: so viele Sekunden vom Anfang weglassen.
   _kit(ctx, t, id, { kit, params }, pitch, len, to, dur, pace, gone = 0) {
     const before = this.kitTails[id];
-    if (kit !== SOLO && !playsNotes(kit) && before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
+    if (!RECORDED.includes(kit) && !playsNotes(kit) && before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
     const src = ctx.createBufferSource();
     src.buffer = this._kitBuffer(ctx, kit, params, pitch, len, dur, pace);
     if (gone >= src.buffer.duration) return;
@@ -452,7 +456,8 @@ export class Sound {
     let buffer = this.kitBuffers.get(key);
     if (buffer) this.kitBuffers.delete(key);
     else {
-      const sides = kit === SOLO ? singSolo(params, ctx.sampleRate, pitch, len, dur, pace || 1) : [renderKit(kit, params, ctx.sampleRate, pitch, len, dur, pace).data];
+      const sides = kit === SOLO ? singSolo(params, ctx.sampleRate, pitch, len, dur, pace || 1)
+        : kit === PIANO ? playPiano(ctx.sampleRate, pitch, len, dur, pace || 1) : [renderKit(kit, params, ctx.sampleRate, pitch, len, dur, pace).data];
       buffer = ctx.createBuffer(sides.length, sides[0].length, ctx.sampleRate);
       sides.forEach((data, c) => buffer.copyToChannel(data, c));
     }
@@ -493,7 +498,7 @@ export class Sound {
   // skip: so viele Sekunden fehlen am Anfang, gezählt wie bei fit im eigenen Tempo des Tons. dur und fit zählen nur, was davon übrig ist.
   playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, fit = undefined, skip = 0) {
     const ctx = this.ensure();
-    const from = sourceOf(soundId, tune);
+    const from = recorded(sourceOf(soundId, tune));
     const heard = { dur, fit }, whole = behind(dur, fit, skip), { gone } = whole;
     ({ dur, fit } = whole);
     const { stretch, pace, full, all } = fitted(dur, lengthFactor(from.tune), fit);
@@ -501,13 +506,14 @@ export class Sound {
     // Selbst gebaut oder ein eingebauter, der im Baukasten gemacht ist.
     // Solo-Stimmen werden ausgerechnet und gemerkt wie im Baukasten. Fehlen ihre Aufnahmen (noch), singt so lange der Computer.
     const solo = !from.kit && syn?.solo && (haveSolo(syn.solo.singer) ? { kit: SOLO, params: syn.solo } : SYNTH_BY_ID.syn_aaah);
-    const { kit, params } = solo || (from.kit ? from : syn) || {};
+    const taken = solo || (!from.kit && syn?.piano && { kit: PIANO, params: {} });
+    const { kit, params } = taken || (from.kit ? from : syn) || {};
     if (kit) {
       const pitch = Math.pow(2, p / 12) * pitchFactor(from.tune);
       const start = Math.max(time ?? ctx.currentTime, ctx.currentTime);
       // Auf Millisekunden gerundet, damit gleich lange Töne nur einmal ausgerechnet werden.
       const sec = fit ? full : Math.max(0.05, Math.round(dur * 1000) / 1000);
-      this._kit(ctx, start, soundId, { kit, params }, pitch, stretch, this._cut(this._target(soundId, gain, from.tune?.hard, solo ? 'synth' : KITS[kit].cat, fx, start, (fit ? all : (sec + RING_SEC) * stretch) - gone), start, until, gone > 0), sec, fit && pace, gone);
+      this._kit(ctx, start, soundId, { kit, params }, pitch, stretch, this._cut(this._target(soundId, gain, from.tune?.hard, taken ? 'synth' : KITS[kit].cat, fx, start, (fit ? all : (sec + RING_SEC) * stretch) - gone), start, until, gone > 0), sec, fit && pace, gone);
       return;
     }
     if (!syn) return;
@@ -577,8 +583,8 @@ export class Sound {
 
   // Einen Ton, dessen Anfang fehlt, schon vor dem Spielen ausrechnen. Fertig, wenn das Promise fertig ist. Parameter wie bei playNote().
   async prepareNote(id, p, dur, tune, fit, skip) {
-    const from = sourceOf(id, tune), syn = SYNTH_BY_ID[from.id];
-    if (skip && syn && !from.kit && !syn.kit && !syn.solo) await this._tail(from, p, dur, fit, skip).ready;
+    const from = recorded(sourceOf(id, tune)), syn = SYNTH_BY_ID[from.id];
+    if (skip && syn && !from.kit && !syn.kit && !syn.solo && !syn.piano) await this._tail(from, p, dur, fit, skip).ready;
   }
 
   // Bis wann ein Schlag oder Ton mit seinen Effekten höchstens zu hören ist. Parameter wie bei play() und playNote().
@@ -1143,6 +1149,11 @@ const SAME_TIME = 0.002; // Sekunden, so nah beieinander gelten zwei Schläge al
 
 // Steht im Speicher der ausgerechneten Sounds statt eines Baukastens: eine Solo-Stimme (solo.js).
 const SOLO = 'solo';
+// Genauso das Klavier (piano.js).
+const PIANO = 'piano';
+const RECORDED = [SOLO, PIANO];
+// Fehlen die Aufnahmen vom Klavier (noch), spielt so lange das berechnete Rave-Piano.
+const recorded = (from) => (!from.kit && SYNTH_BY_ID[from.id]?.piano && !havePiano() ? { ...from, id: 'syn_piano' } : from);
 
 // So viele Sekunden ausgerechnete Baukasten-Sounds bleiben höchstens im Speicher.
 const KIT_SECONDS = 120;

@@ -1,0 +1,8 @@
+Klavier (piano.mp3). Für js/piano.js.
+
+Steinway-B-Flügel aus der „Versilian Community Sample Library“ (VCSL), https://github.com/sgossner/VCSL
+Dateien: Chordophones/Zithers/Grand Piano, Steinway B/Sus, lauteste Stufe (vl4)
+Lizenz: CC0 1.0 (gemeinfrei), niemand muss genannt werden. https://creativecommons.org/publicdomain/zero/1.0/
+
+Geändert: jeder vierte Halbton, gekürzt und ausgeblendet, Lautstärke angeglichen, etwas weniger breit
+(und einzelne Seiten umgepolt, damit nichts fehlt, wenn man es mono hört), alle Töne hintereinander als MP3 gespeichert.
