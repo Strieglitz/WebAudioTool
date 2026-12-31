@@ -7932,7 +7932,9 @@ export const CHECKS = {
       return el.matches('#sound-list .card-rename') ? { value: el.value, marked: el.value.slice(el.selectionStart, el.selectionEnd) } : null;
     });
     const fromKick = async () => {
+      await scrolled(page); // nach dem Benennen und beim Öffnen eines Bausteins scrollt die Seite noch, ein Klick ginge daneben
       await press(page, 'Kicks', '#sound-tabs');
+      await page.waitForFunction(() => document.querySelector('#sound-tabs .active').textContent.startsWith('Kicks'));
       await scrolled(page);
       await page.click('#sound-list .sound-lab');
       await page.waitForSelector('#lab[open] .lab-empty');
@@ -7960,6 +7962,7 @@ export const CHECKS = {
 
     // Änderungen an einem fertigen Sound fragen auch nicht, eine Kopie davon schon. Escape behält den Vorschlag.
     const edit = async () => {
+      await scrolled(page);
       await press(page, 'Edit', '#sound-list');
       await page.waitForSelector('#lab[open] .lab-card');
     };
@@ -7973,6 +7976,7 @@ export const CHECKS = {
     assert.deepEqual(await names(), ['Brett', 'Wumms', 'Brett 2']);
 
     // Geht er gleich in den offenen Baustein, bekommt auch die Zeile dort den neuen Namen.
+    await scrolled(page);
     await page.click('#library .card .card-title');
     await page.waitForSelector('.ed-lab');
     await fromKick();
