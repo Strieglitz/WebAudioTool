@@ -808,6 +808,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .own-toast { position: fixed; right: 1rem; bottom: 1rem; z-index: 45; display: flex; align-items: center; gap: 0.8rem; max-width: calc(100vw - 2rem); padding: 0.5rem 0.9rem; color: #10121a; background: #e6e9f0; border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65); }
 :is(.own-row, .own-sorts, .own-search, .own-folders, .own-toast)[hidden] { display: none; }
 .own-toast button { font: inherit; font-weight: 700; color: inherit; background: none; border: 0; padding: 0.2rem; text-decoration: underline; cursor: pointer; }
+.sound-card:has(.card-rename) { outline: 2px solid #ffffff; outline-offset: 2px; }
 .sound-card.picked { outline: 2px dashed #ffffff; outline-offset: 2px; }
 :is(.own-sorts, .own-picked) select { font: inherit; color: inherit; background: #1c2029; border: 1px solid #3a4152; border-radius: 6px; padding: 0.2rem 0.3rem; cursor: pointer; }
 .own-sorts, .own-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
