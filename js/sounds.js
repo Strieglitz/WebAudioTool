@@ -131,7 +131,7 @@ export class Sound {
   static async wave(id, tune, buffers = {}) {
     await singersLoaded;
     await soloLoaded;
-    await pianoLoaded;
+    if (isPiano(id)) await pianoLoaded;
     const rate = 44100;
     const src = sourceOf(id, tune);
     const file = buffers[src.id];
@@ -152,7 +152,7 @@ export class Sound {
   static async dry(id, sound, dur) {
     await singersLoaded;
     await soloLoaded;
-    await pianoLoaded;
+    if (isPiano(id)) await pianoLoaded;
     const rate = sound.create().sampleRate, src = sourceOf(id), file = sound.sampleBuffers[src.id], note = isSynth(id);
     const seconds = file ? file.duration / pitchFactor(src.tune) : (note ? dur : 0) + 2 * Math.max(1, lengthFactor(src.tune));
     const s = new Sound();
@@ -170,7 +170,7 @@ export class Sound {
   async noteShape(id, p, dur, tune, fit, count, skip) {
     await singersLoaded;
     await soloLoaded;
-    await pianoLoaded;
+    if (isPiano(id)) await pianoLoaded;
     const rate = this.ctx?.sampleRate || 44100;
     const all = behind(dur, fit, skip), first = Math.round((count * all.gone) / dur);
     if (skip && this.ctx) this.prepareNote(id, p, dur, tune, fit, skip); // gleich wird er auch zu hören sein
@@ -1152,8 +1152,10 @@ const SOLO = 'solo';
 // Genauso das Klavier (piano.js).
 const PIANO = 'piano';
 const RECORDED = [SOLO, PIANO];
+// Auf das Klavier wartet nur, wer es braucht. Sonst kämen beim Start alle Bilder später.
+const isPiano = (id) => { const from = sourceOf(id); return !from.kit && !!SYNTH_BY_ID[from.id]?.piano; };
 // Fehlen die Aufnahmen vom Klavier (noch), spielt so lange das berechnete Rave-Piano.
-const recorded = (from) => (!from.kit && SYNTH_BY_ID[from.id]?.piano && !havePiano() ? { ...from, id: 'syn_piano' } : from);
+const recorded = (from) => (!from.kit && !havePiano() && SYNTH_BY_ID[from.id]?.piano ? { ...from, id: 'syn_piano' } : from);
 
 // So viele Sekunden ausgerechnete Baukasten-Sounds bleiben höchstens im Speicher.
 const KIT_SECONDS = 120;

@@ -1065,7 +1065,7 @@ export const CHECKS = {
       const { Sound } = await import('./js/sounds.js');
       const { play } = Sound.prototype;
       window.kicks = 0;
-      Sound.prototype.play = function (id, time, gain, ...rest) { window.kicks++; window.gain = gain; return play.call(this, id, time, gain, ...rest); };
+      Sound.prototype.play = function (id, time, gain, ...rest) { if (!(this.ctx instanceof OfflineAudioContext)) { window.kicks++; window.gain = gain; } return play.call(this, id, time, gain, ...rest); }; // ohne die Bilder der Sounds, die nebenbei ausgerechnet werden
     });
     const around = (got, want, what) => assert.ok(Math.abs(got - want) <= want * 0.3, `${what}: ${got} statt ${want} Schläge pro Sekunde`);
 

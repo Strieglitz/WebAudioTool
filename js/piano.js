@@ -1,6 +1,7 @@
 // Das Klavier: echte Aufnahmen eines Steinway-Flügels, jeder vierte Halbton. Die Töne dazwischen werden aus dem nächsten schneller oder langsamer abgespielt.
 // Woher sie kommen, steht in samples/piano/QUELLE.txt. Sie sind CC0, man muss also niemanden nennen.
 
+import { soloLoaded } from './solo.js';
 import { ringOut } from './tune.js';
 
 const RATE = 44100;
@@ -15,17 +16,17 @@ const TAKES = [
   [92, 3, 3801500, 97020], [96, 14, 3901520, 88200], [100, 5, 3992720, 70560], [104, 9, 4066280, 61739],
 ];
 
-let takes = null; // [{ midi, at, sides: [links, rechts], swell }]
+let takes = null; // [{ midi, at, sides: [links, rechts] }], swell kommt erst dazu, wenn ein Ton gestaucht wird
 
 async function load() {
+  await soloLoaded; // nacheinander, sonst kommen beim Start alle Sounds später
   const res = await fetch(new URL('../samples/piano/piano.mp3', import.meta.url));
   if (!res.ok) throw new Error(`piano: ${res.status}`);
   const file = await new OfflineAudioContext(2, 1, RATE).decodeAudioData(await res.arrayBuffer());
   const all = [0, 1].map((c) => file.getChannelData(Math.min(c, file.numberOfChannels - 1)));
   const moved = all[0].slice(0, 6000).reduce((top, v, i, d) => (Math.abs(v) > Math.abs(d[top]) ? i : top), 0) - MARK;
   takes = TAKES.map(([at, off, from, length]) => {
-    const sides = all.map((d) => d.slice(from + moved, from + moved + length));
-    return { midi: at + off / 100, at, sides, swell: swellOf(sides) };
+    return { midi: at + off / 100, at, sides: all.map((d) => d.slice(from + moved, from + moved + length)) };
   });
 }
 
@@ -55,7 +56,8 @@ function swellAt(swell, pos) {
 export function playPiano(rate, pitch, stretch, dur, pace) {
   const midi = 69 + 12 * Math.log2((220 * pitch) / 440), hold = Math.max(0.05, dur * stretch);
   const release = ringOut(RELEASE, pace, dur * (pace - stretch));
-  const { midi: is, sides, swell } = takes.reduce((best, x) => (Math.abs(x.at - midi) < Math.abs(best.at - midi) ? x : best));
+  const take = takes.reduce((best, x) => (Math.abs(x.at - midi) < Math.abs(best.at - midi) ? x : best));
+  const { midi: is, sides } = take, swell = pace === 1 ? null : (take.swell ||= swellOf(sides));
   const speed = (Math.pow(2, (midi - is) / 12) * RATE) / rate, length = sides[0].length;
   // Ist die Aufnahme zu Ende, ist auch der Ton verklungen.
   const n = Math.max(1, Math.min(Math.ceil((hold + release) * rate), Math.floor((length - 3) / speed)));
