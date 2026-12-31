@@ -7920,6 +7920,75 @@ export const CHECKS = {
     assert.deepEqual(after[0].lab.chain.map((l) => l.id), ['drive', 'drive']);
   },
 
+  'Sound-Labor: ohne eigenen Namen gespeichert, wartet der Sound in der Bibliothek auf seinen Namen': async (page) => {
+    const names = () => page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')).map((s) => s.name));
+    const store = async (button = '.kit-store') => {
+      await page.click(`#lab ${button}`);
+      await page.waitForFunction(() => !document.querySelector('#lab').open);
+      await wait(100);
+    };
+    const naming = () => page.evaluate(() => {
+      const el = document.activeElement;
+      return el.matches('#sound-list .card-rename') ? { value: el.value, marked: el.value.slice(el.selectionStart, el.selectionEnd) } : null;
+    });
+    const fromKick = async () => {
+      await scrolled(page); // nach dem Benennen und beim Öffnen eines Bausteins scrollt die Seite noch, ein Klick ginge daneben
+      await press(page, 'Kicks', '#sound-tabs');
+      await page.waitForFunction(() => document.querySelector('#sound-tabs .active').textContent.startsWith('Kicks'));
+      await scrolled(page);
+      await page.click('#sound-list .sound-lab');
+      await page.waitForSelector('#lab[open] .lab-empty');
+      await page.click('.lab-fx[data-id=drive] .lab-add');
+    };
+
+    await fromKick();
+    await store();
+    assert.deepEqual(await naming(), { value: 'Labor-Kick', marked: 'Labor-Kick' }, 'das Feld für den Namen ist offen und alles markiert');
+    await scrolled(page);
+    assert.ok(await page.$eval('.card-rename', (el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }), 'das Feld ist nicht zu sehen');
+    await page.keyboard.type('Brett');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await names(), ['Brett']);
+
+    // Wer im Labor schon einen Namen getippt hat, wird nicht noch mal gefragt.
+    await fromKick();
+    await page.$eval('#lab .kit-name', (el) => { el.value = 'Wumms'; });
+    await store();
+    assert.equal(await naming(), null, 'der Sound hat schon einen Namen');
+    assert.deepEqual(await names(), ['Brett', 'Wumms']);
+
+    // Änderungen an einem fertigen Sound fragen auch nicht, eine Kopie davon schon. Escape behält den Vorschlag.
+    const edit = async () => {
+      await scrolled(page);
+      await press(page, 'Edit', '#sound-list');
+      await page.waitForSelector('#lab[open] .lab-card');
+    };
+    await edit();
+    await store();
+    assert.equal(await naming(), null, 'beim Ändern bleibt der Name');
+    await edit();
+    await store('.kit-copy');
+    assert.equal((await naming())?.value, 'Brett 2');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await names(), ['Brett', 'Wumms', 'Brett 2']);
+
+    // Geht er gleich in den offenen Baustein, bekommt auch die Zeile dort den neuen Namen.
+    await scrolled(page);
+    await page.click('#library .card .card-title');
+    await page.waitForSelector('.ed-lab');
+    await fromKick();
+    assert.ok(await page.$eval('#lab .kit-use input', (el) => el.checked));
+    await store();
+    assert.equal((await naming())?.value, 'Labor-Kick');
+    await page.keyboard.type('Im Baustein');
+    await page.keyboard.press('Enter');
+    assert.ok((await saved(page)).samples.some((s) => s.name === 'Im Baustein'));
+    assert.match(await page.$eval('#editor', (el) => el.textContent), /Im Baustein/);
+  },
+
   'Sound-Labor: Verlauf malen und Stück wählen': async (page) => {
     const links = async () => { await page.click('#lab .kit-store'); await page.waitForFunction(() => !document.querySelector('#lab').open); return page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1'))[0].lab.chain); };
     await page.click('#sound-list .sound-lab');
