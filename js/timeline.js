@@ -33,12 +33,13 @@ const SOUND_MIN_ROW = 16;     // minimierte Sound-Ebene: eine einzige Zeile für
 const SOUND_OPEN_H = 62;      // so hoch ist sie aufgeklappt mindestens, damit links die Knöpfe hineinpassen
 export const SOUND_FOOT = 16; // Zeile „3 hidden“ unter den Sounds, wenn welche ausgeblendet sind
 export const CLOSED_ROW_H = 28; // eingeklappte Ebene: nur noch Farbe und Name der Bausteine
+const EDGE_SCROLL_PX = 40;      // so nah am Fensterrand scrollt die Seite beim Ziehen eines Clips mit
 const LANE_PAD = 9;             // Luft oben und unten in der Effekt-Spur
 const GRAB_PX = 11;             // so nah greift man einen Punkt der Kurve
 export const ADD_ROW_H = 30; // Streifen unter der letzten Ebene, links steht dort „+ Ebene“
 
 export class Timeline {
-  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect, onSeekEnd, onSection, onSectionHover, onLane }) {
+  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect, onSeekEnd, onSection, onSectionHover, onLane, canCarry, onCarry, onCarryEnd, carryBottom }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.minimap = minimap;
@@ -53,6 +54,10 @@ export class Timeline {
     this.onSection = onSection || (() => {});           // Abschnitt angeklickt oder neu angelegt
     this.onSectionHover = onSectionHover || (() => {}); // { section (oder null), clientX, clientY, dragging }
     this.onLane = onLane || (() => {}); // Effekt-Kurve einer Ebene fertig geändert
+    this.canCarry = canCarry || (() => false);    // Lassen sich Clips gerade unten herausziehen?
+    this.onCarry = onCarry || (() => {});         // (clip, clientX, clientY): herausgezogen, bei jeder Bewegung
+    this.onCarryEnd = onCarryEnd || (() => {});   // (clip, clientX, clientY): draußen losgelassen, (null): zurück oder abgebrochen
+    this.carryBottom = carryBottom || (() => 0);  // bis hierher scrollt die Seite dabei (Unterkante im Fenster)
     this.onOpen = onOpen || (() => {});
     this.onChange = onChange || (() => {});
     this.onPreview = onPreview || (() => {});
@@ -328,6 +333,71 @@ export class Timeline {
     let paint = null; // Malen in der Sound-Ebene { value, pointerId }
     let pull = null; // Wird schon gezogen oder nur geklickt? Siehe dragStart.
     let boxing = null; // Auswahl-Kästchen { pointerId, add, base }
+    // Alle ausgewählten Clips anfassen, `clip` ist der unter der Maus.
+    const startMove = (clip, x, y0, more) => ({
+      clip, offset: this.startBeat + x / this.pxPerBeat - clip.start, start: clip.start, row: this.trackIndex.get(clip.track),
+      group: [...this.selection].map((cl) => ({ clip: cl, start: cl.start, row: this.trackIndex.get(cl.track) })),
+      moved: false, y0, out: false, ...more,
+    });
+    // Die angefassten Clips dorthin setzen, wo die Maus gerade steht. Nach unten aus der Zeitleiste heraus liegen sie
+    // wieder an ihrem alten Platz, und in der Hand ist nur noch ein Verweis auf den Baustein (siehe onCarry). Zurück hinein geht es normal weiter.
+    const dragClips = () => {
+      const { last } = move, r = c.getBoundingClientRect();
+      const x = last.clientX - r.left, y = last.clientY - r.top;
+      const pulled = pull(x, y);
+      if (!pulled.x && !pulled.y) return;
+      const carry = pulled.y && this.canCarry(), out = carry && y > r.height;
+      if (out) {
+        if (!move.out) {
+          for (const g of move.group) Object.assign(g.clip, { start: g.start, track: this.song.tracks[g.row].id });
+          move.moved = false;
+          this.requestDraw();
+        }
+        move.out = true;
+        this.onCarry(move.clip, last.clientX, last.clientY);
+        scrollAlong();
+        return;
+      }
+      if (move.out) { move.out = false; this.onCarryEnd(null); }
+      if (carry) scrollAlong();
+      const pos = this.positionAt(x, y, placeBeats(this.song, move.clip), move.offset, snapOf(last));
+      // Alle ausgewählten Clips um denselben Abstand verschieben, ohne dass einer aus dem Song rutscht.
+      let dBeat = pulled.x ? pos.start - move.start : 0;
+      let dRow = pulled.y ? this.trackIndex.get(pos.track) - move.row : 0;
+      const rows = this.song.tracks.length;
+      for (const g of move.group) {
+        const len = placeBeats(this.song, g.clip);
+        dBeat = clamp(dBeat, -g.start, Math.max(0, this.songBeats - len - g.start));
+        dRow = clamp(dRow, -g.row, rows - 1 - g.row);
+      }
+      if (move.clip.start !== move.start + dBeat || this.trackIndex.get(move.clip.track) !== move.row + dRow) {
+        for (const g of move.group) {
+          g.clip.start = g.start + dBeat;
+          g.clip.track = this.song.tracks[g.row + dRow].id;
+        }
+        move.moved = true;
+        this.requestDraw();
+      }
+    };
+    // Am oberen und unteren Fensterrand scrollt die Seite mit, solange die Maus dort bleibt. Wer schon dicht am Rand
+    // anfasst, muss erst ein Stück weiter zu ihm hin.
+    const scrollAlong = () => {
+      if (move.scrolling) return;
+      const { clientY } = move.last, r = c.getBoundingClientRect();
+      const down = clientY > Math.max(window.innerHeight - EDGE_SCROLL_PX, move.y0 + 16);
+      const up = clientY < Math.min(EDGE_SCROLL_PX, move.y0 - 16);
+      const left = down ? Math.max(r.bottom + 1, this.carryBottom()) - window.innerHeight : up ? r.top : 0;
+      if (down ? left <= 0 : left >= 0) return;
+      const mine = move;
+      mine.scrolling = true;
+      requestAnimationFrame(() => {
+        mine.scrolling = false;
+        if (move !== mine) return;
+        const before = window.scrollY;
+        window.scrollBy(0, clamp(Math.trunc(left) || Math.sign(left), -12, 12));
+        if (window.scrollY !== before) dragClips();
+      });
+    };
     c.addEventListener('pointerdown', (e) => {
       if (this.top || this.lane) return;
       const isMouse = e.pointerType === 'mouse';
@@ -369,7 +439,7 @@ export class Timeline {
       if (dir) {
         // Am Rand: nach innen ziehen kürzt, nach außen dupliziert.
         const offset = edgeOf(this.song, clip, dir) - (this.startBeat + e.offsetX / this.pxPerBeat);
-        this.edge = { ...startEdge(this.song, this.song.clips, clip, dir), offset };
+        this.edge = { ...startEdge(this.song, this.song.clips, clip, dir), offset, from: { clip, x: e.offsetX, y: e.clientY } };
         move = null;
         this.select([clip]);
         this.onHover(null);
@@ -383,10 +453,7 @@ export class Timeline {
         // Klick auf einen nicht ausgewählten Clip: nur ihn auswählen (mit Shift: dazunehmen).
         const wasSelected = this.selection.has(clip);
         if (!wasSelected) this.select([clip], e.shiftKey);
-        const beat = this.startBeat + e.offsetX / this.pxPerBeat;
-        const group = [...this.selection].map((cl) => ({ clip: cl, start: cl.start, row: this.trackIndex.get(cl.track) }));
-        move = { clip, offset: beat - clip.start, start: clip.start, row: this.trackIndex.get(clip.track),
-          group, moved: false, wasSelected, shift: e.shiftKey };
+        move = startMove(clip, e.offsetX, e.clientY, { wasSelected, shift: e.shiftKey });
         this.onHover(null);
       } else if (pointers.size === 1 && isMouse && e.button === 0) {
         // Freie Fläche mit der Maus: Kästchen ziehen zum Auswählen.
@@ -425,6 +492,13 @@ export class Timeline {
       }
       const cur = { x: e.offsetX, y: e.offsetY };
       pointers.set(e.pointerId, cur);
+      // Schmale Clips erwischt man leicht am Rand. Geht es ohne Kürzen oder Duplizieren unten hinaus, ist der ganze Clip gemeint.
+      if (this.edge && pointers.size === 1 && this.edge.state === this.edge.first && e.offsetY > c.clientHeight && this.canCarry()) {
+        const { clip, x, y } = this.edge.from;
+        this.edge = null;
+        this.select([clip]);
+        move = startMove(clip, x, y);
+      }
       if (this.edge && pointers.size === 1) {
         const { edge } = this;
         if (!pull(e.offsetX, e.offsetY).x) return;
@@ -452,26 +526,8 @@ export class Timeline {
         }
         this.requestDraw();
       } else if (move && pointers.size === 1) {
-        const pulled = pull(e.offsetX, e.offsetY);
-        if (!pulled.x && !pulled.y) return;
-        const pos = this.positionAt(e.offsetX, e.offsetY, placeBeats(this.song, move.clip), move.offset, snapOf(e));
-        // Alle ausgewählten Clips um denselben Abstand verschieben, ohne dass einer aus dem Song rutscht.
-        let dBeat = pulled.x ? pos.start - move.start : 0;
-        let dRow = pulled.y ? this.trackIndex.get(pos.track) - move.row : 0;
-        const rows = this.song.tracks.length;
-        for (const g of move.group) {
-          const len = placeBeats(this.song, g.clip);
-          dBeat = clamp(dBeat, -g.start, Math.max(0, this.songBeats - len - g.start));
-          dRow = clamp(dRow, -g.row, rows - 1 - g.row);
-        }
-        if (move.clip.start !== move.start + dBeat || this.trackIndex.get(move.clip.track) !== move.row + dRow) {
-          for (const g of move.group) {
-            g.clip.start = g.start + dBeat;
-            g.clip.track = this.song.tracks[g.row + dRow].id;
-          }
-          move.moved = true;
-          this.requestDraw();
-        }
+        move.last = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey };
+        dragClips();
       } else if (pointers.size === 1) {
         this.panBy(-(cur.x - prev.x) / this.pxPerBeat);
       } else if (pointers.size === 2) {
@@ -519,7 +575,12 @@ export class Timeline {
           if (fill.changed) this.onChange();
           fill = null;
         }
-        if (move && move.moved) this.onChange();
+        if (move?.out) {
+          const { clip, last } = move;
+          move = null; // zuerst, damit nichts mehr mitscrollt
+          if (e.type === 'pointerup') this.onCarryEnd(clip, last.clientX, last.clientY);
+          else this.onCarryEnd(null);
+        } else if (move && move.moved) this.onChange();
         else if (move && move.wasSelected && e.type === 'pointerup') {
           // Klick ohne Ziehen auf einen ausgewählten Clip: mit Shift abwählen, sonst nur ihn auswählen.
           if (move.shift) { this.selection.delete(move.clip); this.onSelect(); this.requestDraw(); }
@@ -534,6 +595,7 @@ export class Timeline {
     c.addEventListener('pointerleave', () => { this.mouse = null; if (!this.lane) this._setTip(null); if (!pointers.size) this._setHover(null); });
     // Scrollt die Seite unter der Maus weg, bliebe sonst das Infofenster stehen und Entf träfe einen Clip, der dort nicht mehr liegt.
     window.addEventListener('scroll', () => {
+      if (move?.last && pointers.size === 1) { dragClips(); return; } // mit gedrückter Maus gescrollt
       if (pointers.size || this.top || !this.hover) return;
       this.mouse = null;
       this._setHover(null);

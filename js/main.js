@@ -661,6 +661,11 @@ const timeline = new Timeline({
   onLane: () => { renderHeads(); changed(); },
   onPreview: (id) => { if (!player.playing) sound.play(id); },
   onSelect: () => renderSelection(),
+  // Clips unten aus der Zeitleiste ziehen: Sie bleiben im Song, wo sie sind, und kommen nur zum Mithören mit.
+  canCarry: () => !!editor.id,
+  onCarry: carryClip,
+  onCarryEnd: endCarry,
+  carryBottom: () => along.root.getBoundingClientRect().bottom,
 });
 sectionPanel = new SectionPanel({
   root: document.getElementById('section-panel'),
@@ -1964,6 +1969,34 @@ function startCardDrag(e, id, card) {
   card.addEventListener('pointermove', move);
   card.addEventListener('pointerup', up);
   card.addEventListener('pointercancel', up);
+}
+
+// Aus der Zeitleiste herausgezogen: dasselbe Schild an der Maus wie bei einer Karte, aber das Ziel ist nur „Mithören“.
+let carried = null; // Bausteine, die beim Loslassen mitlaufen sollen
+function carryClip(clip, x, y) {
+  if (!carried) {
+    carried = draggedAlong(clip.baustein);
+    const b = song.bausteine[clip.baustein];
+    dragGhost.textContent = carried.length > 1 ? `${carried.length} Bausteine` : b.name;
+    dragGhost.style.setProperty('--c', b.color);
+    dragGhost.hidden = false;
+    document.body.classList.add('drag-card');
+    along.setDragging(true, carried.length);
+  }
+  dragGhost.style.left = x + 'px';
+  dragGhost.style.top = y + 'px';
+  along.dragOver(x, Math.min(y, window.innerHeight - 1)); // die Maus darf unten aus dem Fenster rutschen
+}
+
+function endCarry(clip, x, y) {
+  const group = carried;
+  if (!group) return;
+  carried = null;
+  const heard = clip && along.dragOver(x, Math.min(y, window.innerHeight - 1));
+  dragGhost.hidden = true;
+  document.body.classList.remove('drag-card');
+  along.setDragging(false);
+  if (heard) along.add(group);
 }
 
 function ghostAt(ev) {

@@ -8,7 +8,7 @@ import { drawSteps } from './preview.js';
 import { INSTRUMENTS } from './instruments.js';
 
 const LANE_H = 36;
-const HINT = 'Karten aus der Bibliothek hierher ziehen oder auswählen. Sie laufen beim Anhören im Takt mit.';
+const HINT = 'Bausteine aus der Bibliothek oder der Zeitleiste hierher ziehen oder auswählen. Sie laufen beim Anhören im Takt mit.';
 
 export class Along {
   // getGrid: wo die Kästchen im Raster des Editors liegen (siehe Editor.gridAt), null = kein Raster zu sehen.
