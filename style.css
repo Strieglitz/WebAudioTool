@@ -1121,7 +1121,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-fxview-time { position: absolute; top: 0.5rem; bottom: 0; left: calc(var(--ed-label-w) + 3px); right: 0; pointer-events: none; }
 .ed-fxview-head { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffffff; }
 /* Große Kurve: dieselben Spalten wie das Raster, die Zeichenfläche liegt darüber */
-.fx-panel .tune-scroll:has(.fx-curve) { margin-top: 0.5rem; overflow-x: auto; }
+.fx-panel .tune-scroll:has(.fx-curve, .lab-part-row) { margin-top: 0.5rem; overflow-x: auto; }
 .fx-curve { position: relative; min-width: max-content; align-items: stretch; }
 .fx-curve-side { position: sticky; left: 0; z-index: 2; display: flex; flex-wrap: wrap; align-content: start; gap: 0.35rem; background: #1c2029; }
 .fx-curve-del:disabled { visibility: hidden; }
@@ -1504,6 +1504,44 @@ label.kit-group-head { cursor: pointer; }
 .slice-layouts .btn.active { border-color: #7ee0a1; }
 .slice-grid { display: block; margin-bottom: 0.6rem; background: #0e1015; border-radius: 4px; }
 .lab-part { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--kc) 25%, transparent); pointer-events: none; }
+/* Jeder Regler kann eine Kurve haben: der Knopf daneben, und beim zweiten Regler ihr Bild an der Stelle des Reglers */
+.kit-knob:has(.lab-curve) { grid-template-columns: 1fr auto auto; align-items: center; }
+.lab-curve { height: 18px; padding: 0 0.35rem; font: inherit; font-size: 11px; color: #c7cddb; background: none; border: 1px solid #3a4152; border-radius: 4px; cursor: pointer; }
+.lab-curve:hover, .lab-curve[aria-expanded="true"] { color: #ffffff; border-color: #e6e9f0; }
+.lab-curve.some { color: #ffffff; border-color: var(--kc); background: color-mix(in srgb, var(--kc) 35%, transparent); }
+.lab-turn { --fc: var(--kc); display: none; grid-column: 1 / -1; width: 100%; height: 18px; margin-top: 0.25rem; }
+.kit-knob.turning > input { display: none; }
+.kit-knob.turning > .lab-turn { display: block; }
+.lab-try.on { color: #10121a; background: var(--kc); }
+.lab-trial { align-self: start; display: grid; gap: 0.4rem; padding-bottom: 0.7rem; border: 2px dashed var(--kc); }
+.lab-trial strong { color: var(--kc); font-size: 14px; }
+/* Dieselbe Kette im Baustein, im Feld unter dem Raster */
+.fx-chain .lab-lane { margin-top: 0.6rem; }
+.fx-chain .lab-chain { grid-template-columns: repeat(auto-fill, minmax(11rem, 14rem)); }
+.fx-chain .lab-empty { min-height: 4rem; }
+.fx-chain .lab-card, .fx-chain .lab-trial { background: #262c3a; }
+.fx-chain .lab-lane { padding: 0.5rem 0.7rem 0.1rem; background: #262c3a; }
+.fx-panel .fx-rows { margin-top: 0.6rem; }
+.fx-shelf { margin-top: 0.7rem; padding-top: 0.6rem; border-top: 1px solid #2c3242; }
+.fx-shelf .lab-shelf { columns: 15.5rem; column-gap: 1.2rem; margin-top: 0.3rem; }
+.fx-shelf .lab-fx { break-inside: avoid; }
+.fx-shelf .lab-add { min-width: 0; }
+.fx-shelf .lab-add small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-shelf .lab-shelf h4 { break-after: avoid; }
+.fx-shelf .lab-group:first-child h4 { margin-top: 0; }
+.fx-busy { margin-left: auto; font-size: 12px; }
+.fx-old { margin-top: 0.6rem; }
+.fx-old .btn { margin-left: 0.4rem; }
+.lab-side { flex-direction: column; align-items: flex-start; font-size: 12px; }
+.lab-side strong { color: var(--kc, var(--fc)); font-size: 13px; }
+.fx-curve-plot > canvas { position: absolute; inset: 0; opacity: 0.35; pointer-events: none; }
+.lab-part-row .lab-lane-view { grid-column: 2 / -1; margin: 0; }
+/* Die Griffe zeigen hier nach innen, sonst wären sie am Rand abgeschnitten. */
+.lab-part-row .kit-grip.start::after { right: auto; left: 5px; border-radius: 0 5px 5px 0; }
+.lab-part-row .kit-grip.end::after { right: 5px; left: auto; border-radius: 5px 0 0 5px; }
+.ed-fxview-row.off { opacity: 0.45; }
+.ed-fxview-lane:has(canvas) { position: relative; }
+.ed-fxview-lane:has(canvas) svg { --fc: #ffffff; position: absolute; inset: 0; }
 @media (max-width: 60rem) { .lab-body { grid-template-columns: minmax(0, 1fr); } .lab-shelf { order: 1; } }
 @media (max-width: 40rem) {
   .lab-scale { grid-template-columns: minmax(0, 1fr); }

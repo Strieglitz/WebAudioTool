@@ -3,7 +3,7 @@
 // oder eine freie Schleife (Baukasten).
 
 import { INSTRUMENTS } from './instruments.js';
-import { STEPS_PER_BEAT } from './data.js';
+import { STEPS_PER_BEAT, printOf } from './data.js';
 import { cutOf, placeSteps, speedOf, volumeOf } from './placement.js';
 import { tuneKey } from './tune.js';
 import { combineFx, fxKey, paceFx, skipFx } from './live-fx.js';
@@ -17,6 +17,9 @@ const BAUSTEIN = Symbol('baustein'); // und daran die vom Baustein, den man gera
 // Daran erkennt sound.silence() die Klänge einer Ebene, wenn man sie mitten im Song stummschaltet.
 export const trackOwner = (id) => `ebene:${id}`;
 
+// Über einem fertigen Baustein kann Pumpen den Kick nicht mehr auslassen. Dann lieber gar nicht, sonst wäre er weg.
+const withoutPump = (fx) => (fx ? { ...fx, pump: 0, ...(fx.curves && { curves: fx.curves.filter((c) => c.key !== 'pump') }) } : fx);
+
 export class Player {
   constructor(sound, song) {
     this.sound = sound;
@@ -26,6 +29,7 @@ export class Player {
     this.solo = null;       // id der Ebene, wenn nur sie allein läuft (mode ist dann 'song')
     this.part = null;       // Teil vom Song, der gerade zum Aufnehmen läuft (siehe playPart)
     this.queue = [];        // geplante Schritte { step, time }
+    this.running = new Map(); // fertig ausgerechnete Bausteine, die gerade klingen (siehe _playPrints)
     this.repeat = () => null; // Abschnitt, der beim Abspielen vom Song immer wieder läuft: { from, to } in Takten, null = keiner
     this.along = () => [];  // Bausteine, die beim Anhören von diesem mitlaufen (siehe along.js)
     this.onStart = () => {};
@@ -94,9 +98,11 @@ export class Player {
     return Math.min(all, Math.max(0, ...this.song.clips.filter((c) => c.track === this.solo).map((c) => this._endOf(c))) - 1e-5);
   }
 
-  // from: ab diesem Step. Am Ende geht es immer ganz von vorn weiter.
-  playBaustein(id, from = 0) {
+  // from: ab diesem Step. Am Ende geht es immer ganz von vorn weiter, mit once ist dann Schluss, und er klingt aus.
+  playBaustein(id, from = 0, once = false) {
+    this.stop();
     this.bausteinId = id;
+    this.once = once;
     this._start('baustein', from);
   }
 
@@ -150,6 +156,9 @@ export class Player {
     // Bei langsamem Tempo können Töne sehr lang sein. Sie sollen nicht in die nächste Runde hineinklingen.
     if (this.mode === 'clips') this.sound.silence(CLIPS);
     if (this.solo && !ended) this.sound.silence(trackOwner(this.solo));
+    // Ein Baustein mit Effekt-Kette ist ein einziger langer Klang. Ohne ihn anzuhalten, liefe er bis zu seinem Ende weiter.
+    if (!ended) for (const x of this.running.values()) if (x.end > this.step - LOOKAHEAD / this.secPerStep) this.sound.silence(x.tag);
+    this.running = new Map();
     this.solo = null;
     this.part = null;
     this.mode = null;
@@ -214,6 +223,9 @@ export class Player {
         // Abschnitt zu Ende: nahtlos wieder von vorn. Wurde er gerade erst gewählt oder verschoben, geht es ab hier in ihm weiter.
         this.step = this._into(range, this.step);
         if (this.prepared !== `${range.from}-${range.to}`) this._prepare(range);
+      } else if (this.mode === 'baustein' && this.once && this.step >= (this.song.bausteine[this.bausteinId]?.steps || 0)) {
+        this.endTime = this.nextTime; // eine Runde vorgespielt
+        break;
       } else if (this.mode === 'song' && this.step >= this.lastStep) {
         this.endTime = this.nextTime; // Song zu Ende
         break;
@@ -246,6 +258,8 @@ export class Player {
       if (v > (old?.v || 0) || (v === old?.v && until > old.until)) hits.set(key, { id, at, v, tune, fx, until, skip, fit, head: size?.skip || 0, owner });
     };
     const notes = new Map(); // Bass/Synth-Töne, die hier anfangen (doppelte nur einmal)
+    const prints = new Map(); // fertig ausgerechnete Bausteine, die jetzt klingen sollen, auch wenn sie schon früher angefangen haben
+    const { secPerStep } = this;
     // Alles spielen, was von diesem Baustein in den aktuellen Step fällt. local = Steps seit seinem Start.
     // cut: der gespielte Ausschnitt { from, to }, in Steps des Bausteins. clip: liegt er auf einer Ebene, kommen deren Effekte dazu.
     const add = (b, local, speed, vol, cut = { from: 0, to: b.steps }, clip = null) => {
@@ -264,12 +278,28 @@ export class Player {
         if (note.vol > 0 && !(notes.get(key)?.until >= until)) notes.set(key, note);
       };
       const sizeOf = (h) => h.size && { ...h.size, len: h.size.len / speed };
+      // Bausteine mit Effekt-Kette, deren Klang fertig ist. Ihre Schläge und Töne sind darin schon zu hören.
+      const done = new Set();
+      for (const p of b.prints || []) {
+        const print = printOf(p.b, p.speed * speed, secPerStep);
+        if (!print) continue;
+        done.add(p);
+        const end = Math.min(p.s + p.len, cut.to);
+        if (p.s >= to || from >= end - 2e-5 || !(p.v * vol > 0)) continue;
+        // Alles ab seinem eigenen Anfang gezählt, damit es in jedem Step dasselbe ergibt. gone: so viel von ihm ist schon vorbei.
+        const at = (p.s - start) / speed, gone = Math.max(0, Math.max(start, cut.from) - p.s) / speed;
+        const round = (v) => Math.round(v * 1e3) / 1e3, own = paceFx(p.fx, speed), fx = track ? combineFx(own, trackFxAt(track, round(clip.start * STEPS_PER_BEAT + local + at))) : own;
+        const x = { print, v: p.v * vol, fx: print.drums ? withoutPump(fx) : fx, owner, begin: round(step + at), end: round(step + (end - start) / speed), gone, at: Math.max(0, at, (cut.from - start) / speed),
+          until: p.s + p.len > b.steps + 1e-5 ? Math.min(until, (b.steps - start) / speed) : until };
+        const key = `${print.key}|${x.begin}|${fxKey(x.fx)}`;
+        if (!(prints.get(key)?.v >= x.v)) prints.set(key, x);
+      }
       for (let i = Math.max(0, Math.floor(from)); i < to && i < b.steps; i++) {
         for (const h of b.hitsAt[i] || []) {
-          if (h.s >= from && h.s < to) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, onTrack(paceFx(h.fx, speed), atOf(h.s)), until, 0, sizeOf(h));
+          if (h.s >= from && h.s < to && !done.has(h.print)) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, onTrack(paceFx(h.fx, speed), atOf(h.s)), until, 0, sizeOf(h));
         }
         for (const n of b.notesAt[i] || []) {
-          if (n.s >= from && n.s < to) noteAt(n, 0);
+          if (n.s >= from && n.s < to && !done.has(n.print)) noteAt(n, 0);
         }
       }
       // Fehlt der Anfang, klingt am Schnitt weiter, was davor angefangen hat: lange Töne und Aufnahmen.
@@ -277,10 +307,11 @@ export class Player {
       for (const h of b.hits) {
         if (h.s >= from) break;
         const gone = cut.from - h.s;
+        if (done.has(h.print)) continue;
         if (h.size?.len <= gone + 1e-5) continue;
         hitAt(h.id, atOf(cut.from), h.v * vol, h.tune, onTrack(paceFx(skipFx(h.fx, gone), speed), atOf(cut.from)), until, gone / speed, sizeOf(h));
       }
-      for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > cut.from + 1e-5) noteAt(n, cut.from - n.s);
+      for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > cut.from + 1e-5 && !done.has(n.print)) noteAt(n, cut.from - n.s);
     };
     if (this.mode === 'baustein') {
       // Geht es mittendrin los, fehlt der Anfang: Lange Töne und Aufnahmen von davor klingen dort weiter.
@@ -324,8 +355,29 @@ export class Player {
       this.sound.owner = n.owner;
       this.sound.playNote(n.sound, n.p, n.len * sec, time + n.at * sec, n.vol, n.tune, paceFx(n.fx, 1 / sec), time + n.until * sec, n.fit, n.skip);
     }
+    this._playPrints(prints, step, time);
     this.sound.owner = null;
     this.sound.beat = null;
+  }
+
+  // Fertig ausgerechnete Bausteine sind ein langer Klang. Deshalb wird in jedem Step verglichen, was klingen soll und was schon klingt:
+  // Neues fängt an, auch mittendrin (Start mitten im Song, Ebene wieder laut). Was geändert, verschoben oder gelöscht wurde, hört auf
+  // und geht an derselben Stelle mit dem neuen Klang weiter.
+  _playPrints(prints, step, time) {
+    const sec = this.secPerStep, before = this.running, next = this.lastPlanned + 1;
+    this.lastPlanned = step;
+    if (!prints.size && !before.size) return;
+    this.running = new Map();
+    for (const [key, x] of prints) {
+      const old = before.get(key), sound = [x.v, x.owner, Math.round((step + x.until) * 100), x.end].map(String).join('|');
+      if (old && old.sound === sound && step === next) { this.running.set(key, old); before.delete(key); continue; }
+      const tag = Symbol('baustein');
+      this.sound.owner = x.owner;
+      this.sound.playPrint(x.print, time + x.at * sec, x.v, paceFx(skipFx(x.fx, x.gone), 1 / sec), time + x.until * sec, x.gone * sec, tag);
+      this.running.set(key, { sound, tag, end: x.end });
+    }
+    // Was ohnehin zu Ende ist, darf ausklingen.
+    for (const x of before.values()) if (x.end > next + 1e-3) this.sound.silence(x.tag, time);
   }
 
   // Aktueller Schritt (mit Bruchteil), so wie er gerade zu hören ist.

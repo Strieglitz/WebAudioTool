@@ -353,29 +353,43 @@ export class Sound {
 
   // Einen einzelnen Klang zur Zeit until abschneiden, ganz kurz ausgeblendet, damit es nicht knackt. fadeIn: genauso weich anfangen.
   // Echo und Hall liegen dahinter und klingen noch nach.
-  _cut(to, t, until, fadeIn = false) {
-    if (until === Infinity && !fadeIn && !this.owner) return to;
+  // tag: noch ein Name für silence(), sec: so lange klingt er höchstens. Beides gibt es nur bei fertigen Bausteinen (siehe playPrint).
+  _cut(to, t, until, fadeIn = false, tag = undefined, sec = 0) {
+    if (until === Infinity && !fadeIn && !this.owner && !tag) return to;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(fadeIn ? 0 : 1, t);
-    if (fadeIn) g.gain.linearRampToValueAtTime(1, t + 0.005);
-    if (until !== Infinity) g.gain.setTargetAtTime(0, Math.max(until, t + 0.005), 0.004);
+    if (fadeIn) g.gain.linearRampToValueAtTime(1, t + (sec ? 0.0015 : 0.005)); // fängt ein Baustein mit einem Kick an, soll der noch knallen
+    if (until !== Infinity && sec) { // im fertigen Klang steckt auch, was genau auf dem Schnitt anfängt. Davon soll nichts zu hören sein
+      const end = Math.max(until, t + 0.005);
+      g.gain.setValueAtTime(1, end - 0.002);
+      g.gain.linearRampToValueAtTime(0, end);
+    } else if (until !== Infinity) g.gain.setTargetAtTime(0, Math.max(until, t + 0.005), 0.004);
     g.connect(to);
-    if (this.owner) {
+    if (this.owner || tag) {
       const now = this.ctx.currentTime;
       this.owned = this.owned.filter((x) => now - x.t < OWNED_SEC);
-      this.owned.push({ owner: this.owner, gain: g.gain, t });
+      this.owned.push({ owner: this.owner, tag, gain: g.gain, t: t + sec });
     }
     return g;
   }
 
   // Alles sofort ausblenden, was von diesem mitgehörten Baustein noch klingt oder schon geplant ist.
-  silence(owner) {
+  // Mit at erst zu dieser Zeit. owner darf auch der tag eines fertigen Bausteins sein.
+  silence(owner, at = 0) {
+    const mine = (x) => x.owner === owner || x.tag === owner;
     for (const x of this.owned) {
-      if (x.owner !== owner) continue;
-      x.gain.cancelScheduledValues(0);
-      x.gain.setTargetAtTime(0, this.ctx.currentTime, 0.01);
+      if (!mine(x)) continue;
+      x.gain.cancelScheduledValues(at);
+      x.gain.setTargetAtTime(0, Math.max(at, this.ctx.currentTime), at ? 0.004 : 0.01);
     }
-    this.owned = this.owned.filter((x) => x.owner !== owner);
+    this.owned = this.owned.filter((x) => !mine(x));
+  }
+
+  // Einen Baustein mit Effekt-Kette, fertig ausgerechnet (siehe prints.js). skip: ab dieser Sekunde. tag: daran erkennt ihn silence().
+  playPrint({ buffer }, time, gain = 1, fx = undefined, until = Infinity, skip = 0, tag = undefined) {
+    const ctx = this.ensure(), t = Math.max(time, ctx.currentTime), offset = skip + (skip ? t - time : 0), rest = buffer.duration - offset;
+    if (this.unheard || rest <= 0) return;
+    this._sample(ctx, t, buffer, 1, 1, this._cut(this._target('print', gain, 0, 'sample', fx, t, rest), t, until, skip > 0, tag, rest), offset);
   }
 
   // gain: Lautstärke dieses Schlags (aus der Lautstärke des Bausteins), 1 = normal.
@@ -572,6 +586,10 @@ export class Sound {
     const from = sourceOf(id, tune), len = lengthFactor(from.tune), smp = this.sampleBuffers[from.id];
     const sec = smp ? ((smp.duration * Math.min(1, len)) / pitchFactor(from.tune) - head * this._natural(id, tune, smp)) / this._pace(id, tune, smp, fit) - skip : skip ? 0 : RING_SEC * len;
     return sec > 0 ? Math.min(time + sec, until) + CUT_SEC + sendSeconds(fx, this.tempo) : time;
+  }
+
+  printEnd({ buffer }, time, fx, until = Infinity, skip = 0) {
+    return Math.min(time + buffer.duration - skip, until) + CUT_SEC + sendSeconds(fx, this.tempo);
   }
 
   noteEnd(id, dur, time, tune, fx, until = Infinity, fit = undefined, skip = 0) {
