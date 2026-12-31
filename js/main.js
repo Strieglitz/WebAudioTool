@@ -1,10 +1,11 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setChain, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 import { soundSort } from './sound-sort.js';
 import { boxSelect } from './box-select.js';
+import { MIXES_CHANGED, changeMix, listMixes, mixStripes, removeMix, writeMixes } from './chain-mixes.js';
 import { LOOSE, UNSORTED, addFolder, byFolder, folderIcon, listFolders, soundFolders } from './sound-folders.js';
 
 // Kurzer Hinweis, was im Baustein steckt: Drums, Töne, andere Bausteine.
@@ -29,7 +30,7 @@ import { PlanBar, ScaffoldPanel } from './scaffold-panel.js';
 import { dropPlans, insertScaffold, isEmpty, removeScaffold } from './scaffold.js';
 import { KitPanel } from './kit-panel.js';
 import { LabPanel } from './lab-panel.js';
-import { isLab, takeOf } from './lab-fx.js';
+import { LAB_BY_ID, isLab, takeOf } from './lab-fx.js';
 import { RecPanel } from './rec-panel.js';
 import { KITS } from './kits.js';
 import { peakOf } from './dsp.js';
@@ -883,13 +884,14 @@ async function placeFiles(files, { track, start }) {
 
 document.addEventListener('dragstart', (e) => {
   soundDrag = (e.target.closest ? e.target : e.target.parentElement)?.closest('.sound-card, .plan-chip')?.dataset.id || null; // ist Text markiert, meldet Firefox den Text statt der Karte
+  mixDrag = !soundDrag && listMixes().find((x) => x.id === e.target.closest?.('.mix-card')?.dataset.mix) || null;
   ownFolders.showDrag();
 });
-document.addEventListener('dragend', () => { soundDrag = null; setSoundGhost(null); ownFolders.showDrag(); });
+document.addEventListener('dragend', () => { soundDrag = null; endMixDrag(); setSoundGhost(null); ownFolders.showDrag(); });
 document.addEventListener('dragover', (e) => {
   // Die Sounds stehen weiter unten auf der Seite: am oberen Rand hochscrollen, damit die Zeitleiste erreichbar ist.
   // Über den Ordnern erst ganz am Rand, sonst rutschen sie unter der Maus weg.
-  if (soundDrag && e.clientY < (e.target.closest?.('.own-folders') ? 8 : 60)) window.scrollBy(0, -20);
+  if ((soundDrag || mixDrag) && e.clientY < (e.target.closest?.('.own-folders') ? 8 : 60)) window.scrollBy(0, -20);
 });
 songView.addEventListener('dragover', (e) => {
   if (!soundDrag && !dragsFiles(e)) return;
@@ -913,6 +915,66 @@ songView.addEventListener('drop', (e) => {
     soundSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
 });
+
+// ---------- Mischungen auf Bausteine ziehen ----------
+
+let mixDrag = null; // die Mischung, die gerade gezogen wird
+let mixOver = null; // Baustein unter der Maus
+
+function endMixDrag() { mixDrag = null; showMixOver(null); }
+
+// Auf welchem Baustein landet sie? In der Bibliothek, in der Zeitleiste oder im offenen.
+function mixTarget(e) {
+  const card = e.target.closest?.('#library .card[data-id]');
+  if (card) return card.dataset.id;
+  if (editor.id && e.target.closest?.('#editor')) return editor.id;
+  if (!songView.contains(e.target)) return null;
+  const r = timeline.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  return (x >= 0 && x <= r.width && y >= timeline.tracksTop && y <= r.height && timeline.clipAt(x, y)?.baustein) || null;
+}
+
+function showMixOver(id) {
+  if (id === mixOver) return;
+  mixOver = id;
+  timeline.hover = id && { baustein: id };
+  timeline.requestDraw();
+  for (const card of library.querySelectorAll('.card[data-id]')) card.classList.toggle('mix-over', card.dataset.id === id);
+  document.getElementById('editor').classList.toggle('mix-over', !!id && id === editor.id);
+}
+
+document.addEventListener('dragover', (e) => {
+  if (!mixDrag) return;
+  const id = mixTarget(e);
+  showMixOver(id);
+  if (!id) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+document.addEventListener('drop', (e) => {
+  const mix = mixDrag, id = mix && mixTarget(e);
+  if (!mix) return;
+  endMixDrag();
+  if (!id) return;
+  e.preventDefault();
+  applyMix(id, mix);
+});
+
+// Die Mischung ersetzt die Effekte, die über dem ganzen Baustein liegen. Danach ist er einmal zu hören.
+function applyMix(id, mix) {
+  if (editor.id === id) editor.endProbe();
+  const target = song.id, before = song.bausteine[id].chain;
+  const put = (chain) => {
+    const b = song.id === target && song.bausteine[id];
+    if (!b) return;
+    history.commit();
+    setChain(b, structuredClone(chain));
+    changed();
+    if (editor.id === id) editor.render();
+  };
+  put(mix.chain);
+  ownToast(`„${mix.name}“ liegt jetzt auf „${song.bausteine[id].name}“${before ? ' und ersetzt die Effekte von vorher' : ''}.`, () => put(before));
+  syncPrints().then(() => { if (!player.playing && song.id === target && song.bausteine[id]) player.playBaustein(id, 0, true); });
+}
 
 function renameSound(id, name) {
   renameInLibrary(id, name);
@@ -2446,7 +2508,8 @@ let pickedFrom = null; // zuletzt angeklickter Sound: Shift + Klick markiert von
 const ownFolders = soundFolders({
   root: document.getElementById('own-folders'),
   path: document.getElementById('own-path'),
-  dragging: () => soundDrag && tabOf(soundDrag) === OWN_TAB,
+  others: listMixes,
+  dragging: () => mixDrag || (soundDrag && tabOf(soundDrag) === OWN_TAB),
   suggest: (folders) => {
     const name = song.name.slice(0, NAME_MAX).trim(); // oft gibt es einen Ordner pro Track
     return folders.some((f) => f.name === name) ? 'Neuer Ordner' : name;
@@ -2460,11 +2523,11 @@ const ownFolders = soundFolders({
     toOwnTop();
   },
   onChange: () => { hideOwnToast(); soundsChanged(); },
-  onDissolve: (folder, undo) => { soundsChanged(); ownToast(`Ordner „${folder.name}“ ist aufgelöst. Die Sounds darin liegen jetzt in „${UNSORTED.name}“.`, undo); },
-  onPut: (id) => putInFolder(takeMoving(), id === LOOSE ? null : id),
-  onPutNew: () => putInNew(takeMoving()),
+  onDissolve: (folder, undo) => { soundsChanged(); ownToast(`Ordner „${folder.name}“ ist aufgelöst. Was darin war, liegt jetzt in „${UNSORTED.name}“.`, undo); },
+  onPut: (id) => (mixDrag ? putMix(id) : putInFolder(takeMoving(), id === LOOSE ? null : id)),
+  onPutNew: () => { if (mixDrag) { newFolderMix = mixDrag; endMixDrag(); ownFolders.askNew(); } else putInNew(takeMoving()); },
   onNew: (folder, undo) => {
-    if (picked.size) putInFolder([...picked], folder.id, undo); else { hideOwnToast(); soundsChanged(); }
+    if (newFolderMix) { putMix(folder.id, newFolderMix, undo); newFolderMix = null; } else if (picked.size) putInFolder([...picked], folder.id, undo); else { hideOwnToast(); soundsChanged(); }
   },
 });
 
@@ -2500,6 +2563,91 @@ function putInFolder(ids, id, undo) {
   const what = ids.length > 1 ? `${ids.length} Sounds liegen` : `„${findSound(ids[0]).name}“ liegt`;
   const folder = listFolders().find((f) => f.id === id) || UNSORTED;
   ownToast(`${what} jetzt in „${folder.name}“.`, undo || (() => { for (const x of ids) moveToFolder([x], before.get(x)); }));
+}
+
+// Mischungen stehen in denselben Ordnern, über den Sounds.
+let newFolderMix = null; // wartet darauf, dass der neue Ordner einen Namen bekommt
+function putMix(id, mix = mixDrag, undo) {
+  const folder = listFolders().find((f) => f.id === id) || UNSORTED, { folder: before } = mix;
+  endMixDrag();
+  changeMix(mix.id, { folder: folder === UNSORTED ? undefined : folder.id });
+  ownToast(`„${mix.name}“ liegt jetzt in „${folder.name}“.`, undo || (() => changeMix(mix.id, { folder: before })));
+}
+
+const mixBox = document.getElementById('mix-list');
+function renderMixes() {
+  const mixes = soundTab !== OWN_TAB ? [] : listMixes().filter((mix) => (ownBar.filtering ? ownBar.matches(mix.name) : ownFolders.has(mix)));
+  mixBox.hidden = !mixes.length;
+  if (!mixes.length) { mixBox.replaceChildren(); return 0; }
+  const head = document.createElement('div');
+  head.className = 'own-group';
+  head.textContent = 'Mischungen';
+  mixBox.replaceChildren(head, ...mixes.map(mixCard));
+  return mixes.length;
+}
+window.addEventListener(MIXES_CHANGED, () => {
+  ownFolders.render();
+  if (soundTab === OWN_TAB) filterOwn();
+  editor.chain?.paintMixes();
+});
+
+function mixCard(mix) {
+  const make = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
+  const knob = (className, text, title, onClick) => {
+    const b = make('button', className, text);
+    b.type = 'button';
+    b.title = title;
+    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+    return b;
+  };
+  const card = make('div', 'card mix-card'), title = make('div', 'card-title card-title-row'), name = make('span', 'card-name', mix.name);
+  card.draggable = true;
+  card.dataset.mix = mix.id;
+  card.style.setProperty('--c', mix.color);
+  card.style.setProperty('--mix', mixStripes(mix.chain));
+  card.title = 'Eine Mischung aus Effekten. Auf einen Baustein ziehen, oben in der Bibliothek oder in der Zeitleiste: Er bekommt diese Effekte · Links auf einen Ordner ziehen: verschieben';
+  const pen = knob('card-pen', '✎', 'Umbenennen', () => {
+    const input = make('input', 'ed-label-edit card-rename');
+    input.value = mix.name;
+    input.maxLength = NAME_MAX;
+    input.setAttribute('aria-label', 'Name der Mischung');
+    card.draggable = false;
+    name.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      const text = input.value.trim();
+      if (keep && text && text !== mix.name) changeMix(mix.id, { name: text }); else renderMixes();
+    };
+    input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
+    input.addEventListener('blur', () => finish(true));
+  });
+  pen.setAttribute('aria-label', `Mischung ${mix.name} umbenennen`);
+  const bin = knob('card-pen card-bin', '✕', 'Mischung löschen. Bausteine und Sounds, die sie schon haben, bleiben, wie sie sind', () => {
+    const before = listMixes();
+    removeMix(mix.id);
+    ownToast(`Mischung „${mix.name}“ ist gelöscht.`, () => writeMixes(before));
+  });
+  bin.setAttribute('aria-label', `Mischung ${mix.name} löschen`);
+  title.append(name, pen, bin);
+  const list = make('div', 'mix-effects'), foot = make('div', 'sound-foot');
+  for (const link of mix.chain) {
+    const e = LAB_BY_ID[link.id], item = make('span', '', e.name);
+    item.style.setProperty('--kc', e.color);
+    item.classList.toggle('off', !!link.off);
+    list.append(item);
+  }
+  if (editor.id) foot.append(knob('mini-btn sound-use', '＋ auf Baustein', `Auf den offenen Baustein „${editor.baustein.name}“ legen`, () => applyMix(editor.id, mix)));
+  else foot.append(make('span', 'card-meta', 'Auf einen Baustein ziehen'));
+  card.append(title, list, foot);
+  card.addEventListener('dragstart', (e) => {
+    e.dataTransfer.setData('text/plain', mix.name); // ohne Inhalt fängt Firefox nicht an zu ziehen
+    e.dataTransfer.effectAllowed = 'copy';
+  });
+  return card;
 }
 
 // Meldung unten am Bildrand, mit der sich das Aufräumen kurz zurücknehmen lässt.
@@ -2554,7 +2702,7 @@ function pickCard(id, { shift, ctrl }) {
 let pickedBefore = [], pickedBase = [];
 boxSelect({
   area: soundSection,
-  not: '.sound-card, .own-folders, button, input, select',
+  not: '.sound-card, .mix-card, .own-folders, button, input, select',
   on: () => soundTab === OWN_TAB,
   cards: () => ownCards().filter((card) => !card.hidden),
   onStart: (add) => { pickedBefore = [...picked]; pickedBase = add ? pickedBefore : []; setPicked(pickedBase); },
@@ -2626,7 +2774,7 @@ function filterOwn() {
     if (!card.hidden) found++;
   }
   ownBar.showCount(found, own.size);
-  empty.hidden = found > 0 || ownBar.filtering;
+  empty.hidden = renderMixes() > 0 || found > 0 || ownBar.filtering;
   empty.textContent = !own.size ? 'Noch keine eigenen Sounds. Nimm etwas auf oder zieh Klang-Dateien hierher.'
     : ownFolders.target ? 'Hier liegt noch nichts. Was du jetzt aufnimmst oder hochlädst, landet in diesem Ordner.' : 'Alles einsortiert.';
   ownBarBox.querySelector('.own-sorts').hidden = !own.size;
@@ -2663,7 +2811,8 @@ function renderSounds() {
   soundSection.querySelector('.sound-body').classList.toggle('split', soundTab === OWN_TAB);
   for (const id of picked) if (!knownOwn.has(id)) picked.delete(id);
   ownFolders.render();
-  if (soundTab === OWN_TAB) {
+  if (soundTab !== OWN_TAB) renderMixes();
+  else {
     const empty = document.createElement('p');
     empty.className = 'folder-empty muted';
     soundList.appendChild(empty);

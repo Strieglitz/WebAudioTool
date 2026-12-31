@@ -1548,3 +1548,22 @@ label.kit-group-head { cursor: pointer; }
   .lab-scale .kit-tip { grid-column: 1; }
   .lab-keys button { font-size: 9px; }
 }
+
+/* Eigene Mischungen: Der Streifen zeigt die Farben ihrer Effekte in der richtigen Reihenfolge. */
+.mix-list { display: contents; }
+#mix-list { gap: 0.75rem; margin-bottom: 1.1rem; }
+#mix-list[hidden] { display: none; }
+.mix-chip { display: inline-flex; align-items: center; gap: 0.1rem; padding: 0.1rem 0.5rem 0.3rem 0.2rem; border: 1px solid #3a4152; border-radius: 6px; background: var(--mix) left bottom / 100% 4px no-repeat #1c2029; overflow: hidden; }
+.mix-chip:hover, .mix-chip.active { border-color: #aab2c5; }
+.mix-chip.active { background-color: #323a4c; }
+.mix-chip .lab-try { --kc: #e6e9f0; }
+.mix-take { font: inherit; font-size: 13px; font-weight: 600; color: #e6e9f0; background: none; border: 0; padding: 0.15rem 0.1rem; cursor: pointer; }
+.mix-folder { display: inline-flex; align-items: center; gap: 0.35rem; margin-left: 0.4rem; font-size: 12px; color: #aab2c5; }
+.mix-note { font-size: 13px; color: #b9c0d0; }
+.fx-mixes, .lab-mixes { margin-bottom: 0.55rem; }
+.mix-card { display: flex; flex-direction: column; cursor: grab; border-style: solid; }
+.mix-card .card-title-row { box-shadow: none; }
+.mix-effects { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0.25rem 0.55rem; padding-top: 0.55rem; margin-bottom: 0.4rem; font-size: 12px; font-weight: 600; background: var(--mix) left top / 100% 6px no-repeat; }
+.mix-effects span { color: var(--kc); }
+.mix-effects .off { opacity: 0.45; text-decoration: line-through; }
+.mix-over { outline: 3px solid #ffffff; outline-offset: 2px; }

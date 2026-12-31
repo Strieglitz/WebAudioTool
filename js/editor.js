@@ -107,9 +107,10 @@ export class Editor {
     this.hitPress = null; // im Drum-Raster gedrückt, was daraus wird, steht beim Loslassen fest: { inst, s, add, placed }
     this.tuning = null;   // offene Regler „Sound verändern“: { id: Sound, step: einzelner Schlag oder null = ganze Spur, p: nur der Ton in dieser Höhe }
     this.fxFor = null;    // offene Effekte: WHOLE = ganzer Baustein, sonst die Kennung eines Sounds. Edit und Effekte sind nie zugleich offen
+    this.fxSingles = false; // sind alle Sounds zu sehen, die man einzeln mit Effekten versehen kann?
     this.fxMore = new Set();  // Effekte, deren Zeile man bei einzelnen Sounds dazugenommen hat
     this.fxCurve = undefined; // Effekt, dessen Kurve groß zu sehen ist. null = keiner, undefined = noch nichts gewählt (dann der erste mit Kurve)
-    this.probe = null;        // Effekt, der gerade nur probegehört wird: { id, b: Baustein, started: hat er das Abspielen angefangen? }
+    this.probe = null;        // Effekt, der gerade nur probegehört wird: { id, what, b: Baustein, started: hat er das Abspielen angefangen? }
     this.startAt = 0;     // ab diesem Step spielt „Anhören“ (siehe _startHere)
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
@@ -607,7 +608,7 @@ export class Editor {
       this.tuning = null;
       this.fxFor = null;
       this.fxCurve = undefined;
-      this._endProbe();
+      this.endProbe();
       if (this.chain) this.chain.lane = null;
       this.childSel.clear();
       this.brush = null;
@@ -1214,7 +1215,7 @@ export class Editor {
     if (!this.tuning && !this.fxFor) return false;
     this.tuning = null;
     this.fxFor = null;
-    this._endProbe();
+    this.endProbe();
     this._renderTuned();
     return true;
   }
@@ -1233,7 +1234,7 @@ export class Editor {
   // Über den ganzen Baustein (b.fx und als Kurve b.fxCurves) oder an einzelnen Schlägen und Tönen (b.hitFx und fx am Ton).
 
   _openFx(scope) {
-    if (scope !== WHOLE) this._endProbe();
+    if (scope !== WHOLE) this.endProbe();
     this.fxFor = scope;
     this.tuning = null;
     if (SYNTH_BY_ID[scope]) this.curSound = scope;
@@ -1270,28 +1271,30 @@ export class Editor {
   _chainEl() {
     if (this.chainRoot) return this.chainRoot;
     const root = this.chainRoot = el('div'), tools = el('div', 'kit-starts');
-    const lane = el('div', 'lab-lane'), cards = el('div', 'lab-chain'), shelf = el('div', 'lab-shelf');
+    const lane = el('div', 'lab-lane'), cards = el('div', 'lab-chain'), shelf = el('div', 'lab-shelf'), mixes = el('div', 'kit-starts fx-mixes');
     this.chainShelf = el('div', 'fx-shelf');
     const start = (name, title, chain) => tools.append(button('btn small', name, title, () => this._setChain(chain())));
-    tools.append(el('span', 'muted', 'Fertige Ketten'));
-    for (const p of LAB_PRESETS) start(p.name, `Kette: ${p.chain().map((l) => LAB_BY_ID[l.id].name).join(', ')}`, p.chain);
-    start('Zufall', 'Eine zufällige Kette. Einfach öfter klicken, bis etwas Gutes kommt.', randomChain);
+    tools.append(el('span', 'muted', 'Fertige Mischungen'));
+    for (const p of LAB_PRESETS) start(p.name, `${p.chain().map((l) => LAB_BY_ID[l.id].name).join(', ')}`, p.chain);
+    start('Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', randomChain);
     this.chainBusy = el('span', 'muted fx-busy');
     this.chainBusy.setAttribute('role', 'status');
     tools.append(this.chainBusy);
     root.append(cards, lane);
-    this.chainShelf.append(tools, shelf);
+    this.chainShelf.append(mixes, tools, shelf);
     this.chain = new ChainView({ box: cards, lane, host: {
       chain: () => this.baustein.chain || [],
       set: (chain) => this._setChain(chain),
       tweak: (i, change) => { setChain(this.baustein, this.baustein.chain.map((l, k) => (k === i ? { ...l, ...change } : l))); this.chain.mark(); this.onChain(); },
       commit: () => { this._chainChanged(); this._hearChain(); },
-      try: (id) => this._try(id),
+      try: (id) => this._try({ id, name: LAB_BY_ID[id].name, color: LAB_BY_ID[id].color, chain: () => [...(this.baustein.chain || []), newLink(id)] }),
+      tryMix: (mix) => this._try({ id: mix.id, name: mix.name, color: mix.color, whole: true, chain: () => structuredClone(mix.chain) }),
       wave: (i) => this._chainWave(i),
-      trial: () => this.probe && { id: this.probe.id, take: () => this._setChain([...(this.baustein.chain || []), newLink(this.probe.id)]), quit: () => this._try(this.probe.id) },
+      trial: () => this.probe && { ...this.probe.what, take: () => this._setChain(this.probe.what.chain()), quit: () => this._try(this.probe.what) },
       onLane: () => { if (this.fxCurve !== null) { this.fxCurve = null; this._renderTune(); } },
     } });
     this.chain.buildShelf(shelf);
+    this.chain.buildMixes(mixes);
     return root;
   }
 
@@ -1302,7 +1305,6 @@ export class Editor {
     this.fx.scroller.prepend(row);
     this.chain.grid = { row, get: () => ({ steps: b.steps, vars: this.fx.vars }) };
     this.chain.render();
-    this.chain.markTrial(this.probe?.id);
     this._drawChain();
     this.onChain().then(() => this._drawShelf());
   }
@@ -1312,7 +1314,6 @@ export class Editor {
     delete this.baustein.trial;
     setChain(this.baustein, chain);
     this._chainChanged();
-    this.chain.markTrial();
     this.chain.render();
     this._drawChain();
     this._hearChain();
@@ -1334,16 +1335,17 @@ export class Editor {
   }
 
   // Probehören: Der Effekt liegt nur so lange dahinter, bis man ihn dazunimmt, einen anderen probiert oder anhält.
-  async _try(id) {
+  // what: { id, name, color, whole, chain() }, ein Effekt hinter der Kette oder eine ganze Mischung an ihrer Stelle.
+  async _try(what) {
+    const { id } = what;
     const b = this.baustein;
     if (this.player.mode === 'baustein' && this.player.endTime !== Infinity) this.player.stop(); // das Vorspielen klingt gerade aus, daran lässt sich nichts mehr anhängen
     const playing = this.player.mode === 'baustein' && this.player.bausteinId === this.id;
-    if (this.probe?.id === id) { const { started } = this.probe; this._endProbe(); if (started) this.player.stop(); return; }
-    const probe = this.probe = { id, b, started: this.probe ? this.probe.started : !playing };
-    b.trial = [...(b.chain || []), newLink(id)];
+    if (this.probe?.id === id) { const { started } = this.probe; this.endProbe(); if (started) this.player.stop(); return; }
+    const probe = this.probe = { id, what, b, started: this.probe ? this.probe.started : !playing };
+    b.trial = what.chain();
     resolveAll(this.song);
     if (playing) this.player.once = false; // läuft jetzt so lange, bis man anhält
-    this.chain.markTrial(id);
     this.chain.render();
     this._drawChain();
     await this.onChain();
@@ -1361,14 +1363,13 @@ export class Editor {
     if (this.probe) this.probe.starting = false;
   }
 
-  _endProbe() {
+  endProbe() {
     if (!this.probe) return;
     delete this.probe.b.trial;
     this.probe = null;
     resolveAll(this.song);
     this.onChain();
     if (!this.chainOpen || !this.fx) return;
-    this.chain.markTrial();
     this.chain.render();
     this._drawChain();
   }
@@ -1376,7 +1377,7 @@ export class Editor {
   // Alles angehalten, egal von wem.
   playStopped() {
     this.setPlayStep(-1);
-    if (this.probe && !this.probe.starting) this._endProbe();
+    if (this.probe && !this.probe.starting) this.endProbe();
   }
 
   // Ein Baustein mit Effekt-Kette ist fertig ausgerechnet (b), oder das Rechnen hat angefangen oder aufgehört. Siehe prints.js.
@@ -1495,12 +1496,13 @@ export class Editor {
       marked: (id) => this._hasFx(id),
       empty: (id) => !instrumentUses(b, id),
       onScope: (id) => this._openFx(id),
+      singles: this.fxSingles, onSingles: (on) => { this.fxSingles = on; this._renderTune(); },
       onPlay: () => this.playBtn.click(),
       onReset: () => {
         if (scope === WHOLE) {
           delete b.fx;
           delete b.fxCurves;
-          this._endProbe();
+          this.endProbe();
           delete b.chain;
         } else {
           delete b.hitFx[scope];

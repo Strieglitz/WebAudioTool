@@ -132,7 +132,8 @@ export class LabPanel {
           <div class="lab-slices" hidden></div>
           <div class="lab-scale"><span>Höher und tiefer vorhören</span><div class="lab-keys" role="group" aria-label="Höher und tiefer vorhören"></div>
             <p class="kit-tip">Nur zum Reinhören, hier stellst du nichts ein. Im Baustein hat der fertige Sound unter „Töne“ seine Tonleiter, dort setzt du die Höhen.</p></div>
-          <div class="kit-starts"><span class="muted">Fertige Ketten</span></div>
+          <div class="kit-starts lab-starts"><span class="muted">Fertige Mischungen</span></div>
+          <div class="kit-starts lab-mixes"></div>
           <div class="lab-chain"></div>
           <div class="lab-lane" hidden></div>
         </div>
@@ -152,10 +153,11 @@ export class LabPanel {
     this._buildSource();
     this.view = new ChainView({ box: $('.lab-chain'), lane: $('.lab-lane'), host: {
       chain: () => this.chain, set: (chain) => { this.ghost = null; this._set(chain); }, tweak: (i, change) => this._tweak(i, change), commit: () => this._commit(),
-      try: (id) => this._try(id), hover: (id) => this._showGhost(id),
+      try: (id) => this._try([...this.chain, newLink(id)]), tryMix: (mix) => this._try(mix.chain), hover: (id) => this._showGhost(id),
       wave: (i) => { const d = this.stages?.[i]?.sides[0]; return d && { data: d, length: d.length }; },
     } });
     this.view.buildShelf($('.lab-shelf'));
+    this.view.buildMixes($('.lab-mixes'));
 
     $('.lab-play').addEventListener('click', () => this._play());
     $('.lab-wave canvas').addEventListener('click', () => this._play());
@@ -184,14 +186,14 @@ export class LabPanel {
       $('.lab-keys').append(key);
     }
 
-    const start = (name, title, chain) => $('.kit-starts').append(button('btn small', name, title, () => this._set(chain())));
-    $('.kit-starts').append(button('btn small lab-polish', 'Stimme aufpolieren', 'Rauschen weg und Kompressor vorne in die Kette, passend zu deiner Aufnahme eingestellt. Danach greifen die anderen Effekte besser',
+    const start = (name, title, chain) => $('.lab-starts').append(button('btn small', name, title, () => this._set(chain())));
+    $('.lab-starts').append(button('btn small lab-polish', 'Stimme aufpolieren', 'Rauschen weg und Kompressor vorne in die Kette, passend zu deiner Aufnahme eingestellt. Danach greifen die anderen Effekte besser',
       () => this._set(polished(this.chain, this.run.start.sides))));
     start('Leer', 'Alle Effekte weg', () => []);
-    for (const p of LAB_PRESETS) start(p.name, `Kette: ${p.chain().map((l) => LAB_BY_ID[l.id].name).join(', ')}`, p.chain);
-    start('Zufall', 'Eine zufällige Kette. Einfach öfter klicken, bis etwas Gutes kommt.', randomChain);
+    for (const p of LAB_PRESETS) start(p.name, `${p.chain().map((l) => LAB_BY_ID[l.id].name).join(', ')}`, p.chain);
+    start('Zufall', 'Eine zufällige Mischung. Einfach öfter klicken, bis etwas Gutes kommt.', randomChain);
     this.undoBtn = button('btn small', '↶ Zurück', 'Letzte Änderung zurücknehmen (Strg+Z)', () => this._undo());
-    $('.kit-starts').append(this.undoBtn);
+    $('.lab-starts').append(this.undoBtn);
 
     $('.kit-name').value = meta ? meta.name : freeName(`Labor-${src.name}`.slice(0, NAME_MAX));
     const b = this.getBaustein(), offer = !!b && !(meta && b.instruments.includes(meta.id)) && src.key !== `baustein:${b.id}`;
@@ -396,9 +398,9 @@ export class LabPanel {
     this._start(buffer, what, this.sound.now, pitch, from);
   }
 
-  async _try(id) {
-    const { run, chain } = this;
-    const stages = await run.stages([...chain, newLink(id)]);
+  async _try(chain) {
+    const { run } = this;
+    const stages = await run.stages(chain);
     if (this.run !== run) return;
     const { buffer, from } = cutLab(run.finish(stages.at(-1)), this.cut);
     this._playOnce(buffer, 'try', undefined, from);

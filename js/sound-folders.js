@@ -22,6 +22,9 @@ export function listFolders() {
 
 function writeFolders(list) { localStorage.setItem(FOLDERS_KEY, JSON.stringify(list)); }
 
+// Der Ordner, der unter „Eigene Sounds“ offen ist. Neues landet darin. null = „Unsortiert“.
+export const openFolder = () => listFolders().find((f) => f.id === localStorage.getItem(OPEN_KEY)) || null;
+
 export function addFolder(name) {
   const list = listFolders(), used = new Set(list.map((f) => f.color));
   const folder = {
@@ -59,8 +62,9 @@ export function folderIcon(folder) {
 // root: Liste der Ordner. Ein Klick öffnet einen, Karten lassen sich darauf ziehen. path: Name des offenen Ordners.
 // onOpen: ein anderer Ordner ist offen. onChange: ein Ordner heißt anders. onDissolve(Ordner, undo): einer ist aufgelöst.
 // onPut(Kennung): die gezogenen Sounds sollen dorthin. onPutNew: in einen neuen, der noch keinen Namen hat.
-// onNew(Ordner, undo): ein neuer ist da. suggest() gibt einen Namen dafür. dragging(): wird gerade ein eigener Sound gezogen?
-export function soundFolders({ root, path, onOpen, onChange, onDissolve, onPut, onPutNew, onNew, suggest, dragging }) {
+// onNew(Ordner, undo): ein neuer ist da. suggest() gibt einen Namen dafür. dragging(): wird gerade ein eigener Sound oder eine Mischung gezogen?
+// others(): was außer den Sounds noch in Ordnern liegt, für die Zahlen dahinter.
+export function soundFolders({ others, root, path, onOpen, onChange, onDissolve, onPut, onPutNew, onNew, suggest, dragging }) {
   let open = localStorage.getItem(OPEN_KEY) || LOOSE;
   let active = false, searching = false, naming = null; // naming: Eingabefeld für einen Namen, solange es offen ist
 
@@ -128,7 +132,7 @@ export function soundFolders({ root, path, onOpen, onChange, onDissolve, onPut, 
       onChange();
     }), 'mini-btn folder-pen');
     pen.setAttribute('aria-label', `Ordner ${f.name} umbenennen`);
-    const del = button('✕', 'Ordner auflösen. Die Sounds darin bleiben und kommen nach „Unsortiert“.', () => {
+    const del = button('✕', 'Ordner auflösen. Was darin liegt, bleibt und kommt nach „Unsortiert“.', () => {
       const undo = remember();
       moveToFolder(listLibrary().filter((s) => s.folder === f.id).map((s) => s.id), null);
       writeFolders(listFolders().filter((x) => x.id !== f.id));
@@ -140,7 +144,7 @@ export function soundFolders({ root, path, onOpen, onChange, onDissolve, onPut, 
   }
 
   function renderList() {
-    const own = listLibrary();
+    const own = [...listLibrary(), ...others()];
     root.replaceChildren(...all().map((f) => {
       const name = document.createElement('b'), count = document.createElement('span');
       const on = !searching && f.id === current();
@@ -155,7 +159,7 @@ export function soundFolders({ root, path, onOpen, onChange, onDissolve, onPut, 
       if (!on) takesSounds(b, () => onPut(f.id));
       return b;
     }));
-    const add = button('＋ Neuer Ordner', 'Ordner für eigene Sounds anlegen, zum Beispiel einen pro Track', askNew, 'folder folder-add');
+    const add = button('＋ Neuer Ordner', 'Ordner für eigene Sounds und Mischungen anlegen, zum Beispiel einen pro Track', askNew, 'folder folder-add');
     takesSounds(add, onPutNew);
     root.append(add);
   }
