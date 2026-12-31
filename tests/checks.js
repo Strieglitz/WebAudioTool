@@ -1645,6 +1645,7 @@ export const CHECKS = {
     await check('.fx-curve-cell', 128);
 
     // Mithören darüber richtet sich nach denselben Spalten.
+    await page.$eval('.ed-along', (el) => el.scrollIntoView()); // das Raster ist für die Effekte nach oben gerückt
     await page.click('.ed-along');
     await page.select('.along-add', 'lang');
     await scrolled(page);
@@ -4089,6 +4090,7 @@ export const CHECKS = {
     await pull('.ed-levels', 2, 0.4);
     assert.deepEqual((await notes()).map((n) => n.v), [0.3, 0.3, 0.6]);
     await page.click('.ed-fx');
+    await scrolled(page);
     await page.click('.fx-scopes [data-scope="sub"]');
     await scrolled(page);
     await pull('[data-fx="drive"]', 0, 0.8);
@@ -5282,6 +5284,7 @@ export const CHECKS = {
     await page.click('.ed-notes .ed-row:nth-child(5) .cell:nth-child(10)');
     await withOldFx(page, { room: 0.01, filter: 0.01 }); // so gut wie aus: die Regler von früher, noch ohne Kurve
     await page.click('.ed-fx');
+    await scrolled(page);
     await page.click('[data-fx="room"] .fx-curve-btn');
     await scrolled(page);
     assert.ok(!('fxCurves' in await saved()), 'nur Öffnen darf noch nichts ändern');
@@ -5342,6 +5345,7 @@ export const CHECKS = {
     await page.click('.fx-play');
 
     // Kopie, Neuladen und eine andere Länge behalten den Verlauf.
+    await page.$eval('.ed-dup', (el) => el.scrollIntoView()); // sonst liegt das Feld mit den Effekten darüber
     await page.click('.ed-dup');
     assert.deepEqual((await saved()).fxCurves, b.fxCurves, 'die Kopie hat andere Kurven');
     await page.reload();
@@ -5494,6 +5498,7 @@ export const CHECKS = {
     await scrolled(page);
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     await page.click('.ed-fx');
+    await scrolled(page);
     assert.equal(await text(page, '.fx-panel [data-fx="volume"] output'), '100 %');
     await page.click('[data-fx="volume"] .fx-curve-btn');
     await scrolled(page);
@@ -5576,6 +5581,7 @@ export const CHECKS = {
 
     // Ein Klick öffnet genau diese Kurve. „Effekte aus“ räumt alles weg.
     await page.click('.ed-fxview-row[data-fx="volume"]');
+    await scrolled(page);
     assert.ok(await page.$('.fx-curve[data-curve="volume"]'), 'der Klick öffnet die Kurve nicht');
     await page.click('.fx-reset');
     await page.click('.fx-close');
@@ -5655,6 +5661,7 @@ export const CHECKS = {
 
     // Alles weg.
     await page.click('.ed-fxview-row');
+    await scrolled(page);
     await page.click('.fx-reset');
     assert.equal(await chain(), undefined);
     assert.deepEqual(await names(), []);
@@ -5850,6 +5857,7 @@ export const CHECKS = {
     await scrolled(page);
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     await page.click('.ed-fx');
+    await scrolled(page);
     await page.click('.fx-panel .lab-fx[data-id=room] .lab-add');
     await page.click('.lab-card .lab-curve[data-key=b]');
     await press(page, 'Rauf', '.fx-panel .lab-lane');
@@ -5969,6 +5977,7 @@ export const CHECKS = {
     await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
     await scrolled(page);
     await page.click('.ed-fx');
+    await scrolled(page);
     await page.click('.fx-scopes [data-scope="acid"]');
     assert.deepEqual(await keys('.fx-lane'), [...all.slice(0, 4), 'gate']);
     await page.click('.fx-scopes [data-scope="kick"]');

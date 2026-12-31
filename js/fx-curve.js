@@ -191,6 +191,7 @@ export function curveLane({ effect, steps, vars, get, start, set, done, shapes =
     if (e.button !== 0) return;
     e.preventDefault();
     plot.setPointerCapture(e.pointerId);
+    measure(); // gerade erst aufgeklappt, sind die Spalten vielleicht noch nicht vermessen
     const at = spot(e), i = dotAt(at), base = shown().map((p) => [...p]);
     if (i >= 0) drag = { base, i, from: at };
     else { drag = { base, raw: new Map() }; draw(at); }
