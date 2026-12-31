@@ -17,9 +17,10 @@ export const WHOLE = '*'; // Auswahl „Ganzer Baustein“
 // curves(), setCurve(key, points): Kurven des ganzen Bausteins. curve: welche groß offen ist (oder null), onCurve(key): eine andere öffnen.
 // listen(s): nach einer Änderung anspielen, möglichst an Step s. marked(id): hat dieser Bereich Effekte? empty(id): hat der Sound keine Schläge?
 // kind: Sorte des Sounds. more: Effekte, deren Zeile zusätzlich offen ist, onMore(key): eine dazunehmen.
+// singles: Sind alle Sounds einzeln zu sehen? Sonst nur die, die schon Effekte haben, und ein Knopf für den Rest (onSingles).
 // chain: { el: Kette, shelf: Regal, onMove: die alten Regler in die Kette übernehmen }.
 // Gibt { el, scroller, cells, playBtn, paint } zurück.
-export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, curves, setCurve, curve, onCurve, setHit, kind, more, onMore, marked, empty, onScope, onPlay, onReset, onClose, listen, chain }) {
+export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, curves, setCurve, curve, onCurve, setHit, kind, more, onMore, marked, empty, onScope, onPlay, onReset, onClose, listen, chain, singles, onSingles }) {
   const whole = scope === WHOLE;
   const el = document.createElement('div');
   el.className = 'tune-panel fx-panel';
@@ -39,7 +40,8 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
   const $ = (sel) => el.querySelector(sel);
   const scroller = $('.tune-scroll'), reset = $('.fx-reset'), hint = $('.fx-hint');
 
-  const chips = [{ id: WHOLE, name: 'Ganzer Baustein', color: '#e6e9f0' }, ...sounds].map((x) => {
+  const shown = sounds.filter(({ id }) => singles || id === scope || marked(id));
+  const chips = [{ id: WHOLE, name: 'Ganzer Baustein', color: '#e6e9f0' }, ...shown].map((x) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn small ed-sound';
@@ -53,6 +55,16 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
     $('.fx-scopes').appendChild(btn);
     return btn;
   });
+  if (shown.length < sounds.length || singles) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn small ghost fx-singles';
+    btn.textContent = singles ? 'Weniger' : 'Einzelne Sounds …';
+    btn.title = singles ? 'Nur noch zeigen, was Effekte hat' : 'Einzelnen Schlägen und Tönen von einem Sound eigene Effekte geben';
+    btn.setAttribute('aria-expanded', String(!!singles));
+    btn.addEventListener('click', () => onSingles(!singles));
+    $('.fx-scopes').appendChild(btn);
+  }
   reset.textContent = 'Effekte aus';
   reset.title = whole ? 'Alle Effekte über dem ganzen Baustein wegnehmen. Die an einzelnen Schlägen bleiben.' : 'Alle Effekte an den einzelnen Schlägen dieses Sounds ausschalten';
 

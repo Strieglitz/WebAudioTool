@@ -46,6 +46,13 @@ async function scrolled(page) {
   }
 }
 
+// Effekte für einen einzelnen Sound, ohne id den ersten. Solange er keine hat, steckt er hinter „Einzelne Sounds …“.
+async function fxScope(page, id) {
+  const scope = id ? `.fx-scopes [data-scope="${id}"]` : '.fx-scopes [data-scope]:nth-child(2)';
+  if (!await page.$(scope)) await press(page, 'Einzelne Sounds …', '.fx-scopes');
+  await page.click(scope);
+}
+
 async function hears(page, what, action) {
   await quiet(page, `vor ${what}`);
   await action();
@@ -4091,7 +4098,7 @@ export const CHECKS = {
     assert.deepEqual((await notes()).map((n) => n.v), [0.3, 0.3, 0.6]);
     await page.click('.ed-fx');
     await scrolled(page);
-    await page.click('.fx-scopes [data-scope="sub"]');
+    await fxScope(page, 'sub');
     await scrolled(page);
     await pull('[data-fx="drive"]', 0, 0.8);
     assert.deepEqual((await notes()).map((n) => !!n.fx), [true, true, false]);
@@ -5227,7 +5234,7 @@ export const CHECKS = {
 
     // Ein Sound: der Balken steht genau unter seinem Kästchen und gilt nur für diesen Schlag.
     const bar = async (scope, fx, step, part) => {
-      if (scope) { await page.click(`.fx-scopes [data-scope="${scope}"]`); await scrolled(page); }
+      if (scope) { await fxScope(page, scope); await scrolled(page); }
       const box = await (await page.$(`[data-fx="${fx}"] .fx-cell:nth-child(${step + 2})`)).boundingBox();
       await page.mouse.click(box.x + box.width / 2, box.y + box.height * (1 - part));
       return box;
@@ -5510,7 +5517,7 @@ export const CHECKS = {
     // Der Baustein fängt still an, ein Klick auf den Namen des Sounds ist trotzdem zu hören.
     await hears(page, 'Sound anspielen', () => page.click('.ed-drums .ed-row:nth-child(2) .ed-label'));
     // Bei einzelnen Schlägen gibt es kein Volume, und Löschen bringt 100 % zurück.
-    await page.click('.fx-scopes .btn:nth-child(2)');
+    await fxScope(page);
     assert.equal(await page.$('.fx-panel [data-fx="volume"]'), null);
     await page.click('.fx-scopes .btn:nth-child(1)');
     await press(page, 'Kurve löschen', '.fx-curve-side');
@@ -5696,6 +5703,176 @@ export const CHECKS = {
     await page.click('.fx-reset');
     assert.equal(await chain(), undefined);
     assert.deepEqual(await names(), []);
+  },
+
+  'Mischungen: im Baustein speichern, probehören, woanders nehmen, in Ordner legen, auf Bausteine ziehen': async (page) => {
+    const mixes = () => page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.chainMixes.v1')) || []);
+    const chainOf = async (name) => Object.values((await saved(page)).bausteine).find((b) => b.name === name).chain?.map((l) => l.id).join() || '';
+    const bausteine = await page.evaluate(async () => { const s = (await import('./js/data.js')).loadSong(); return [...document.querySelectorAll('#library .card[data-id]')].map((c) => ({ id: c.dataset.id, name: s.bausteine[c.dataset.id].name })); });
+    const [one, two, three] = bausteine;
+    const edit = async (b) => { await page.click(`#library .card[data-id="${b.id}"] .card-curve`); await page.waitForFunction((n) => document.querySelector('.ed-name').value === n, {}, b.name); await scrolled(page); };
+    const open = async (b) => { await edit(b); await page.click('.ed-fx'); await page.waitForSelector('.fx-panel .mix-keep'); await scrolled(page); };
+    const add = (id) => page.click(`.fx-panel .lab-fx[data-id=${id}] .lab-add`);
+    const keep = async (name) => { await page.click('.fx-panel .mix-keep'); await page.keyboard.type(name); await page.keyboard.press('Enter'); };
+    const chips = (root = '.fx-panel') => page.$$eval(`${root} .mix-take`, (all) => all.map((b) => b.textContent));
+    const toast = () => text(page, '#own-toast');
+    // Ziehen wie mit der Maus, von der Karte einer Mischung auf ein Ziel.
+    const drag = (name, sel, at = [0.5, 0.5]) => page.evaluate((name, sel, at) => {
+      const from = [...document.querySelectorAll('.mix-card')].find((c) => c.querySelector('.card-name').textContent === name), data = new DataTransfer();
+      from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: data }));
+      const to = [...document.querySelectorAll(sel)].at(-1), r = to.getBoundingClientRect();
+      const fire = (type) => to.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + r.width * at[0], clientY: r.top + r.height * at[1] }));
+      const taken = !fire('dragover'), lit = document.querySelectorAll('.mix-over').length;
+      fire('drop');
+      from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: data }));
+      return [taken, lit, document.querySelectorAll('.mix-over').length].join();
+    }, name, sel, at);
+
+    // Ohne Effekte gibt es nichts zu speichern. Danach steht die Mischung mit Kurve und Ausschnitt da.
+    await open(one);
+    assert.ok(await page.$eval('.mix-keep', (b) => b.disabled), 'eine leere Mischung lässt sich speichern');
+    await add('drive');
+    await add('room');
+    await keep('Kellerwand');
+    assert.match(await text(page, '.mix-note'), /Eigene Sounds.*Unsortiert/);
+    assert.deepEqual((await mixes()).map((m) => [m.name, m.chain.map((l) => l.id).join()]), [['Kellerwand', 'drive,room']]);
+    assert.deepEqual(await chips(), ['Kellerwand']);
+    assert.equal(await page.$eval('.mix-take', (b) => b.getAttribute('aria-pressed')), 'true', 'die Mischung, die gerade da liegt, ist nicht markiert');
+    // Derselbe Name ersetzt sie, vorher steht das am Knopf.
+    await add('echo');
+    assert.equal(await page.$eval('.mix-take', (b) => b.getAttribute('aria-pressed')), 'false');
+    await page.click('.fx-panel .mix-keep');
+    await page.keyboard.type('Kellerwand');
+    assert.equal(await text(page, '.mix-form [type=submit]'), 'Ersetzen');
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await mixes()).map((m) => m.chain.map((l) => l.id).join()), ['drive,room,echo']);
+    await page.click('.fx-panel .fx-play'); // anhalten, was vom Ändern noch läuft
+    await page.click('.fx-close');
+
+    // In einem anderen Baustein: probehören speichert nichts, „Wieder weg“ und „Behalten“.
+    await open(two);
+    await add('flanger');
+    await page.waitForFunction(() => document.querySelector('.fx-panel .fx-play').textContent.includes('►') || document.querySelector('.fx-panel .fx-play').textContent.includes('▶'), { timeout: 8000 });
+    await hears(page, 'Mischung zur Probe', () => page.click('.fx-panel .mix-chip .lab-try'));
+    assert.match(await text(page, '.lab-trial'), /Nur zur Probe: Kellerwand/);
+    assert.equal(await chainOf(two.name), 'flanger', 'Probehören darf nichts speichern');
+    await page.click('.lab-untake');
+    assert.equal(await page.$('.lab-trial'), null);
+    assert.equal(await page.$('.fx-panel .lab-try.on'), null, 'der Knopf der Probe leuchtet noch');
+    await page.click('.fx-panel .mix-chip .lab-try');
+    await page.click('.lab-take');
+    assert.equal(await chainOf(two.name), 'drive,room,echo');
+    // Ändern im Baustein lässt die Mischung in Ruhe.
+    await add('robot');
+    assert.deepEqual((await mixes()).map((m) => m.chain.length), [3]);
+    await page.click('.fx-panel .fx-play'); // die Probe lief weiter, bis man anhält
+    await page.click('.fx-close');
+
+    // Als Karte bei den eigenen Sounds: umbenennen, in einen Ordner ziehen, suchen.
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    const cards = () => page.$$eval('.mix-card .card-name', (all) => all.map((c) => c.textContent));
+    assert.deepEqual(await cards(), ['Kellerwand']);
+    assert.deepEqual(await page.$$eval('.mix-effects span', (all) => all.map((x) => x.textContent)), ['Verzerrung', 'Hall', 'Echo']);
+    await page.click('.mix-card [title=Umbenennen]');
+    await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+    await page.keyboard.type('Bunker');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await cards(), ['Bunker']);
+    await press(page, 'Neuer Ordner', '#own-folders');
+    await page.waitForSelector('.folder-name');
+    await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+    await page.keyboard.type('Hardtekk');
+    await page.keyboard.press('Enter');
+    await press(page, 'Unsortiert', '#own-folders');
+    assert.match(await drag('Bunker', '#own-folders .folder:not(.folder-add)'), /^true/);
+    assert.match(await toast(), /„Bunker“ liegt jetzt in „Hardtekk“/);
+    assert.deepEqual(await cards(), []);
+    assert.deepEqual(await page.$$eval('#own-folders .folder:not(.folder-add)', (all) => all.map((b) => b.textContent.trim())), ['Unsortiert 0', 'Hardtekk 1']);
+    await press(page, 'Hardtekk', '#own-folders');
+    assert.deepEqual(await cards(), ['Bunker']);
+
+    // Auf einen Baustein in der Bibliothek ziehen: Er hat die Effekte und ist einmal zu hören. „Rückgängig“ holt die alten.
+    await hears(page, 'Mischung auf Baustein', async () => assert.equal(await drag('Bunker', `#library .card[data-id="${three.id}"]`), 'true,1,0'));
+    assert.match(await toast(), new RegExp(`„Bunker“ liegt jetzt auf „${three.name}“`));
+    assert.equal(await chainOf(three.name), 'drive,room,echo');
+    await page.click('#own-toast button');
+    assert.equal(await chainOf(three.name), '');
+    // Auf den offenen Baustein, mit der Maus und mit dem Knopf an der Karte.
+    await edit(one);
+    await page.evaluate(() => { document.querySelector('.ed-fx').scrollIntoView({ block: 'center' }); });
+    assert.equal(await drag('Bunker', '#editor .ed-drums'), 'true,2,0', 'Editor und Karte leuchten nicht zusammen');
+    assert.equal(await chainOf(one.name), 'drive,room,echo');
+    await edit(two);
+    await page.click('.mix-card .sound-use');
+    assert.equal(await chainOf(two.name), 'drive,room,echo');
+    assert.match(await toast(), /ersetzt die Effekte von vorher/);
+    // Woanders nimmt sie niemand an.
+    const before = JSON.stringify(Object.values((await saved(page)).bausteine).map((b) => b.chain?.length || 0));
+    assert.match(await drag('Bunker', '#sound-tabs'), /^false,0,0/);
+    assert.equal(JSON.stringify(Object.values((await saved(page)).bausteine).map((b) => b.chain?.length || 0)), before);
+
+    // Löschen ändert keinen Baustein und lässt sich zurückholen.
+    await page.click('.mix-card .card-bin');
+    assert.deepEqual(await mixes(), []);
+    assert.equal(await chainOf(one.name), 'drive,room,echo');
+    await page.click('#own-toast button');
+    assert.deepEqual(await cards(), ['Bunker']);
+
+    // Im Labor steht dieselbe Mischung, dort lassen sich auch neue speichern.
+    await page.click('#lab-open');
+    await page.waitForSelector('#lab[open] .mix-chip');
+    assert.deepEqual(await chips('#lab'), ['Bunker']);
+    await page.click('#lab .mix-take');
+    assert.deepEqual(await page.$$eval('#lab .lab-card', (all) => all.length), 3);
+    await page.click('#lab .lab-fx[data-id=flanger] .lab-add');
+    await page.click('#lab .mix-keep');
+    await page.keyboard.type('Düsenkeller');
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await mixes()).map((m) => [m.name, m.chain.length, !!m.folder]), [['Bunker', 3, true], ['Düsenkeller', 4, true]]);
+    assert.ok(await page.$('#lab[open]'), 'Enter im Namen schließt das Labor');
+  },
+
+  'Mischung auf einen Baustein in der Zeitleiste ziehen': async (page) => {
+    await page.evaluate(async () => (await import('./js/chain-mixes.js')).saveMix('Bunker', [(await import('./js/lab-fx.js')).newLink('drive')]));
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    const done = await page.evaluate(() => {
+      const canvas = document.querySelector('#timeline'), r = canvas.getBoundingClientRect(), data = new DataTransfer(), card = document.querySelector('.mix-card');
+      card.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }));
+      const fire = (type, x, y) => !canvas.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + x, clientY: r.top + y }));
+      for (let y = 30; y < r.height; y += 10) for (let x = 100; x < r.width; x += 40) if (fire('dragover', x, y)) { fire('drop', x, y); return [document.querySelector('#own-toast').textContent, fire('dragover', x, y)]; }
+      return null;
+    });
+    assert.ok(done, 'kein Baustein in der Zeitleiste nimmt die Mischung an');
+    assert.match(done[0], /„Bunker“ liegt jetzt auf „/);
+    assert.equal(done[1], false, 'nach dem Ablegen wird noch gezogen');
+    const name = done[0].match(/auf „([^“]+)“/)[1];
+    assert.deepEqual(Object.values((await saved(page)).bausteine).filter((b) => b.chain).map((b) => b.name), [name]);
+  },
+
+  'Effekte im Baustein: einzelne Sounds stehen hinter einem Knopf, benutzte bleiben zu sehen': async (page) => {
+    const scopes = () => page.$$eval('.fx-scopes [data-scope]', (all) => all.map((b) => b.dataset.scope));
+    await page.click('#library .card[data-id] .card-curve');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    assert.deepEqual(await scopes(), ['*']);
+    await press(page, 'Einzelne Sounds …', '.fx-scopes');
+    assert.ok((await scopes()).includes('kick'));
+    await fxScope(page, 'kick');
+    await scrolled(page);
+    await press(page, 'Weniger', '.fx-scopes');
+    assert.deepEqual(await scopes(), ['*', 'kick'], 'was gerade offen ist, bleibt stehen');
+    await page.click('.fx-scopes [data-scope="*"]');
+    assert.deepEqual(await scopes(), ['*'], 'ohne Effekte verschwindet er wieder');
+    // Mit einem Effekt bleibt er zu sehen, auch nach dem Schließen.
+    await fxScope(page, 'kick');
+    await press(page, 'Weniger', '.fx-scopes');
+    await scrolled(page);
+    const box = await (await page.$('[data-fx="echo"] .fx-cell:nth-child(2)')).boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.2);
+    await page.click('.fx-close');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    assert.deepEqual(await scopes(), ['*', 'kick']);
   },
 
   'Effekt-Kette im Baustein: Kurven für beide Regler und nur ein Stück': async (page) => {
@@ -5988,7 +6165,7 @@ export const CHECKS = {
     const all = ['drive', 'filter', 'echo', 'room', 'pump', 'gate', 'crush', 'flanger', 'choir', 'robot'];
     assert.deepEqual(await keys('.fx-row'), ['volume'], 'über dem ganzen Baustein gibt es die Kette');
 
-    await page.click('.fx-scopes [data-scope="acid"]');
+    await fxScope(page, 'acid');
     await scrolled(page);
     assert.deepEqual(await keys('.fx-lane'), all.slice(0, 4), 'anfangs stehen dort nur die vier wichtigsten');
     await page.click('[data-more="gate"]');
@@ -6009,9 +6186,9 @@ export const CHECKS = {
     await scrolled(page);
     await page.click('.ed-fx');
     await scrolled(page);
-    await page.click('.fx-scopes [data-scope="acid"]');
+    await fxScope(page, 'acid');
     assert.deepEqual(await keys('.fx-lane'), [...all.slice(0, 4), 'gate']);
-    await page.click('.fx-scopes [data-scope="kick"]');
+    await fxScope(page, 'kick');
     assert.deepEqual(await keys('[data-more]'), ['gate', 'crush', 'flanger', 'choir', 'robot']);
   },
 

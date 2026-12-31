@@ -358,7 +358,7 @@ export const activeLinks = (chain) => (chain || []).filter((l) => !l.off);
 export const newLink = (id, a = LAB_BY_ID[id].a[1], b = LAB_BY_ID[id].b[1], more = {}) => ({ id, a, b, ...more });
 export const knobValue = (link, key) => (LAB_BY_ID[link.id][key][2] || percent)(link[key]);
 
-// Fertige Ketten zum Anfangen.
+// Fertige Mischungen zum Anfangen.
 export const LAB_PRESETS = [
   { name: 'Rave-Vocal', chain: () => [newLink('clean'), newLink('comp', 0.75, 0.5), newLink('tune', 0.75, 1 / 3), newLink('double', 0.6, 0.8), newLink('echo', 0.35, 0.67), newLink('room', 0.35, 0.5)] },
   { name: 'Roboter-Pop', chain: () => [newLink('clean'), newLink('comp', 0.75, 0.5), newLink('tune', 1, 2 / 3), newLink('double', 0.5, 0.6)] },

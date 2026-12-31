@@ -4,11 +4,15 @@
 //   chain(): die Glieder, set(chain): neue Kette als eigener Schritt, tweak(i, Werte): ein Glied ändern, während gezogen wird, commit(): losgelassen,
 //   try(id): probehören, hover(id oder null): Maus über einem Effekt im Regal,
 //   wave(i): Bild vom Klang nach so vielen Gliedern, 0 = ganz vorne, null = noch nicht gerechnet. Gibt { data, length } für drawWave(),
-//   trial(): Effekt, der gerade nur probegehört wird: { id, take(): dazunehmen, quit(): beenden }.
+//   trial(): was gerade nur probegehört wird: { id, name, color, whole: eine ganze Mischung statt der Kette, take(): behalten, quit(): beenden },
+//   tryMix(mix): eine eigene Mischung probehören.
 
 import { curveLane, miniCurve } from './fx-curve.js';
 import { LAB_BY_ID, LAB_FX, SPOTS, cleanLab, knobValue, newLink } from './lab-fx.js';
 import { drawWave } from './preview.js';
+import { listMixes, mixStripes, sameChain, saveMix } from './chain-mixes.js';
+import { UNSORTED, byFolder, folderIcon, openFolder } from './sound-folders.js';
+import { NAME_MAX } from './samples.js';
 
 const RAW_COLOR = '#4a5268', BEFORE_COLOR = '#8a93a8';
 const LANE_H = 96, SHELF_W = 72, SHELF_H = 30;
@@ -88,10 +92,92 @@ export class ChainView {
     drawWave(canvas, after, e.color, { ...size, keep: true });
   }
 
-  // Welcher Effekt wird gerade probegehört? Sein Knopf hält ihn an.
-  markTrial(id) {
-    for (const { e, listen } of this.shelf) {
-      const on = e.id === id;
+  // ---------- Eigene Mischungen ----------
+
+  // Zeile mit allen gespeicherten Mischungen und dem Knopf zum Speichern der jetzigen Kette.
+  buildMixes(root) {
+    this.mixes = [];
+    this.mixList = el('span', 'mix-list');
+    this.keepBtn = button('btn small ghost mix-keep', '＋ Mischung speichern', 'Alle Effekte, die hier liegen, unter einem Namen speichern und woanders wieder benutzen', () => this._mixForm(true));
+    const form = this.mixForm = el('form', 'fxmix-form mix-form');
+    form.hidden = true;
+    form.innerHTML = `<input class="fxmix-name" type="text" maxlength="${NAME_MAX}" spellcheck="false" autocomplete="off" aria-label="Name der Mischung" placeholder="Name der Mischung">
+      <button class="btn small" type="submit">Speichern</button> <button class="btn small ghost" type="button">Abbrechen</button>`;
+    const [input, ok, cancel] = form.elements, name = () => input.value.trim();
+    this.mixNote = el('span', 'mix-note');
+    this.mixNote.setAttribute('role', 'status');
+    input.addEventListener('input', () => {
+      const known = listMixes().some((m) => m.name === name());
+      ok.textContent = known ? 'Ersetzen' : 'Speichern';
+      ok.title = known ? 'Diese Mischung gibt es schon. Sie bekommt die neuen Effekte. Wo du sie schon benutzt, ändert sich nichts' : '';
+    });
+    form.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); this._mixForm(false); }
+    });
+    cancel.addEventListener('click', () => this._mixForm(false));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!name()) { input.focus(); return; }
+      try {
+        const mix = saveMix(name(), this.host.chain(), openFolder()?.id);
+        this._mixForm(false);
+        this.paintMixes();
+        this.mixNote.textContent = `✓ Liegt unter „Eigene Sounds“ in „${(byFolder([mix])[0]?.folder || UNSORTED).name}“.`;
+      } catch { this.mixNote.textContent = 'Der Browser hat keinen Platz mehr.'; }
+    });
+    root.append(el('span', 'muted', 'Deine Mischungen'), this.mixList, this.keepBtn, form, this.mixNote);
+    this.paintMixes();
+  }
+
+  _mixForm(open) {
+    this.mixForm.reset();
+    this.mixForm.elements[1].textContent = 'Speichern';
+    this.mixForm.hidden = !open;
+    this.keepBtn.hidden = open;
+    this.mixNote.textContent = '';
+    if (open) this.mixForm.elements[0].focus(); else this.keepBtn.focus({ preventScroll: true });
+  }
+
+  paintMixes() {
+    if (!this.mixList) return;
+    const groups = byFolder(listMixes());
+    this.mixes = [];
+    this.mixList.replaceChildren(...groups.flatMap(({ folder, sounds }) => {
+      const head = el('span', 'mix-folder', folder.name);
+      head.prepend(folderIcon(folder));
+      return [...(groups.length > 1 || folder !== UNSORTED ? [head] : []), ...sounds.map((mix) => this._mixChip(mix))];
+    }));
+    this._markMixes();
+  }
+
+  _mixChip(mix) {
+    const chip = el('span', 'mix-chip'), names = mix.chain.map((l) => LAB_BY_ID[l.id].name).join(', ');
+    chip.style.setProperty('--mix', mixStripes(mix.chain));
+    const listen = button('lab-try', '►', 'Probehören, ohne sie zu nehmen', () => this.host.tryMix(mix));
+    listen.setAttribute('aria-label', `Mischung ${mix.name} probehören`);
+    const take = button('mix-take', mix.name, `${names}.\nKlicken: Diese Mischung nehmen. Sie ersetzt die Effekte, die hier liegen. Umbenennen, löschen und in Ordner legen kannst du sie unter „Eigene Sounds“`,
+      () => this.host.set(structuredClone(mix.chain)));
+    chip.append(listen, take);
+    this.mixes.push({ mix, chip, listen, take });
+    return chip;
+  }
+
+  _markMixes() {
+    if (!this.mixList) return;
+    const chain = this.host.chain();
+    this.keepBtn.disabled = !chain.length;
+    for (const { mix, chip, take } of this.mixes) {
+      const on = sameChain(mix.chain, chain);
+      chip.classList.toggle('active', on);
+      take.setAttribute('aria-pressed', String(on));
+    }
+  }
+
+  // Was wird gerade probegehört, ein Effekt oder eine Mischung? Der Knopf davor hält es an.
+  _markTrial(id) {
+    for (const { key, listen } of [...this.shelf.map(({ e, listen }) => ({ key: e.id, listen })), ...(this.mixes || []).map(({ mix, listen }) => ({ key: mix.id, listen }))]) {
+      const on = key === id;
       listen.textContent = on ? '■' : '►';
       listen.classList.toggle('on', on);
       listen.title = on ? 'Probehören beenden' : 'Probehören, ohne ihn zu nehmen';
@@ -114,6 +200,8 @@ export class ChainView {
     else if (!chain.length) this.box.append(el('p', 'lab-empty', 'Noch kein Effekt. Klick im Regal auf einen Namen oder zieh ihn hierher.'));
     this.openLane();
     this.mark();
+    this.paintMixes();
+    this._markTrial(trial?.id);
   }
 
   _card(link, i) {
@@ -185,18 +273,19 @@ export class ChainView {
     return row;
   }
 
-  _trialCard({ id, take, quit }) {
-    const e = LAB_BY_ID[id], card = el('section', 'kit-group lab-trial');
-    card.style.setProperty('--kc', e.color);
+  _trialCard({ name, color, whole, take, quit }) {
+    const card = el('section', 'kit-group lab-trial');
+    card.style.setProperty('--kc', color);
     card.setAttribute('role', 'status');
-    card.append(el('strong', '', `Probe: ${e.name}`), el('p', 'kit-tip', 'Noch nicht in der Kette.'),
-      button('btn small lab-take', '＋ Dazunehmen', 'Effekt behalten', take), button('btn small ghost', 'Probe beenden', 'Wieder ohne diesen Effekt', quit));
+    card.append(el('strong', '', `Nur zur Probe: ${name}`), el('p', 'kit-tip', whole ? 'Du hörst gerade nur diese Mischung, ohne deine Effekte. Behalten ersetzt sie.' : 'Du hörst ihn gerade mit, er gehört aber noch nicht dazu.'),
+      button('btn small lab-take', whole ? 'Behalten' : '＋ Dazunehmen', whole ? 'Diese Mischung nehmen' : 'Effekt behalten', take), button('btn small ghost lab-untake', 'Wieder weg', 'Nicht behalten', quit));
     return card;
   }
 
   // Was an den Karten steht, sofort und nicht erst, wenn der Klang gerechnet ist.
   mark() {
     const chain = this.host.chain();
+    this._markMixes();
     this.box.querySelectorAll('.lab-card').forEach((card, i) => {
       const link = chain[i], open = (key) => this.lane?.i === i && this.lane.key === key;
       const where = card.querySelector('.lab-where');
@@ -326,7 +415,7 @@ export class ChainView {
     const side = lane.el.querySelector('.fx-curve-side'), remove = side.querySelector('.fx-curve-del');
     if (key === 'a') remove.textContent = grid ? 'Ganzer Baustein' : 'Ganzer Sound';
     remove.title = key === 'a' ? 'Überall gleich stark' : 'Zurück zum festen Regler';
-    head.append(...side.children);
+    head.append(el('span', 'muted', 'Fertige Kurven'), ...side.children);
     this.laneCanvas = el('canvas');
     if (grid) {
       side.append(el('strong', '', e.name), el('span', '', e[key][0]));
@@ -357,6 +446,7 @@ export class ChainView {
       host.tweak(i, { part: whole ? undefined : [Math.max(0, from), Math.min(SPOTS, to)] });
       place();
     };
+    head.append(el('span', 'muted', 'Fertige Stücke'));
     for (const [name, [from, to]] of PARTS) head.append(button('btn small ghost', name, 'Nur dieses Stück', () => { set(from, to); host.commit(); }));
     head.append(button('btn small ghost', grid ? 'Ganzer Baustein' : 'Ganzer Sound', 'Überall', () => { set(0, SPOTS); host.commit(); }));
     const shade = el('div', 'lab-part');
