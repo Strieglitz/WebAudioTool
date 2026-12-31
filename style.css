@@ -398,7 +398,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .swatch.on { border-color: #ffffff; }
 .swatch-picker { width: 1.8rem; height: 1.5rem; padding: 0; border: none; background: none; cursor: pointer; }
 
-.editor { --ed-label-w: 12.6rem; }
+.editor { --ed-label-w: 13.7rem; }
 .ed-grid-wrap { overflow-x: auto; padding-bottom: 0.3rem; }
 .ed-grid { display: grid; gap: 4px; min-width: max-content; }
 .ed-row {
@@ -732,9 +732,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
   border-radius: 5px;
   padding: 0.2rem 0.4rem;
   cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .mix-name:hover { background: #1f2330; color: #ffffff; }
 .mix-val { font-size: 12px; color: #9aa3b8; text-align: right; font-variant-numeric: tabular-nums; }
@@ -745,7 +743,8 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 
 /* ---------- Eigene Samples ---------- */
 .ed-label-wrap { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.ed-label-wrap .ed-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Lange Namen gehen über mehrere Zeilen. Zwei passen neben die Kästchen, ohne dass die Zeile höher wird. */
+.ed-label-wrap .ed-label { flex: 1; min-width: 0; padding-block: 0; line-height: 15px; overflow-wrap: anywhere; }
 .ed-label.sample { color: #ffd166; }
 .ed-inst-del { flex: none; opacity: 0.6; }
 .ed-inst-del:hover, .ed-inst-del.danger { opacity: 1; }
@@ -924,9 +923,10 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .sound-playhead { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #ffffff; box-shadow: 0 0 6px #ffffff; border-radius: 1px; pointer-events: none; }
 .sound-uses { font-weight: 700; color: #ffffff; font-variant-numeric: tabular-nums; }
 .sound-foot .sound-uses { font-size: 14px; }
-.sound-wave .sound-uses { position: absolute; top: 0; right: 0; padding: 0 0.35rem; border: 1px solid var(--c); border-radius: 4px; font-size: 13px; line-height: 17px; background: #10121a; }
 .sound-card .card-title { display: flex; align-items: baseline; gap: 0.4rem; }
-.sound-len { margin-left: auto; flex: none; font-size: 12px; font-weight: 500; color: color-mix(in srgb, var(--c) 60%, #8a93a8); font-variant-numeric: tabular-nums; }
+.sound-card .card-name { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.sound-card .sound-foot { margin-top: auto; padding-top: 0.4rem; } /* unten bündig, auch neben Karten mit längerem Namen */
+.sound-len { position: absolute; right: 0; bottom: 0; padding: 0 0.25rem; border-radius: 4px; font-size: 11px; line-height: 15px; font-weight: 500; color: #c7cddb; background: rgba(16, 18, 26, 0.75); font-variant-numeric: tabular-nums; pointer-events: none; }
 /* Bausteine darin: genau unter den Kästchen des Rasters, damit Längen vergleichbar sind. */
 .ed-sec-parts .ed-kombi { margin-left: calc(var(--ed-label-w) + 3px); }
 
@@ -1423,7 +1423,7 @@ label.kit-group-head { cursor: pointer; }
 
 /* ---------- Mithören: Bausteine, die beim Anhören mitlaufen ---------- */
 /* Ränder und Breite der Namen wie beim Editor darunter, damit die Steps genau übereinander liegen. */
-.along { --ed-label-w: 12.6rem; margin: 1rem 1rem -0.4rem; padding: 0.45rem 1rem; border: 1px dashed #3a4152; border-radius: 10px; background: #12151c; }
+.along { --ed-label-w: 13.7rem; margin: 1rem 1rem -0.4rem; padding: 0.45rem 1rem; border: 1px dashed #3a4152; border-radius: 10px; background: #12151c; }
 .along.over { border-color: #7ee0a1; background: #16241d; }
 .along-head { display: flex; align-items: center; gap: 0.7rem; }
 .along-msg { flex: 1; min-width: 0; font-size: 12px; }

@@ -253,7 +253,7 @@ const SECTIONS = [
       ['Klick auf eine Karte', 'Anhören'],
       ['„✓ 12× im Song“ auf der Karte', 'So oft kommt der Sound im ganzen Song dran. „0×“: Er gehört zum Song, ist aber nirgends gesetzt'],
       ['Karte in die Zeitleiste ziehen', 'Sound direkt einsetzen, ohne erst einen Baustein zu bauen. Er liegt dann als eigener kleiner Baustein da, so lang wie der Sound. In der Bausteinbibliothek steht er nicht: zum Ändern anklicken und „✎ Bearbeiten“. Rastet auf Takte ein, mit `Shift` auf Beats, mit `Strg` auf Steps'],
-      ['„＋ in Baustein“', 'In den offenen Baustein nehmen. Du kannst die Karte auch hineinziehen'],
+      ['Karte auf den offenen Baustein ziehen', 'Nimmt den Sound als Zeile hinein'],
       ['„＋ Hinzufügen“ → „Mehr …“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
     { name: 'Kick, Clap, Snare, Hi-Hat, Bass und Synth selbst bauen', rows: [
