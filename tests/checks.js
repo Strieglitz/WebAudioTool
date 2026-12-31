@@ -5646,6 +5646,26 @@ export const CHECKS = {
     await page.waitForFunction(() => document.querySelectorAll('.fx-panel .lab-card').length === 2);
     assert.deepEqual(await chain(), ['drive', 'echo'], 'Strg+Z holt den Effekt nicht zurück');
 
+    // Genau dann probehören, wenn das kurze Vorspielen einer Änderung zu Ende geht: Auch dann läuft die Probe weiter.
+    await page.evaluate(async () => {
+      const { Player } = await import('./js/player.js');
+      const tick = Player.prototype._tick;
+      Player.prototype._tick = function () {
+        tick.call(this);
+        if (!this.once || this.endTime === Infinity || !this.mode) return;
+        Player.prototype._tick = tick;
+        document.querySelector('.fx-panel .lab-fx[data-id=room] .lab-try').click();
+      };
+    });
+    await page.click('.fx-panel .lab-card:nth-child(1) [title="Nach rechts"]');
+    await page.waitForSelector('.lab-trial');
+    await wait(2500);
+    assert.ok(await page.$('.lab-trial'), 'die Probe endet mit dem Vorspielen');
+    await page.click('.fx-play');
+    await page.click('.fx-panel .lab-card:nth-child(2) [title="Nach links"]');
+    await wait(300);
+    if (await text(page, '.fx-play') === '■ Stopp') await page.click('.fx-play');
+
     // Gleich nach einer Änderung probehören: Das kurze Vorspielen der Änderung darf die Probe nicht nach einer Runde beenden.
     await page.evaluate(() => {
       document.querySelector('.fx-panel .lab-card:nth-child(1) .lab-curve').click();

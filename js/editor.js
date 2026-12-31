@@ -1324,9 +1324,10 @@ export class Editor {
   }
 
   // Nach einer Änderung einmal vorspielen, sobald sie ausgerechnet ist. Läuft schon etwas, kommt der neue Klang von selbst dazu.
+  // Nur ein Vorspielen kann vorbei sein, bevor er fertig ist. Dann geht es noch einmal los.
   async _hearChain() {
     const b = this.baustein, { id } = this;
-    if (this.player.playing) return;
+    if (this.player.playing && !this.player.once) return;
     await this.onChain();
     if (this.baustein === b && this.chainOpen && !this.probe && !this.player.playing) this.player.playBaustein(id, this.startAt, true);
     this.updatePlayButton();
@@ -1334,7 +1335,9 @@ export class Editor {
 
   // Probehören: Der Effekt liegt nur so lange dahinter, bis man ihn dazunimmt, einen anderen probiert oder anhält.
   async _try(id) {
-    const b = this.baustein, playing = this.player.mode === 'baustein' && this.player.bausteinId === this.id;
+    const b = this.baustein;
+    if (this.player.mode === 'baustein' && this.player.endTime !== Infinity) this.player.stop(); // das Vorspielen klingt gerade aus, daran lässt sich nichts mehr anhängen
+    const playing = this.player.mode === 'baustein' && this.player.bausteinId === this.id;
     if (this.probe?.id === id) { const { started } = this.probe; this._endProbe(); if (started) this.player.stop(); return; }
     const probe = this.probe = { id, b, started: this.probe ? this.probe.started : !playing };
     b.trial = [...(b.chain || []), newLink(id)];
