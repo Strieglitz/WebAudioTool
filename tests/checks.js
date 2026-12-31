@@ -2049,6 +2049,7 @@ export const CHECKS = {
     const { missing, bad } = await page.evaluate(async () => {
       const { Sound } = await import('./js/sounds.js');
       const { SYNTHS } = await import('./js/instruments.js');
+      await (await import('./js/piano.js')).pianoLoaded; // sonst wechselt das Piano mittendrin von der Vertretung zur Aufnahme
       const { loudest } = await import('./js/dsp.js');
       const all = SYNTHS.filter((s) => s.type === 'synth'), bad = [];
       for (const { id } of all) {
@@ -3025,6 +3026,7 @@ export const CHECKS = {
     const bad = await page.evaluate(async () => {
       const { Sound } = await import('./js/sounds.js');
       const { SYNTHS } = await import('./js/instruments.js');
+      await (await import('./js/piano.js')).pianoLoaded; // sonst wechselt das Piano mittendrin von der Vertretung zur Aufnahme
       const RATE = 44100, N = 12, bad = [];
       // Wie laut es ab `from` in N Abschnitten ist.
       const loud = async (id, tune, from, sec, dur, fit, skip) => {
@@ -3182,6 +3184,7 @@ export const CHECKS = {
       const { Sound } = await import('./js/sounds.js');
       const { Player } = await import('./js/player.js');
       const { SYNTHS } = await import('./js/instruments.js');
+      await (await import('./js/piano.js')).pianoLoaded; // sonst wechselt das Piano mittendrin von der Vertretung zur Aufnahme
       const { cleanNotes, setLength, normalize } = await import('./js/data.js');
       const RATE = 44100, bad = [];
       let seed; // jedes Mal dasselbe Rauschen
