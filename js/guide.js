@@ -269,6 +269,8 @@ const SECTIONS = [
       ['Song mit „Rave-Aaah“ oder „Rave-Uuuh“ veröffentlichen', 'Bitte dazuschreiben: „Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, doi.org/10.5281/zenodo.1442513, epic-choir by thepok“'],
       ['„Warm“, „Druck“, „Punch“, „Hall“, „Classic“, „Crisp“', 'Drums, die nach Messwerten echter Samples eingestellt sind. Fertig stehen sie auch in der Bibliothek, z. B. als „Warm-Kick“'],
       ['„Dreck-Länge“ bei der Kick', 'Wie lange die Verzerrung bleibt. Schnarrt eine lange Kick hinten, zieh den Regler nach links: der Anschlag bleibt hart, der Rest wird sauber'],
+      ['„Halten“ bei der Kick', 'So lange bleibt sie voll laut, erst danach wird sie leiser. Macht eine saubere Kick druckvoll, ganz ohne Verzerrung'],
+      ['„Klick-Höhe“ und „Klick-Länge“ bei der Kick', 'Nach links wird der Klick ein hohles „Tok“ statt eines Zischens. Zum Ausprobieren: Startpunkt „Bounce“'],
       ['Punkte im Bild ziehen', 'Nur bei Kicks: Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
       ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],
       ['Weißer Punkt „Fade-out“', 'Erscheint, sobald das Ende abgeschnitten ist. Knackt es am Schnitt, zieh ihn ein Stück nach links: der Sound wird dann kurz davor leiser. Doppelklick: ohne Fade'],

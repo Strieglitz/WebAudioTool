@@ -13,7 +13,7 @@ import { renderBass } from './bass-synth.js';
 import { renderClap } from './clap-synth.js';
 import { fadeCurve } from './dsp.js';
 import { renderHat } from './hat-synth.js';
-import { DIRT_ALL, renderKick } from './kick-synth.js';
+import { CLICK_BRIGHT, DIRT_ALL, renderKick } from './kick-synth.js';
 import { renderNote } from './note-synth.js';
 import { renderSnare } from './snare-synth.js';
 
@@ -80,9 +80,12 @@ export const KITS = {
         { key: 'fall', name: 'Fallzeit', tip: 'Kurz: trockener Punch. Lang: „Piuu“.', min: 15, max: 250, step: 1, unit: 'ms', log: true },
         { key: 'tone', name: 'Tiefe', tip: 'Wo der Ton landet. Links wummert, rechts drückt.', min: 35, max: 120, step: 1, unit: 'Hz' },
         { key: 'len', name: 'Länge', tip: 'Kurz lässt Platz für den Bass, lang macht Druck.', min: 80, max: 600, step: 5, unit: 'ms' },
+        { key: 'hold', name: 'Halten', tip: 'So lange bleibt sie voll laut. Macht Druck ohne Dreck.', min: 0, max: 90, step: 1, unit: '%', def: 0, rare: true },
       ] },
       { id: 'click', name: 'Klick', color: '#ffe14d', tip: 'Das kurze „Tk“ ganz am Anfang.', off: { click: 0 }, knobs: [
         { key: 'click', name: 'Stärke', tip: 'Mehr Klick setzt sich in vollen Beats besser durch.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'clickHz', name: 'Klick-Höhe', tip: 'Links ein hohles „Tok“, rechts ein feines „Ts“.', min: 300, max: 6000, step: 10, unit: 'Hz', log: true, def: CLICK_BRIGHT, needs: 'click', rare: true },
+        { key: 'clickLen', name: 'Klick-Länge', tip: 'Links ein kurzer Tick, rechts ein breiter Schlag.', min: 1, max: 12, step: 0.5, unit: 'ms', log: true, def: 3, needs: 'click', rare: true },
       ] },
       { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht aus Techno Gabber.', off: { drive: 0, bite: 0, bright: 100, fold: 0, grit: 0, dirtLen: DIRT_ALL }, knobs: [
         { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, Mitte Hardtech, rechts Gabber.', min: 0, max: 100, step: 1, unit: '%' },
@@ -102,6 +105,7 @@ export const KITS = {
       { name: 'Deep', params: { start: 140, fall: 90, tone: 44, len: 420, click: 8, drive: 6, bite: 0, bright: 45, rumble: 0 } },
       { name: 'Rumble', params: { start: 380, fall: 70, tone: 48, len: 230, click: 45, drive: 40, bite: 10, bright: 55, rumble: 70 } },
       { name: 'Warm', params: REAL_DRUMS.kick_warm },
+      { name: 'Bounce', hard: true, params: { start: 305, fall: 220, tone: 50, len: 340, hold: 50, click: 95, clickHz: 950, clickLen: 6, drive: 5, bite: 0, bright: 65, rumble: 0 } },
       { name: 'Hardtech', hard: true, params: { start: 900, fall: 80, tone: 60, len: 260, click: 50, drive: 55, bite: 25, bright: 75, rumble: 0 } },
       { name: 'Schranz', hard: true, params: { start: 320, fall: 65, tone: 50, len: 320, click: 40, drive: 62, bite: 35, bright: 38, rumble: 35 } },
       { name: 'Rawstyle', hard: true, params: { start: 750, fall: 140, tone: 55, len: 400, click: 40, drive: 72, bite: 75, bright: 65, rumble: 0 } },
