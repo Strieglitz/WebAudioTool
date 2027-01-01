@@ -2180,6 +2180,45 @@ export const CHECKS = {
     assert.ok(close(after.hit, before.hit) && close(after.low, before.low), `Anschlag oder Tiefe verändert: ${JSON.stringify({ before, after })}`);
   },
 
+  'Kick: Halten, Klick-Höhe und Klick-Länge': async (page) => {
+    await press(page, 'Kicks', '#sound-tabs');
+    await press(page, 'selbst bauen', '#sound-list');
+    const knob = (name) => `#kit input[aria-label="${name}"]`;
+    const text = (name) => page.$eval(knob(name), (el) => el.getAttribute('aria-valuetext'));
+    assert.deepEqual([await text('Schlag: Halten'), await text('Klick: Klick-Höhe'), await text('Klick: Klick-Länge')], ['0 %', '2500 Hz', '3 ms'], 'ohne Zutun bleibt alles, wie es war');
+    for (const [name, key] of [['Schlag: Halten', 'ArrowRight'], ['Klick: Klick-Höhe', 'ArrowLeft'], ['Klick: Klick-Länge', 'ArrowRight']]) {
+      await page.focus(knob(name));
+      for (let i = 0; i < 25; i++) await page.keyboard.press(key);
+    }
+    await hears(page, 'Kick mit Halten und tiefem Klick', () => page.click('.kit-once'));
+    await page.click('#kit .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#kit').open);
+    const { hold, clickHz, clickLen } = await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1'))[0].params);
+    assert.ok(hold === 25 && clickHz < 2000 && clickLen > 3, JSON.stringify({ hold, clickHz, clickLen }));
+
+    const r = await page.evaluate(async () => {
+      const { cleanParams, renderWhole } = await import('./js/kits.js');
+      const { biquad } = await import('./js/dsp.js');
+      const rate = 44100, old = { start: 260, fall: 70, tone: 50, len: 340, click: 60, drive: 5, bite: 0, bright: 70, rumble: 0 };
+      const make = (more) => renderWhole('kick', cleanParams('kick', { ...old, ...more }), rate);
+      const rms = (d, from, to) => { let sum = 0; for (let i = Math.round(from * rate); i < to * rate; i++) sum += d[i] ** 2; return Math.sqrt(sum / ((to - from) * rate)); };
+      const hiss = (d) => { const hp = biquad('highpass', 5000, 0.7, rate); return rms(d.map(hp), 0, 0.02) / rms(d, 0, 0.02); };
+      const keeps = (d) => rms(d, 0.12, 0.16) / rms(d, 0.04, 0.08);
+      const a = make(), b = make({ hold: 0, clickHz: 2500, clickLen: 3 });
+      const late = (c) => rms(c, 0.008, 0.02) / rms(c, 0, 0.004);
+      return {
+        same: a.data.every((v, i) => v === b.data[i]),
+        keeps: [keeps(a.data), keeps(make({ hold: 50 }).data)],
+        hiss: [hiss(a.parts.click), hiss(make({ clickHz: 800 }).parts.click)],
+        late: [late(a.parts.click), late(make({ clickLen: 9 }).parts.click)],
+      };
+    });
+    assert.ok(r.same);
+    assert.ok(r.keeps[0] < 0.75 && r.keeps[1] > 0.95, `Halten hält nicht: ${r.keeps}`);
+    assert.ok(r.hiss[1] < r.hiss[0] / 2, `tiefer Klick zischt noch: ${r.hiss}`);
+    assert.ok(r.late[1] > r.late[0] * 2, `Klick-Länge ändert nichts: ${r.late}`);
+  },
+
   // Je Sound-Art ein eigener Test, alle zusammen dauern länger als erlaubt.
   ...Object.fromEntries(['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths'].map((tab) => [`Jeder Startpunkt im Baukasten ist zu hören: ${tab}`, async (page) => {
     const silent = [];

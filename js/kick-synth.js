@@ -14,6 +14,9 @@ export function kickPitch(p, t) {
   return p.tone * Math.pow(p.start / p.tone, Math.exp((-3.5 * t * 1000) / p.fall));
 }
 
+// Klick-Höhe, mit der der Klick nur aus hellem Zischen besteht. Darunter wird er dumpfer, bis zum hohlen „Tok“.
+export const CLICK_BRIGHT = 2500;
+
 export function renderKick(p, rate, pitch = 1, stretch = 1) {
   const len = (p.len / 1000) * stretch;
   const rumbleFrom = RUMBLE_FROM * stretch, rumbleTo = RUMBLE_TO * stretch;
@@ -37,6 +40,7 @@ export function renderKick(p, rate, pitch = 1, stretch = 1) {
   // Dreck-Länge: danach ist nur noch der saubere Ton da, genauso laut. Der Wechsel dauert die halbe Zeit davor.
   // Ein lange nachklingender verzerrter Ton hat viele Obertöne, das schnarrt.
   const dirtEnd = p.dirtLen < DIRT_ALL ? (p.dirtLen / 1000) * stretch : Infinity;
+  const hold = p.hold / 100; // so lange bleibt der Schlag voll laut (Anteil der Länge), erst danach wird er leiser
   const phases = new Float32Array(n);
   let phase = 0;
   const bodyEnd = Math.min(n, Math.ceil((len + 0.02) * rate)); // danach ist der Schlag still, nur die Tonhöhe läuft weiter
@@ -47,7 +51,7 @@ export function renderKick(p, rate, pitch = 1, stretch = 1) {
     for (let k = 0; k < OVER; k++) {
       const t = i / rate + k / fine;
       phase += (kickPitch(p, t) * pitch) / fine;
-      const x = t / len;
+      const x = Math.max(0, (t / len - hold) / (1 - hold));
       const amp = x < 1 ? Math.min(1, t / 0.001) * Math.pow(1 - x, 1.3) : 0;
       let x0 = amp * Math.sin(2 * Math.PI * phase);
       if (fold) x0 = foldWave(x0, fold);
@@ -63,11 +67,14 @@ export function renderKick(p, rate, pitch = 1, stretch = 1) {
     }
   }
 
-  // Klick: ganz kurzes, helles Rauschen.
+  // Klick: ganz kurzes Rauschen. Unter CLICK_BRIGHT fehlen ihm auch die Höhen, sonst zischt ein tiefer Klick trotzdem.
   if (p.click) {
-    const hp = biquad('highpass', 2500, 0.7, rate);
-    const end = Math.min(n, Math.round(0.02 * rate));
-    for (let i = 0; i < end; i++) click[i] = (p.click / 100) * 0.9 * hp(noise()) * Math.exp(-i / (0.003 * rate));
+    const hp = biquad('highpass', p.clickHz, 0.7, rate);
+    const lp = p.clickHz < CLICK_BRIGHT ? biquad('lowpass', Math.min(rate * 0.42, p.clickHz * 3 * Math.pow(2.4, (p.clickHz / CLICK_BRIGHT) ** 2)), 0.7, rate) : (v) => v;
+    const fall = p.clickLen / 1000;
+    const loud = 0.9 * Math.max(1, CLICK_BRIGHT / p.clickHz); // tiefes Rauschen ist schmaler und sonst leiser
+    const end = Math.min(n, Math.round(Math.max(0.02, fall * 6) * rate));
+    for (let i = 0; i < end; i++) click[i] = (p.click / 100) * loud * lp(hp(noise())) * Math.exp(-i / (fall * rate));
   }
 
   // Nachgrollen: derselbe tiefe Ton und dumpfes Rauschen, zusammen leicht verzerrt. Schwillt erst nach dem Schlag an.
