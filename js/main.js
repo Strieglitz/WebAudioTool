@@ -18,7 +18,8 @@ const kindText = (b) => {
   return parts.join(' + ');
 };
 import { Timeline, ADD_ROW_H, CLOSED_ROW_H, SOUND_FOOT } from './timeline.js';
-import { Sound, NOTE_SEC } from './sounds.js';
+import { Sound, NOTE_SEC, soundsLoaded } from './sounds.js';
+import { takePicture } from './takes.js';
 import { cleanTune, lengthFactor, tuneText } from './tune.js';
 import { SectionPanel } from './section-panel.js';
 import { addSectionAt, removeSection, sectionAt, sectionColor, sectionText } from './sections.js';
@@ -2334,7 +2335,7 @@ function renderMixer() {
     if (inst.color) row.style.setProperty('--sc', inst.color);
     mixerPanel.appendChild(row);
   }
-  title('Bass & Synth');
+  title('Bass, Synth & Instrumente');
   for (const syn of SYNTHS.filter((x) => x.core || inSong(song, x.id))) {
     const row = mixerRow(syn.id, syn.name, 'Klicken zum Anhören', () => sound.playNote(syn.id, 0, (60 / song.tempo) * 0.75));
     row.style.setProperty('--sc', syn.color);
@@ -2794,6 +2795,7 @@ function countSoon() {
   countFrame ||= requestAnimationFrame(() => {
     countFrame = 0;
     uses = soundCounts(song);
+    preload();
     for (const card of ownCards()) showUses(card);
     if (soundTab === OWN_TAB && ownBar.by === 'song' && !soundDrag && !soundList.querySelector('.card-rename')) sortOwn();
   });
@@ -2822,8 +2824,12 @@ function filterOwn() {
 
 let knownOwn = null; // Sounds beim letzten Zeichnen, um neue zu erkennen
 
+// Aufnahmen für alle Instrumente in diesem Song holen, damit sie beim Abspielen schon da sind.
+const preload = () => soundsLoaded([...uses.keys(), ...Object.values(song.bausteine).flatMap((b) => b.instruments)]);
+
 function renderSounds() {
   uses = soundCounts(song);
+  preload();
   const own = listLibrary();
   for (const meta of own) registerCustom(meta);
   const sounds = [...DRUMS, ...SYNTHS.filter((x) => !x.custom)];
@@ -2860,7 +2866,7 @@ function renderSounds() {
   }
   const { color } = CATEGORIES.find((c) => c.id === soundTab);
   const defs = inTab(soundTab);
-  const sorted = soundTab === 'synth' ? SYNTH_GROUPS.flatMap((g) => defs.filter((d) => d.group === g.id)) : defs;
+  const sorted = defs.some((d) => d.group) ? SYNTH_GROUPS.flatMap((g) => defs.filter((d) => d.group === g.id)) : defs;
   let group;
   for (const def of sorted) {
     if (def.group !== group) {
@@ -2875,7 +2881,7 @@ function renderSounds() {
       name: def.name,
       color: def.color || color,
       shape: def.peak ? def : { peak: 0.8, decay: 10 },
-      wave: () => soundWave(def.id),
+      wave: async () => (def.take ? takePicture(def.take) : soundWave(def.id)), // für das Bild allein wird keine Aufnahme geladen
       listen: () => (def.type ? sound.playNote(def.id, 0, NOTE_SEC) : sound.play(def.id)),
     });
     card.title = 'Klicken: anhören · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: hineinnehmen';
@@ -2939,6 +2945,7 @@ function soundCard({ id, name, color, shape, wave, listen }) {
   card.addEventListener('click', async () => {
     const w = await wave();
     if (!w) return;
+    await soundsLoaded([id]);
     listen();
     runPlayhead(head, w.seconds);
   });

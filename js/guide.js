@@ -250,6 +250,8 @@ const SECTIONS = [
   { id: 'sounds', title: 'Sounds & Mixer', groups: [
     { name: 'Sound-Bibliothek', rows: [
       ['Kicks, Snares, Claps …', 'Unter „Sounds“ gibt es von jeder Sorte mehrere Varianten'],
+      ['Instrumente', 'Gitarren, Streicher, Bläser, Orgel, Glocken und mehr, alles echte Aufnahmen. Du setzt sie wie einen Synth: für einen Akkord mehrere Töne übereinander. Beim Veröffentlichen musst du niemanden nennen. Beim ersten Anhören lädt das Instrument einen Moment'],
+      ['Percussion', 'Congas, Bongos, Toms, Cowbell, Gong, Amboss und mehr. Sie kommen als Zeile ins Drum-Raster'],
       ['Synths', 'Sortiert nach Melodien, Stabs & Akkorden, langen Tönen und Effekten. Eine Glocke braucht nur einen kurzen Ton, ein Pad einen langen'],
       ['Klick auf eine Karte', 'Anhören'],
       ['„✓ 12× im Song“ auf der Karte', 'So oft kommt der Sound im ganzen Song dran. „0×“: Er gehört zum Song, ist aber nirgends gesetzt'],

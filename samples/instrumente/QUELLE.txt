@@ -1,0 +1,27 @@
+Echte Instrumente. Für js/takes.js. Welche Töne wo in den Dateien liegen, steht in js/takes-data.js.
+
+Alle Aufnahmen sind gemeinfrei, niemand muss genannt werden.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+
+Versilian Community Sample Library (VCSL), https://github.com/sgossner/VCSL, CC0 1.0
+  epiano, orgel, cembalo, harfe, zither, saxophon, okarina, mundharmonika, didgeridoo, marimba, xylophon,
+  vibraphon, glockenspiel, roehrenglocken, kalimba, pauke, percussion
+
+VS Chamber Orchestra: Community Edition (VSCO 2 CE), https://github.com/sgossner/VSCO-2-CE, CC0 1.0
+  geige, cello, streicher, pizzicato, kontrabass, trompete, posaune, horn, tuba, klarinette, oboe, fagott, floete
+
+Karoryfer Shinyguitar, https://github.com/sfzinstruments/karoryfer.shinyguitar, CC0 1.0
+  gitarre, egitarre, zerrgitarre (dieselben Aufnahmen wie egitarre, selbst verzerrt)
+
+Karoryfer Growlybass, https://github.com/sfzinstruments/karoryfer.growlybass, CC0 1.0
+  ebass
+
+ganjo von itsclipping, https://github.com/sfzinstruments/ganjo, CC0 1.0
+  banjo
+
+jSteelDrum von Jeff Learman, https://github.com/sfzinstruments/jlearman.SteelDrum, Unlicense (gemeinfrei)
+  steeldrum
+
+Geändert: einzelne Töne ausgewählt (etwa jeder dritte bis vierte Halbton), Anfang und Ende gekürzt, Lautstärke angeglichen,
+vieles zu mono gemacht. Bei Streichern, Bläsern und Orgel hat jeder Ton eine Schleife, damit er beliebig lang klingt.
+Alle Töne eines Instruments liegen hintereinander in einer MP3-Datei.

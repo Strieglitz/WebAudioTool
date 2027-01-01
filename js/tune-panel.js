@@ -56,8 +56,8 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
     const box = document.createElement('label');
     box.className = 'tune-knob';
     box.title = 'Doppelklick: zurück in die Mitte.';
-    if (k.key === 'pitch' && isFile) box.title += ' Bei eigenen Klang-Dateien wird der Sound dabei auch kürzer oder länger, wie bei einer Schallplatte.';
-    if (k.key === 'len' && isFile) box.title += ' Eigene Klang-Dateien lassen sich nur kürzen.';
+    if (k.key === 'pitch' && isFile) box.title += ' Bei Klang-Dateien und echten Aufnahmen wird der Sound dabei auch kürzer oder länger, wie bei einer Schallplatte.';
+    if (k.key === 'len' && isFile) box.title += ' Klang-Dateien und echte Aufnahmen lassen sich nur kürzen.';
     const less = document.createElement('span');
     less.textContent = k.less;
     const input = document.createElement('input');
