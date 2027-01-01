@@ -2051,7 +2051,7 @@ export const CHECKS = {
       const { SYNTHS } = await import('./js/instruments.js');
       await (await import('./js/piano.js')).pianoLoaded; // sonst wechselt das Piano mittendrin von der Vertretung zur Aufnahme
       const { loudest } = await import('./js/dsp.js');
-      const all = SYNTHS.filter((s) => s.type === 'synth'), bad = [];
+      const all = SYNTHS.filter((s) => s.type === 'synth' && !s.cat), bad = [];
       for (const { id } of all) {
         for (const [p, dur] of [[0, 0.09], [-12, 0.4], [12, 0.4], [0, 1.5]]) {
           const s = new Sound();
@@ -2415,6 +2415,117 @@ export const CHECKS = {
       return top;
     });
     assert.ok(spare.every((v) => v > 0.02), `stumm ohne Aufnahmen: ${spare}`);
+  },
+
+  'Instrumente: sortiert, erst beim Anhören geladen, gestimmt, gleich laut, kurz und lang spielbar': async (page) => {
+    await press(page, 'Instrumente', '#sound-tabs');
+    const heads = await page.$$eval('#sound-list .sound-group', (all) => all.map((h) => h.textContent));
+    assert.deepEqual(heads, ['Tasten', 'Gitarren & Gezupftes', 'Streicher', 'Bläser', 'Glocken & Schlagwerk']);
+    const files = () => page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.includes('/instrumente/')).map((n) => n.split('/').pop()));
+    await wait(300);
+    assert.deepEqual(await files(), [], 'schon das Ansehen lädt Aufnahmen');
+    await hears(page, 'Geige aus der Bibliothek', () => page.click('#sound-list [data-id="ins_geige"] .card-title'));
+    assert.deepEqual(await files(), ['geige.mp3'], 'nur die Geige soll geladen sein');
+
+    const { missing, bad } = await page.evaluate(async () => {
+      const { Sound, soundsLoaded } = await import('./js/sounds.js');
+      const { SYNTHS } = await import('./js/instruments.js');
+      const { loudest } = await import('./js/dsp.js');
+      const all = SYNTHS.filter((s) => s.take), bad = [], RATE = 44100;
+      await soundsLoaded(all.map((s) => s.id));
+      const make = async (id, p, dur, sec) => {
+        const s = new Sound();
+        s.setupDry(new OfflineAudioContext(1, sec * RATE, RATE));
+        s.out.gain.value = 1;
+        s.out.connect(s.ctx.destination);
+        s.playNote(id, p, dur, 0);
+        return (await s.ctx.startRendering()).getChannelData(0);
+      };
+      // Wie viel von den ersten drei Obertönen da ist, wenn der Ton hz hoch wäre.
+      const fits = (d, hz) => [1, 2, 3].reduce((sum, h) => {
+        let re = 0, im = 0;
+        for (let i = 0; i < 16384; i++) { const w = Math.sin((Math.PI * i) / 16384) ** 2 * d[4410 + i], x = (2 * Math.PI * hz * h * i) / RATE; re += w * Math.cos(x); im += w * Math.sin(x); }
+        return sum + Math.hypot(re, im);
+      }, 0);
+      for (const { id, root, group } of all) {
+        for (const [p, dur] of [[0, 0.09], [-12, 0.5], [0, 0.5], [7, 0.5], [12, 0.5]]) {
+          const d = await make(id, p, dur, 4), loud = loudest(d, RATE), rest = loudest(d.slice(-4410), RATE);
+          if (!(loud > 0.06 && loud < 0.35 && rest < 0.002)) bad.push(`${id} ${p}/${dur}: ${loud.toFixed(3)}, danach ${rest.toFixed(4)}`);
+          if (dur < 0.5) continue;
+          const off = [-100, -50, 0, 50, 100].map((c) => [c, fits(d, root * 2 ** (p / 12 + c / 1200))]).sort((a, b) => b[1] - a[1])[0][0];
+          if (off) bad.push(`${id} ${p}: ${off} Hundertstel verstimmt`);
+        }
+        // Gestrichen und geblasen hält der Ton, solange man will, ohne Loch und ohne Knacks.
+        if (group !== 'strings' && group !== 'winds' || /pizz|kontra/.test(id)) continue;
+        const d = await make(id, 0, 9, 9.5), parts = [];
+        for (let t = 0.5; t < 8.8; t += 0.3) parts.push(loudest(d.slice(t * RATE, (t + 0.3) * RATE), RATE));
+        if (Math.min(...parts) < 0.3 * Math.max(...parts)) bad.push(`${id}: Loch im langen Ton`);
+      }
+      return { bad, missing: all.filter((s) => !document.querySelector(`#sound-list [data-id="${s.id}"]`)).map((s) => s.id) };
+    });
+    assert.deepEqual(missing, [], 'diese Instrumente fehlen in der Bibliothek');
+    assert.deepEqual(bad, []);
+  },
+
+  'Instrument im Baustein: klingt, bleibt nach dem Neuladen, steht im Feedback, klingt auch ohne Aufnahmen': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await page.click('.ed-adds [title^="Gitarren, Streicher"]');
+    await page.waitForSelector('#sound-list [data-id="ins_trompete"]');
+    await intoBaustein(page, 'ins_trompete');
+    await page.waitForSelector('.ed-notes .cell');
+    await scrolled(page);
+    await page.click('.ed-notes .cell');
+    await hears(page, 'Baustein mit Trompete', () => page.click('.ed-play'));
+    await page.click('.ed-play');
+    assert.equal(Object.values((await saved(page)).bausteine).at(-1).notes[0].sound, 'ins_trompete');
+
+    // Nach dem Neuladen holt das Tool die Aufnahmen von selbst, auch für Messung und Export.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const { report, loud } = await page.evaluate(async () => {
+      const { loadSong } = await import('./js/data.js');
+      const { songFeedback } = await import('./js/feedback.js');
+      const { bounceSong } = await import('./js/bounce.js');
+      const { Sound } = await import('./js/sounds.js');
+      const song = loadSong(), key = Object.keys(song.bausteine).at(-1);
+      song.clips = [{ track: song.tracks[0].id, baustein: key, start: 0 }];
+      const sound = new Sound(), out = await bounceSong(song, sound);
+      return { report: (await songFeedback(song, sound, { onProgress() {}, stopped: () => false })).text, loud: out.silent ? 0 : Math.max(...out.sides[0]) };
+    });
+    assert.ok(loud > 0.02, `im Export stumm: ${loud}`);
+    assert.match(report, /Trompete \[ins_trompete\][^#]*gespielt aus echten Aufnahmen/);
+
+    // Ohne die Aufnahmen springt ein Synth ein.
+    await page.evaluateOnNewDocument(() => { const real = fetch; window.fetch = (url, ...a) => (String(url).includes('/instrumente/') ? Promise.reject(new Error('Test')) : real(url, ...a)); });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await press(page, 'Instrumente', '#sound-tabs');
+    await hears(page, 'Trompete ohne Aufnahmen', () => page.click('#sound-list [data-id="ins_trompete"] .card-title'));
+  },
+
+  'Percussion: jeder Schlag ist hörbar, lässt sich verändern und kommt ins Drum-Raster': async (page) => {
+    await press(page, 'Percussion', '#sound-tabs');
+    await hears(page, 'Cowbell aus der Bibliothek', () => page.click('#sound-list [data-id="perc_cowbell"] .card-title'));
+    const { bad, missing } = await page.evaluate(async () => {
+      const { Sound } = await import('./js/sounds.js');
+      const { DRUMS } = await import('./js/instruments.js');
+      const all = DRUMS.filter((d) => d.cat === 'perc'), bad = [];
+      const peak = (d) => d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      for (const { id } of all) {
+        const plain = await Sound.wave(id), deep = await Sound.wave(id, { pitch: -12 }), short = await Sound.wave(id, { len: -1 });
+        if (!(peak(plain.data) > 0.1)) bad.push(`${id}: zu leise, ${peak(plain.data)}`);
+        if (!(deep.seconds > plain.seconds * 1.3)) bad.push(`${id}: tiefer ist nicht länger`);
+        if (!(short.seconds < plain.seconds)) bad.push(`${id}: kürzer wirkt nicht`);
+      }
+      return { bad, missing: all.filter((s) => !document.querySelector(`#sound-list [data-id="${s.id}"]`)).map((s) => s.id) };
+    });
+    assert.deepEqual(missing, [], 'fehlt in der Bibliothek');
+    assert.deepEqual(bad, []);
+    await intoTimeline(page, 'perc_cowbell');
+    await page.waitForFunction(() => document.querySelector('#sound-list [data-id="perc_cowbell"]').classList.contains('in-song'));
+    const song = await saved(page);
+    assert.ok(Object.values(song.bausteine).some((b) => b.instruments.includes('perc_cowbell')), 'liegt nicht im Song');
   },
 
   'Selbst gebaute Hi-Hats: jeder Regler wirkt, so laut wie die eingebauten, kurze schneiden offene ab': async (page) => {
@@ -2787,7 +2898,7 @@ export const CHECKS = {
         const [a, b] = await Promise.all([s.noteShape(id, 0, 0.55, tune, undefined, N), s.noteShape(id, 0, 0.55 * slow, tune, 0.55, N)]);
         const off = a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / N;
         // Verzerrte und schwebende Klänge treffen es nur ungefähr, die mit Hall noch etwas weniger (sonst hörte man einzelne Echos).
-        if (off > (['syn_aaah', 'syn_dub'].includes(id) || id.startsWith('syn_solo_') ? 0.26 : 0.17)) bad.push(`${id} Länge ${len} ×${slow}: ${off.toFixed(2)}\n  ${a.map((v) => v.toFixed(2))}\n  ${b.map((v) => v.toFixed(2))}`);
+        if (off > (['syn_aaah', 'syn_dub', 'ins_horn', 'ins_roehrenglocken'].includes(id) || id.startsWith('syn_solo_') ? 0.26 : 0.17)) bad.push(`${id} Länge ${len} ×${slow}: ${off.toFixed(2)}\n  ${a.map((v) => v.toFixed(2))}\n  ${b.map((v) => v.toFixed(2))}`);
       }
       // Hinter dem Ende eines gehaltenen Tons bleibt es bald still, auch wenn er sehr langsam läuft.
       const x = new Sound();
@@ -3027,6 +3138,7 @@ export const CHECKS = {
       const { Sound } = await import('./js/sounds.js');
       const { SYNTHS } = await import('./js/instruments.js');
       await (await import('./js/piano.js')).pianoLoaded; // sonst wechselt das Piano mittendrin von der Vertretung zur Aufnahme
+      await (await import('./js/sounds.js')).soundsLoaded(SYNTHS.map((s) => s.id)); // ohne Lautsprecher bleiben die Instrumente sonst stumm
       const RATE = 44100, N = 12, bad = [];
       // Wie laut es ab `from` in N Abschnitten ist.
       const loud = async (id, tune, from, sec, dur, fit, skip) => {
@@ -3185,6 +3297,7 @@ export const CHECKS = {
       const { Player } = await import('./js/player.js');
       const { SYNTHS } = await import('./js/instruments.js');
       await (await import('./js/piano.js')).pianoLoaded; // sonst wechselt das Piano mittendrin von der Vertretung zur Aufnahme
+      await (await import('./js/sounds.js')).soundsLoaded(SYNTHS.map((s) => s.id)); // ohne Lautsprecher bleiben die Instrumente sonst stumm
       const { cleanNotes, setLength, normalize } = await import('./js/data.js');
       const RATE = 44100, bad = [];
       let seed; // jedes Mal dasselbe Rauschen
@@ -3210,8 +3323,8 @@ export const CHECKS = {
         const wave = (d, k) => [0, 1, 2, 3, 4, 5].map((i) => loud(d, i * 0.1 * k, (i + 1) * 0.1 * k));
         const a = wave(whole, 1), b = wave(half, 0.5), most = Math.max(...a);
         const off = Math.max(...a.map((v, i) => Math.abs(v - b[i]))) / most;
-        // Bei den echten Aufnahmen singen viele Menschen zusammen, die schweben stärker gegeneinander.
-        if (off > (id.startsWith('syn_rave_') ? 0.6 : 0.45)) bad.push(`${id}: anderer Verlauf (${off.toFixed(2)}) ${a.map((v) => v.toFixed(3))} / ${b.map((v) => v.toFixed(3))}`);
+        // Bei den echten Aufnahmen singen oder geigen viele Menschen zusammen, die schweben stärker gegeneinander.
+        if (off > (id.startsWith('syn_rave_') || id === 'ins_streicher' ? 0.6 : 0.45)) bad.push(`${id}: anderer Verlauf (${off.toFixed(2)}) ${a.map((v) => v.toFixed(3))} / ${b.map((v) => v.toFixed(3))}`);
       }
       // Ein Klavierton klingt gestaucht am Ende leiser als abgeschnitten, denn er ist dort schon verklungen.
       const [cutOff, whole] = await Promise.all([undefined, 0.9].map((fit) => render((s) => s.playNote('syn_piano', 0, 0.3, 0, 1, undefined, undefined, Infinity, fit))));
@@ -3813,6 +3926,7 @@ export const CHECKS = {
   'Jeder Sound klingt auf der ganzen Tonleiter': async (page) => {
     const bad = await page.evaluate(async () => {
       const [{ Sound }, { INSTRUMENTS, SYNTHS }] = await Promise.all(['sounds', 'instruments'].map((name) => import(`/js/${name}.js`)));
+      await (await import('/js/sounds.js')).soundsLoaded([...INSTRUMENTS, ...SYNTHS].map((x) => x.id)); // ohne Lautsprecher bleiben die Instrumente sonst stumm
       const out = [];
       for (const x of [...INSTRUMENTS, ...SYNTHS]) for (const p of [-24, 24, 48]) {
         const ctx = new OfflineAudioContext(1, 44100, 44100), s = new Sound();

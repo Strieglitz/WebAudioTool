@@ -8,7 +8,7 @@ import { Player } from './player.js';
 import { singersLoaded } from './singers.js';
 import { soloLoaded } from './solo.js';
 import { pianoLoaded } from './piano.js';
-import { Sound, RING_SEC } from './sounds.js';
+import { Sound, RING_SEC, soundsLoaded } from './sounds.js';
 
 const PIECE_SEC = 12;
 const BLOCK = 128; // so viele Werte rechnet der Browser am Stück. Chrome klingt je nach Lage darin minimal anders, deshalb fangen Stücke dort an
@@ -40,6 +40,7 @@ export async function bounceSong(song, sound, { onProgress = () => {}, stopped =
   };
 
   const all = songEvents(song, newSound());
+  await soundsLoaded(all.flatMap((e) => (e.note || e.hit ? [(e.note || e.hit).id] : [])));
   if (!span) sound.prints?.sync(); // für einen anderen Stand gerechnet als der offene Song: gleich wieder zurück
   const wanted = (e) => !only || (e.hit ? only(e.hit.id) : e.print?.drums);
   const events = span ? all.filter((e) => e.time < span - 1e-6 && wanted(e)) : all;

@@ -17,7 +17,7 @@ import { LAB_BY_ID, SPOTS, cleanLab, knobValue } from './lab-fx.js';
 import { CURVE_FX, fxText, fxValue } from './live-fx.js';
 import { HIGH, LOW, measure, measureSound } from './measure.js';
 import { badgesOf, cutOf, placeBeats } from './placement.js';
-import { NOTE_SEC, Sound } from './sounds.js';
+import { NOTE_SEC, Sound, soundsLoaded } from './sounds.js';
 import { tuneText } from './tune.js';
 
 const MAX_ROWS = 64; // so viele Zeilen hat die Messung vom Song höchstens, bei langen Songs gelten sie für mehrere Takte
@@ -153,7 +153,8 @@ function recipe(s) {
     if (fx.fadeIn || fx.fadeOut) lines.push(`- Fade-in ${fx.fadeIn || 0} ms, Fade-out ${fx.fadeOut || 0} ms`);
   } else {
     const from = s.base && (SYNTH_BY_ID[s.base] || DRUM_BY_ID[s.base]);
-    lines.push(`Eingebauter Sound${from ? ` „${from.name}“` : ''}. ${(from || s).tip || ''}`.trim());
+    const { take, piano } = from || s;
+    lines.push(`Eingebauter Sound${from ? ` „${from.name}“` : ''}${take || piano ? ', gespielt aus echten Aufnahmen' : ''}. ${(from || s).tip || ''}`.trim());
   }
   if (tuneText(s.tune)) lines.push(`- Klang-Regler: ${tuneText(s.tune)}`);
   return lines;
@@ -204,6 +205,7 @@ async function measureOne(from, id, slices, tune) {
   await singersLoaded;
   await soloLoaded;
   await pianoLoaded;
+  await soundsLoaded([id]);
   const rate = 44100, s = new Sound(), synth = isSynth(id);
   s.tempo = from.tempo;
   s.sampleBuffers = from.sampleBuffers;

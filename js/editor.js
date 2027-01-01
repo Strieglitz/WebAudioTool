@@ -551,7 +551,7 @@ export class Editor {
       btn.addEventListener('click', () => { this._showAdds(false); onClick(); });
       return btn;
     };
-    const synths = (type) => SYNTHS.filter((x) => x.type === type && !x.custom && !b.instruments.includes(x.id) && (x.core || inSong(this.song, x.id)))
+    const synths = (tab) => SYNTHS.filter((x) => (x.cat || x.type) === tab && !x.custom && !b.instruments.includes(x.id) && (x.core || inSong(this.song, x.id)))
       .map((x) => {
         const btn = chip(x.name, x.tip, () => this.add(x.id));
         btn.classList.add('ed-add-synth');
@@ -561,10 +561,12 @@ export class Editor {
     const more = (cat, what) => chip('Mehr …', `${what} aus der Sound-Bibliothek anhören und aussuchen`, () => this.onBrowse(cat));
     group('Bass', [...synths('bass'), more('bass', 'Weitere Bässe')]);
     group('Synth', [...synths('synth'), more('synth', 'Weitere Synths')]);
+    group('Instrument', [...synths('inst'), chip('Gitarre, Geige, Trompete …', 'Gitarren, Streicher, Bläser, Glocken und andere echte Instrumente in der Sound-Bibliothek anhören und aussuchen', () => this.onBrowse('inst'))]);
     group('Drums', [
       ...INSTRUMENTS.filter((x) => !x.sample && !b.instruments.includes(x.id))
         .map((x) => chip(x.name, x.tip + ' Klicken: als Zeile ins Drum-Raster nehmen', () => this.add(x.id))),
       more('kick', 'Weitere Kicks, Snares, Claps und Hi-Hats'),
+      chip('Percussion …', 'Congas, Toms, Cowbell, Gong und mehr aus der Sound-Bibliothek anhören und aussuchen', () => this.onBrowse('perc')),
     ]);
 
     // Eigene Sounds: aus der Bibliothek (oder schon im Song) oder eine neue Datei.
@@ -1726,7 +1728,7 @@ export class Editor {
         ? `nur ${chord ? 'die Töne' : synth ? 'der Ton' : 'der Schlag'} auf ${posText(step / STEPS_PER_BEAT)}, zusätzlich zur ganzen Spur`
         : `ganze Spur in diesem Baustein. Nur ein ${synth ? 'Ton' : 'Schlag'}: in der Leiste anklicken`,
       before: single ? b.tunes[id] : undefined,
-      isFile: !!this.sound.sampleBuffers[src.id],
+      isFile: !!(this.sound.sampleBuffers[src.id] || DRUM_BY_ID[src.id]?.take),
       buffers: this.sound.sampleBuffers,
       get, set,
       listen: (always) => this._listenTuned(always),

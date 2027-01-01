@@ -8,22 +8,29 @@
 
 import { AAAH, SINGERS_AH, SINGERS_UH, REAL_DRUMS, cleanParams } from './kits.js';
 
-// Fächer der Bibliothek. Bass und Synth haben pro Klangfarbe eine eigene Farbe.
+// Fächer der Bibliothek. Bass, Synth und Instrumente haben pro Klangfarbe eine eigene Farbe.
 export const CATEGORIES = [
   { id: 'kick',  name: 'Kicks', color: '#ff6b85' },
   { id: 'snare', name: 'Snares', color: '#f78c6b' },
   { id: 'clap',  name: 'Claps', color: '#f15bb5' },
   { id: 'hat',   name: 'Hi-Hats & Becken', color: '#06d6a0' },
+  { id: 'perc',  name: 'Percussion', color: '#e29578' },
   { id: 'bass',  name: 'Bässe' },
   { id: 'synth', name: 'Synths' },
+  { id: 'inst',  name: 'Instrumente' },
 ];
 
-// Zwischenüberschriften im Fach „Synths“. Jeder Synth steht mit group in einer davon.
+// Zwischenüberschriften in den Fächern „Synths“ und „Instrumente“. Jeder Synth und jedes Instrument steht mit group in einer davon.
 export const SYNTH_GROUPS = [
   { id: 'melody', name: 'Melodien' },
   { id: 'chord',  name: 'Stabs & Akkorde' },
   { id: 'long',   name: 'Lange Töne' },
   { id: 'fx',     name: 'Effekte & Krach' },
+  { id: 'keys',    name: 'Tasten' },
+  { id: 'guitar',  name: 'Gitarren & Gezupftes' },
+  { id: 'strings', name: 'Streicher' },
+  { id: 'winds',   name: 'Bläser' },
+  { id: 'bells',   name: 'Glocken & Schlagwerk' },
 ];
 
 // peak und decay: Form in der Mini-Vorschau, wie in instruments.js.
@@ -111,6 +118,28 @@ export const DRUM_VARIANTS = [
     kit: 'hat', params: cleanParams('hat', REAL_DRUMS.hat_openclassic) },
   { id: 'hat_openlong', cat: 'hat', name: 'Lange offene Hat', tip: 'Metallisch und lang, zieht sich bis zur nächsten geschlossenen.', peak: 0.5, decay: 8.5,
     kit: 'hat', params: cleanParams('hat', REAL_DRUMS.hat_openlong) },
+
+  // take: eine echte Aufnahme, siehe takes.js.
+  { id: 'perc_conga_hi', cat: 'perc', take: 'conga_hi', name: 'Conga hoch', tip: 'Mit der Hand geschlagen, hell und trocken. Zusammen mit der tiefen wird daraus ein Groove.', peak: 0.6, decay: 3 },
+  { id: 'perc_conga_lo', cat: 'perc', take: 'conga_lo', name: 'Conga tief', tip: 'Runder Bauch, gut zwischen den Kicks.', peak: 0.6, decay: 4 },
+  { id: 'perc_bongo_hi', cat: 'perc', take: 'bongo_hi', name: 'Bongo hoch', tip: 'Klein, hell und schnell. Viele leise Schläge machen den Beat lebendig.', peak: 0.55, decay: 2 },
+  { id: 'perc_bongo_lo', cat: 'perc', take: 'bongo_lo', name: 'Bongo tief', tip: 'Die größere der beiden. Im Wechsel mit der hohen spielen.', peak: 0.55, decay: 2.5 },
+  { id: 'perc_tom_hi', cat: 'perc', take: 'tom_hi', name: 'Tom hoch', tip: 'Trommel aus dem Schlagzeug. Für Wirbel und Übergänge.', peak: 0.8, decay: 5 },
+  { id: 'perc_tom_lo', cat: 'perc', take: 'tom_lo', name: 'Tom tief', tip: 'Dunkler und dicker. Am Ende vom Wirbel.', peak: 0.85, decay: 6 },
+  { id: 'perc_frame', cat: 'perc', take: 'frame', name: 'Rahmentrommel', tip: 'Große flache Trommel, wummert dumpf nach. Klingt nach Ritual.', peak: 0.8, decay: 8 },
+  { id: 'perc_darbuka', cat: 'perc', take: 'darbuka', name: 'Darbuka', tip: 'Bechertrommel aus Nordafrika und dem Nahen Osten, mit klarem „Dum“.', peak: 0.7, decay: 4 },
+  { id: 'perc_cajon', cat: 'perc', take: 'cajon', name: 'Cajon', tip: 'Holzkiste, auf der man sitzt. Trocken und erdig.', peak: 0.8, decay: 2 },
+  { id: 'perc_cowbell', cat: 'perc', take: 'cowbell', name: 'Cowbell', tip: 'Kuhglocke. Mehr davon schadet nie.', peak: 0.6, decay: 2.5 },
+  { id: 'perc_agogo', cat: 'perc', take: 'agogo', name: 'Agogo', tip: 'Kleine Doppelglocke aus dem Samba, hell und schneidend.', peak: 0.5, decay: 2.5 },
+  { id: 'perc_claves', cat: 'perc', take: 'claves', name: 'Claves', tip: 'Zwei Hölzer, ein hartes „Tack“. Setzt sich überall durch.', peak: 0.5, decay: 1.2 },
+  { id: 'perc_wood', cat: 'perc', take: 'wood', name: 'Woodblock', tip: 'Hohler Holzklotz. Gut für kleine Zwischenschläge.', peak: 0.5, decay: 1 },
+  { id: 'perc_tamb', cat: 'perc', take: 'tamb', name: 'Tamburin', tip: 'Schellenkranz. Auf Beat 2 und 4 über den Clap legen.', peak: 0.45, decay: 3 },
+  { id: 'perc_triangle', cat: 'perc', take: 'triangle', name: 'Triangel', tip: 'Fein und lang. Macht oben Glanz, ohne zu stören.', peak: 0.35, decay: 16 },
+  { id: 'perc_gong', cat: 'perc', take: 'gong', name: 'Gong', tip: 'Riesig, schwillt an und klingt fünf Sekunden. Einmal auf den ersten Schlag vom Drop.', peak: 0.8, decay: 30 },
+  { id: 'perc_anvil', cat: 'perc', take: 'anvil', name: 'Amboss', tip: 'Hammer auf Eisen. Für Industrial, statt der Snare.', peak: 0.8, decay: 3 },
+  { id: 'perc_vibraslap', cat: 'perc', take: 'vibraslap', name: 'Vibraslap', tip: 'Klappert wie ein Gebiss. Als Gag vor einer Pause.', peak: 0.45, decay: 14 },
+  { id: 'perc_ratchet', cat: 'perc', take: 'ratchet', name: 'Ratsche', tip: 'Schnarrt wie beim Karneval. Kurz vor dem nächsten Teil.', peak: 0.5, decay: 5 },
+  { id: 'perc_bells', cat: 'perc', take: 'bells', name: 'Schellen', tip: 'Schlittenglöckchen. Durchgehend im Achtel-Takt, und es schneit.', peak: 0.45, decay: 8 },
 ];
 
 // osc: [Wellenform, Tonhöhe mal, Verstimmung, Lautstärke]. drive: Härte. lp: Filter von, bis, in Sekunden, q: wie sehr er pfeift.
@@ -182,3 +211,46 @@ export const SYNTH_VARIANTS = [
   { id: 'syn_metal', type: 'synth', group: 'fx', name: 'Metall', color: '#b8c0cc', root: 220, tip: 'Schlag auf ein Stahlrohr in der Fabrik. Kurz, schief und verzerrt, für Industrial.',
     engine: 'synth', params: { osc: [['sine', 1, 0, 0.6], ['sine', 2.76, 0, 0.45], ['sine', 5.4, 0, 0.25]], fm: [1.41, 5, 0.3], drive: 6, decay: 0.11, lp: [9000, 2500, 0.3], q: 1, attack: 0.001, release: 0.08, gain: 0.42 } },
 ];
+
+// Echte Instrumente, gespielt aus Aufnahmen (take, siehe takes.js). Bedient werden sie wie ein Bass oder Synth (type),
+// in der Bibliothek haben sie ein eigenes Fach (cat).
+export const PLAYED_INSTRUMENTS = [
+  { id: 'ins_epiano', cat: 'inst', type: 'synth', group: 'keys', take: 'epiano', name: 'E-Piano', color: '#8fa8ff', root: 220, tip: 'Weich und glockig, wie aus den Achtzigern. Für ruhige Melodien und Akkorde im Break.' },
+  { id: 'ins_orgel', cat: 'inst', type: 'synth', group: 'keys', take: 'orgel', name: 'Kirchenorgel', color: '#a06bd6', root: 220, tip: 'Groß und düster. Lange Töne im Intro, dann die Kick dazu.' },
+  { id: 'ins_cembalo', cat: 'inst', type: 'synth', group: 'keys', take: 'cembalo', name: 'Cembalo', color: '#e6b8ff', root: 220, tip: 'Altmodisches Zupfklavier, hell und rasselnd. Schnelle Melodien klingen damit sofort nach Gruselschloss.' },
+  { id: 'ins_gitarre', cat: 'inst', type: 'synth', group: 'guitar', take: 'gitarre', name: 'Gitarre', color: '#e0b070', root: 220, tip: 'Gezupfte Saiten, warm und nah. Für kleine Melodien im Break.' },
+  { id: 'ins_egitarre', cat: 'inst', type: 'synth', group: 'guitar', take: 'egitarre', name: 'E-Gitarre', color: '#f7b58a', root: 220, tip: 'Sauberer, heller Ton ohne Verzerrung. Im Labor oder mit Effekten wird sie schmutzig.' },
+  { id: 'ins_zerrgitarre', cat: 'inst', type: 'synth', group: 'guitar', take: 'zerrgitarre', name: 'Zerr-Gitarre', color: '#ff5a36', root: 220, tip: 'Voll aufgedreht wie im Metal. Tief und kurz über der Kick, für Industrial und Gabber.' },
+  { id: 'ins_ebass', cat: 'inst', type: 'bass', group: 'guitar', take: 'ebass', name: 'E-Bass', color: '#d9773f', root: 55, tip: 'Gezupfter Bass mit Saitenklang. Läuft gut zwischen den Kicks.' },
+  { id: 'ins_banjo', cat: 'inst', type: 'synth', group: 'guitar', take: 'banjo', name: 'Banjo', color: '#ffcf7a', root: 220, tip: 'Kurz und blechern. Schnelle Töne hintereinander, für Quatsch und Hillbilly-Techno.' },
+  { id: 'ins_harfe', cat: 'inst', type: 'synth', group: 'guitar', take: 'harfe', name: 'Harfe', color: '#d8b894', root: 220, tip: 'Perlt und klingt nach. Viele Töne von unten nach oben machen einen Märchen-Übergang.' },
+  { id: 'ins_zither', cat: 'inst', type: 'synth', group: 'guitar', take: 'zither', name: 'Dan Tranh', color: '#e8d27a', root: 220, tip: 'Zither aus Vietnam, hell und drahtig. Klingt weit weg und geheimnisvoll.' },
+  { id: 'ins_geige', cat: 'inst', type: 'synth', group: 'strings', take: 'geige', name: 'Geige', color: '#ff7f8e', root: 220, tip: 'Eine einzelne Geige, gestrichen. Lange Töne oder eine traurige Melodie.' },
+  { id: 'ins_cello', cat: 'inst', type: 'synth', group: 'strings', take: 'cello', name: 'Celli', color: '#c75c6a', root: 220, tip: 'Mehrere Celli zusammen, tief und dunkel. Gut unter einem Break.' },
+  { id: 'ins_streicher', cat: 'inst', type: 'synth', group: 'strings', take: 'streicher', name: 'Streicher', color: '#ff9eb0', root: 220, tip: 'Ein ganzes Orchester-Register, von tief bis hoch. Lange Akkorde wie im Film.' },
+  { id: 'ins_pizzicato', cat: 'inst', type: 'synth', group: 'strings', take: 'pizzicato', name: 'Streicher gezupft', color: '#ffc4cc', root: 220, tip: 'Kurz mit den Fingern gezupft. Hüpft leise durch eine Melodie.' },
+  { id: 'ins_kontrabass', cat: 'inst', type: 'bass', group: 'strings', take: 'kontrabass', name: 'Kontrabass', color: '#a8485a', root: 55, tip: 'Großer Holzbass, gezupft. Rund und weich, wie im Jazz.' },
+  { id: 'ins_trompete', cat: 'inst', type: 'synth', group: 'winds', take: 'trompete', name: 'Trompete', color: '#ffd23f', root: 220, tip: 'Strahlend und laut. Für Fanfaren vor dem Drop.' },
+  { id: 'ins_posaune', cat: 'inst', type: 'synth', group: 'winds', take: 'posaune', name: 'Posaune', color: '#e0a100', root: 220, tip: 'Breit und kräftig, eine Etage unter der Trompete. Kurze tiefe Töne drücken.' },
+  { id: 'ins_horn', cat: 'inst', type: 'synth', group: 'winds', take: 'horn', name: 'Horn', color: '#c9b458', root: 220, tip: 'Rund und edel, wie in Filmmusik. Lange Töne in der Mitte.' },
+  { id: 'ins_tuba', cat: 'inst', type: 'bass', group: 'winds', take: 'tuba', name: 'Tuba', color: '#9c8a3c', root: 55, tip: 'Der dicke Blechbass. Kurze Töne im Wechsel zur Kick, und es wird ein Umzug.' },
+  { id: 'ins_saxophon', cat: 'inst', type: 'synth', group: 'winds', take: 'saxophon', name: 'Saxophon', color: '#e8a838', root: 220, tip: 'Rau und gefühlvoll. Für eine Melodie, die sich in den Vordergrund drängt.' },
+  { id: 'ins_klarinette', cat: 'inst', type: 'synth', group: 'winds', take: 'klarinette', name: 'Klarinette', color: '#7fc8a9', root: 220, tip: 'Weich und hohl. Tief dunkel, oben klar.' },
+  { id: 'ins_oboe', cat: 'inst', type: 'synth', group: 'winds', take: 'oboe', name: 'Oboe', color: '#5fb58c', root: 220, tip: 'Näselnd wie beim Schlangenbeschwörer. Schön über einem dunklen Pad.' },
+  { id: 'ins_fagott', cat: 'inst', type: 'synth', group: 'winds', take: 'fagott', name: 'Fagott', color: '#4a9474', root: 220, tip: 'Tief und knarzig, ein bisschen albern. Für schleichende Melodien.' },
+  { id: 'ins_floete', cat: 'inst', type: 'synth', group: 'winds', take: 'floete', name: 'Querflöte', color: '#b0e8a8', root: 220, tip: 'Luftig und hell. Einzelne lange Töne oder schnelles Trillern.' },
+  { id: 'ins_okarina', cat: 'inst', type: 'synth', group: 'winds', take: 'okarina', name: 'Okarina', color: '#c8f2e0', root: 220, tip: 'Kleine Tonflöte, rund und einsam. Klingt nach Videospiel.' },
+  { id: 'ins_mundharmonika', cat: 'inst', type: 'synth', group: 'winds', take: 'mundharmonika', name: 'Mundharmonika', color: '#8ecae6', root: 220, tip: 'Wie im Western. Lange Töne mit viel Hall.' },
+  { id: 'ins_didgeridoo', cat: 'inst', type: 'bass', group: 'winds', take: 'didgeridoo', name: 'Didgeridoo', color: '#8a6f4e', root: 55, tip: 'Brummt tief und lebendig. Ein einziger langer Ton unter dem Beat reicht.' },
+  { id: 'ins_marimba', cat: 'inst', type: 'synth', group: 'bells', take: 'marimba', name: 'Marimba', color: '#9ad36a', root: 220, tip: 'Warmes Holz, weich angeschlagen. Kleine Muster, die sich ständig wiederholen.' },
+  { id: 'ins_xylophon', cat: 'inst', type: 'synth', group: 'bells', take: 'xylophon', name: 'Xylophon', color: '#e3ff8f', root: 220, tip: 'Hartes, helles Holz. Kurz und klappernd, wie tanzende Skelette.' },
+  { id: 'ins_vibraphon', cat: 'inst', type: 'synth', group: 'bells', take: 'vibraphon', name: 'Vibraphon', color: '#7ad7d0', root: 220, tip: 'Metallplatten, weich und schwebend. Für ruhige Stellen.' },
+  { id: 'ins_glockenspiel', cat: 'inst', type: 'synth', group: 'bells', take: 'glockenspiel', name: 'Glockenspiel', color: '#d6f5ff', root: 220, tip: 'Winzig und glitzernd. Ein paar hohe Töne über der Melodie.' },
+  { id: 'ins_roehrenglocken', cat: 'inst', type: 'synth', group: 'bells', take: 'roehrenglocken', name: 'Röhrenglocken', color: '#6f8fa6', root: 220, tip: 'Kirchturm um Mitternacht. Ein Schlag am Anfang vom Drop genügt.' },
+  { id: 'ins_steeldrum', cat: 'inst', type: 'synth', group: 'bells', take: 'steeldrum', name: 'Steel Drum', color: '#4fd1ff', root: 220, tip: 'Karibik aus dem Ölfass. Macht jede Melodie nach Sommer.' },
+  { id: 'ins_kalimba', cat: 'inst', type: 'synth', group: 'bells', take: 'kalimba', name: 'Kalimba', color: '#b6e3a1', root: 220, tip: 'Metallzungen, mit dem Daumen gezupft. Zart und etwas schief, die Aufnahme ist aus Tansania.' },
+  { id: 'ins_pauke', cat: 'inst', type: 'synth', group: 'bells', take: 'pauke', name: 'Pauke', color: '#b07d62', root: 220, tip: 'Tiefe Orchestertrommel mit Ton. Einzelne Schläge oder ein Wirbel vor dem Drop.' },
+];
+
+// Lassen sich die Aufnahmen nicht laden (offline), springt je nach Gruppe ein berechneter Synth ein.
+export const SPARE_SYNTHS = { keys: 'syn_piano', guitar: 'syn_pluck', strings: 'syn_supersaw', winds: 'syn_organ', bells: 'syn_bell' };
