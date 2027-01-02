@@ -3015,6 +3015,40 @@ export const CHECKS = {
     }
   },
 
+  '808 und 909 gibt es als kurze und als offene Hi-Hat, die klanglich zusammenpassen': async (page) => {
+    const pairs = await page.evaluate(async () => {
+      const { DRUM_BY_ID } = await import('./js/instruments.js');
+      const { Sound } = await import('./js/sounds.js');
+      const { measureSound } = await import('./js/measure.js');
+      const RATE = 44100;
+      const render = async (...hits) => {
+        const s = new Sound();
+        s.setupDry(new OfflineAudioContext(1, RATE, RATE));
+        s.out.connect(s.ctx.destination);
+        for (const [id, t] of hits) s.play(id, t);
+        return (await s.ctx.startRendering()).getChannelData(0);
+      };
+      const level = (d, from, to) => Math.sqrt(d.slice(from * RATE, to * RATE).reduce((sum, v) => sum + v * v, 0) / ((to - from) * RATE));
+      const of = async (id) => {
+        const d = await render([id, 0]);
+        return { id, group: DRUM_BY_ID[id].group, start: level(d, 0, 0.03), ...measureSound(d, RATE) };
+      };
+      const out = [];
+      for (const [closed, open] of [['hat_808', 'hat_open808'], ['hat_909', 'hat_open909']]) {
+        out.push({ closed: await of(closed), open: await of(open),
+          alone: level(await render([open, 0]), 0.2, 0.27), choked: level(await render([open, 0], [closed, 0.1]), 0.2, 0.27) });
+      }
+      return out;
+    });
+    for (const p of pairs) {
+      const show = JSON.stringify(p);
+      assert.deepEqual([p.closed.group, p.open.group], ['closed', 'open'], show);
+      assert.ok(p.open.seconds > p.closed.seconds * 2.5, `kein Unterschied in der Länge: ${show}`);
+      assert.ok(p.closed.start > p.open.start * 0.6 && p.closed.start < p.open.start * 1.7, `nicht gleich laut: ${show}`);
+      assert.ok(p.choked < p.alone / 3, `die kurze schneidet die offene nicht ab: ${show}`);
+    }
+  },
+
   'Offene Hi-Hat ausklingen lassen: bei neuen an, in alten Songs aus, Schalter unter „Edit“': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
     await press(page, 'Hi-Hats', '#sound-tabs');
