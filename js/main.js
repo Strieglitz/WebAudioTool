@@ -2527,8 +2527,19 @@ function runPlayhead(head, duration) {
 // Wellenform eines eingebauten oder angepassten Sounds: einmal berechnen und merken.
 const waves = new Map();
 function soundWave(id) {
-  if (!waves.has(id)) waves.set(id, Sound.wave(id, undefined, sound.sampleBuffers));
+  if (!waves.has(id)) {
+    const make = () => Sound.wave(id, undefined, sound.sampleBuffers);
+    waves.set(id, sourceOf(id).kit || DRUM_BY_ID[id]?.kit || SYNTH_BY_ID[id]?.kit ? inTurn(make) : make());
+  }
   return waves.get(id);
+}
+
+// Sounds aus dem Baukasten rechnet die Seite selbst aus. Alle auf einmal würden sie spürbar anhalten, deshalb einer nach dem anderen mit Luft dazwischen.
+let lastTurn = Promise.resolve();
+function inTurn(make) {
+  const mine = lastTurn.then(() => new Promise((done) => setTimeout(done))).then(make);
+  lastTurn = mine.catch(() => {});
+  return mine;
 }
 
 async function loadOwnWave(meta) {
