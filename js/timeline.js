@@ -18,11 +18,16 @@ import { CURVE_FX, curveAt, fxValue } from './live-fx.js';
 import { LANE_H, laneEffect, laneOpen, lanePoints, movedPoint, paintedCurve, removePoint, setTrackCurve, usedFx } from './track-fx.js';
 import { badgesOf, cutOf, edgeOf, placeBeats, pullEdge, pullFill, speedOf, startEdge, startFill, twinOf, volumeOf } from './placement.js';
 
-const RULER_H = 50;       // Höhe von Abschnitten + Takt-Lineal
+const RULER_H = 54;       // Höhe von Abschnitten + Lineal, in style.css steht sie bei .head-spacer noch einmal
 const START_COLOR = '#7ee0a1'; // Startpunkt fürs Abspielen
 const END_COLOR = '#5b6478';   // Ende vom Song
-const FLAG_H = 16;       // Fähnchen „Start“ im Lineal
 const SECTION_H = 24;    // Streifen ganz oben mit Intro, Aufbau, Drop …
+const TIME_H = 16;       // Lineal, obere Zeile: Minuten und Sekunden
+const BAR_Y = SECTION_H + TIME_H; // untere Zeile: Takte, kleiner. Hier hängen auch die Fähnchen, damit die Zeit frei bleibt
+const FLAG_H = RULER_H - BAR_Y;   // Fähnchen „Start“ und „Ende“
+// Abstand der Zeiten im Lineal in Sekunden, und wie fein die Striche dazwischen sind.
+const TIME_STEPS = [[0.1, 0.1], [0.2, 0.1], [0.5, 0.1], [1, 0.5], [2, 1], [5, 1], [10, 5], [15, 5], [30, 10], [60, 10], [120, 60], [300, 60], [600, 60]];
+const TIME_PX = 64;      // so weit liegen zwei Zeiten mindestens auseinander
 const EDGE_PX = 7;       // so breit ist der Rand eines Abschnitts zum Anfassen
 const SNAP_PX = 6;       // so nah springt ein gezogener Rand auf ganze Bausteine
 const CUT_PX = 60;       // ab dieser Breite kann man auch mitten in einer Reihe den linken Rand anfassen
@@ -1200,9 +1205,9 @@ export class Timeline {
     ctx.textBaseline = 'middle';
     const fw = Math.ceil(ctx.measureText('Start').width) + 10;
     const fx = cx + fw > this.width ? cx - fw : cx; // am rechten Rand nach links
-    ctx.fillRect(fx, SECTION_H, fw, FLAG_H);
+    ctx.fillRect(fx, BAR_Y, fw, FLAG_H);
     ctx.fillStyle = '#10121a';
-    ctx.fillText('Start', fx + 5, SECTION_H + FLAG_H / 2 + 0.5);
+    ctx.fillText('Start', fx + 5, BAR_Y + FLAG_H / 2 + 0.5);
     if (this.playBeat != null) {
       const x = Math.round(this._x(this.playBeat)) + 0.5;
       ctx.fillStyle = '#ffffff';
@@ -1414,29 +1419,50 @@ export class Timeline {
       ctx.fillRect(x0, RULER_H - 3, x1 - x0, 3);
     }
 
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textBaseline = 'top';
+    this._drawTimes();
+    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textBaseline = 'middle';
     const first = Math.floor(this.startBeat / minor) * minor;
     const last = this.startBeat + this.visibleBeats;
     for (let b = first; b <= last; b += minor) {
       const x = Math.round(this._x(b)) + 0.5;
       const isLabel = Math.abs(b / label - Math.round(b / label)) < 1e-6;
       ctx.fillStyle = isLabel ? '#8a93a8' : '#3a4052';
-      ctx.fillRect(x - 0.5, RULER_H - (isLabel ? 10 : 5), 1, isLabel ? 10 : 5);
+      ctx.fillRect(x - 0.5, RULER_H - (isLabel ? 10 : 4), 1, isLabel ? 10 : 4);
       if (isLabel) {
-        ctx.fillStyle = '#c7cddb';
-        ctx.fillText(barLabel(b), x + 3, SECTION_H + 5);
+        ctx.fillText(barLabel(b), x + 3, BAR_Y + FLAG_H / 2);
       }
     }
     const end = Math.round(this._x(this.endBeat));
     if (end < w) {
       ctx.font = '600 11px system-ui, sans-serif';
       ctx.fillStyle = END_COLOR;
-      ctx.fillRect(end, SECTION_H, Math.ceil(ctx.measureText('Ende').width) + 10, FLAG_H);
+      ctx.fillRect(end, BAR_Y, Math.ceil(ctx.measureText('Ende').width) + 10, FLAG_H);
       ctx.fillStyle = '#ffffff';
-      ctx.fillText('Ende', end + 5, SECTION_H + 3);
+      ctx.fillText('Ende', end + 5, BAR_Y + FLAG_H / 2 + 0.5);
     }
     ctx.restore();
+  }
+
+  // Obere Zeile im Lineal: runde Zeiten, groß. Sie liegen meist neben den Takt-Strichen, wo genau, hängt vom Tempo ab.
+  _drawTimes() {
+    const { ctx } = this;
+    const beatsPerSec = this.song.tempo / 60, pxPerSec = this.pxPerBeat * beatsPerSec;
+    const [label, minor] = TIME_STEPS.find(([s]) => s * pxPerSec >= TIME_PX) || TIME_STEPS.at(-1);
+    const every = Math.round(label / minor);
+    const last = (this.startBeat + this.visibleBeats) / beatsPerSec / minor;
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    // Eine Zeit weiter links anfangen: Ihre Zahl kann noch ins Bild ragen.
+    for (let i = Math.max(0, Math.floor(this.startBeat / beatsPerSec / minor) - every); i <= last; i++) {
+      const x = Math.round(this._x(i * minor * beatsPerSec));
+      const isLabel = i % every === 0;
+      ctx.fillStyle = isLabel ? '#8a93a8' : '#3a4052';
+      ctx.fillRect(x, SECTION_H, 1, isLabel ? TIME_H - 2 : 4);
+      if (!isLabel) continue;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(timeLabel(i * minor, label), x + 4, SECTION_H + TIME_H / 2 + 0.5);
+    }
   }
 
   // Gerade nicht zu hören: stumme Ebene, oder eine andere läuft allein (solo).
@@ -1663,6 +1689,12 @@ export class Timeline {
 }
 
 // ---------- Hilfsfunktionen ----------
+
+// 75 -> „1:15“. Liegen die Zeiten enger als eine Sekunde, mit Zehnteln: „1:15,5“.
+function timeLabel(sec, step) {
+  const tenths = Math.round(sec * 10), whole = Math.floor(tenths / 10);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}${step < 1 ? `,${tenths % 10}` : ''}`;
+}
 
 function barLabel(beat) {
   const bar = Math.floor(beat / BEATS_PER_BAR) + 1;

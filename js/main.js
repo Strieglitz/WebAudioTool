@@ -734,10 +734,6 @@ const editor = new Editor({
   useCount: () => timeline.useCount,
   onAddSample: (file) => uploadFiles([file], true),
   onUseSound: (id) => useSound(id),
-  onBrowse: (cat) => {
-    setSoundTab(cat);
-    soundSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  },
   onSelectParts: () => timeline.clearSelection(), // ausgewählt ist immer nur an einer Stelle etwas, sonst wäre unklar, was die Tasten meinen
   onInstruments: () => soundsChanged(),
   onRenameSample: (id, name) => renameSound(id, name),
@@ -747,7 +743,6 @@ const editor = new Editor({
     openSound(meta);
   },
   onLab: (id) => openLab(`baustein:${id}`),
-  onRecord: () => openRecorder(),
   onLayout: () => along.layout(),
   onShare: shareBaustein,
   prints, onChain: syncPrints,
@@ -811,7 +806,7 @@ async function uploadFiles(files, toSong) {
     try {
       const meta = await uploadSound(f);
       done.push(meta.name);
-      if (toSong) { addSampleSound(song, { ...meta }); editor.add(meta.id, false); }
+      if (toSong) { addSampleSound(song, { ...meta }); editor.add(meta.id); }
     } catch (err) {
       soundsChanged();
       note(err.message);
@@ -849,7 +844,7 @@ function useSound(id) {
   if (editor.id) {
     const text = `✓ „${meta.name}" ist jetzt im Baustein „${editor.baustein.name}".`;
     editor.sampleNote(text);
-    editor.add(id, false);
+    editor.add(id);
     soundNote(text);
   } else {
     soundsChanged();
