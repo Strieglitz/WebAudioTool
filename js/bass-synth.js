@@ -23,7 +23,7 @@ export function renderBass(p, rate, pitch = 1, stretch = 1, dur = 0.5, pace = 1)
 // Wie beim Synth: Lautstärke am Grundton messen, damit alle Bässe gleich laut sind und ihre Töne zusammenpassen.
 const levels = new Map();
 function levelOf(p, rate) {
-  const key = JSON.stringify([p.shape, p.fat, p.len, p.sub, p.punch, p.bright, p.acid, p.swell, p.wobble, p.speed, p.drive, p.bite, p.fold, rate]);
+  const key = JSON.stringify([p.shape, p.fat, p.len, p.sub, p.punch, p.bright, p.acid, p.swell, p.wobble, p.speed, p.drive, p.bite, p.fold, p.metal, rate]);
   if (!levels.has(key)) {
     const { data } = tone(p, rate, 1, 1, 0.25);
     if (levels.size > 100) levels.clear();
@@ -42,7 +42,7 @@ function tone(p, rate, pitch, stretch, dur, pace = 1) {
   const n = Math.ceil(seconds * rate), fine = rate * OVER;
   const data = new Float32Array(n), subOut = new Float32Array(n);
 
-  const wobble = p.wobble / 100, acid = p.acid / 100, punch = p.punch / 100, fat = p.fat / 100, fold = p.fold / 100;
+  const wobble = p.wobble / 100, acid = p.acid / 100, punch = p.punch / 100, fat = p.fat / 100, fold = p.fold / 100, metal = p.metal / 100;
   const swell = p.swell / 100, bite = p.bite / 100, sub = p.sub / 100;
   const base = 90 * Math.pow(100, p.bright / 100) * Math.sqrt(pitch);
   const cutAt = (t) => Math.min(fine * 0.2, base * Math.pow(2,
@@ -88,6 +88,11 @@ function tone(p, rate, pitch, stretch, dur, pace = 1) {
         }
       }
       x += (w * voices[v][1]) / power;
+    }
+    // Metall: ein Ton, der vom eigenen dritten Oberton durchgeschüttelt wird. Am Anfang stark, danach ruhiger, wie eine angeschlagene Saite.
+    if (metal) {
+      const turn = TWO_PI * phases[0];
+      x += metal * (1.1 * Math.sin(turn + (1 + 4 * Math.exp(-t / (0.12 * pace))) * metal * Math.sin(3 * turn)) - x);
     }
     if (fold) x = foldWave(x, fold);
     // Zwei Tiefpässe hintereinander. Der erste pfeift, wenn „Zwitschern“ aufgedreht ist.

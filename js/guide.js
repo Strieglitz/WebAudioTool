@@ -260,7 +260,8 @@ const SECTIONS = [
     { name: 'Sound-Bibliothek', rows: [
       ['Kicks, Snares, Claps …', 'Unter „Sounds“ gibt es von jeder Sorte mehrere Varianten'],
       ['Instrumente', 'Gitarren, Streicher, Bläser, Orgel, Glocken und mehr, alles echte Aufnahmen. Du setzt sie wie einen Synth: für einen Akkord mehrere Töne übereinander. Beim Veröffentlichen musst du niemanden nennen. Beim ersten Anhören lädt das Instrument einen Moment'],
-      ['Percussion', 'Congas, Bongos, Toms, Cowbell, Gong, Amboss und mehr. Sie kommen als Zeile ins Drum-Raster'],
+      ['Hi-Hats & Becken', 'Sortiert nach kurzen, offenen, abgehackten und Becken. Die abgehackten brechen plötzlich ab, die Stotter-Sounds zerfallen in schnelle Stücke'],
+      ['Percussion', 'Oben tiefe Trommeln wie Taiko, Floor-Tom und Ölfass, darunter Congas, Bongos, Cowbell, Gong, Amboss und mehr. Sie kommen als Zeile ins Drum-Raster'],
       ['Synths', 'Sortiert nach Melodien, Stabs & Akkorden, langen Tönen und Effekten. Eine Glocke braucht nur einen kurzen Ton, ein Pad einen langen'],
       ['Klick auf eine Karte', 'Anhören'],
       ['„✓ 12× im Song“ auf der Karte', 'So oft kommt der Sound im ganzen Song dran. „0×“: Er gehört zum Song, ist aber nirgends gesetzt'],
@@ -268,8 +269,8 @@ const SECTIONS = [
       ['Karte auf den offenen Baustein ziehen', 'Nimmt den Sound als Zeile hinein'],
       ['„＋ Hinzufügen“ → „Mehr …“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
-    { name: 'Kick, Clap, Snare, Hi-Hat, Bass und Synth selbst bauen', rows: [
-      ['Sounds → Kicks, Snares, Claps, Hi-Hats, Bässe oder Synths → „… selbst bauen“', 'Öffnet den Baukasten'],
+    { name: 'Kick, Clap, Snare, Hi-Hat, Trommel, Bass und Synth selbst bauen', rows: [
+      ['Sounds → Kicks, Snares, Claps, Hi-Hats, Percussion, Bässe oder Synths → „… selbst bauen“', 'Öffnet den Baukasten'],
       ['„Klassisch“ und „Hart“', 'Fertige Startpunkte. Such dir den, der am nächsten dran ist'],
       ['„Varianten“', 'Abwandlungen vom Sound zum Durchklicken. Die beste anklicken, davon neue holen, bis es passt. Mit ‹ › blätterst du durch die Runden'],
       ['„Mehr Regler“', 'Seltenere Regler, z. B. Zerhacken und Krach für Industrial'],
@@ -280,6 +281,9 @@ const SECTIONS = [
       ['„Dreck-Länge“ bei der Kick', 'Wie lange die Verzerrung bleibt. Schnarrt eine lange Kick hinten, zieh den Regler nach links: der Anschlag bleibt hart, der Rest wird sauber'],
       ['„Halten“ bei der Kick', 'So lange bleibt sie voll laut, erst danach wird sie leiser. Macht eine saubere Kick druckvoll, ganz ohne Verzerrung'],
       ['„Klick-Höhe“ und „Klick-Länge“ bei der Kick', 'Nach links wird der Klick ein hohles „Tok“ statt eines Zischens. Zum Ausprobieren: Startpunkt „Bounce“'],
+      ['„Abgehackt“, „Stottern“ und „Anschwellen“ bei der Hi-Hat', 'Plötzlich abbrechen, in Stücke zerhacken, oder wie ein Becken rückwärts immer lauter werden. Startpunkte: „Abgehackt“, „Stottern“, „Rückwärts“'],
+      ['Trommel-Baukasten', 'Steht unter „Percussion“. Baut tiefe Trommeln, vom Herzschlag bis zum Ölfass. „Material“ bestimmt, ob Fell, Holz oder Blech mitklingt'],
+      ['„Bauch“ beim Clap, „Doppelschlag“ bei der Snare, „Metall“ beim Bass', 'Ein tiefer Schlag unter dem Clap, zwei Stöcke kurz nacheinander, und ein kalter Ton wie von einer Stahlsaite'],
       ['Punkte im Bild ziehen', 'Nur bei Kicks: Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
       ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],
       ['Weißer Punkt „Fade-out“', 'Erscheint, sobald das Ende abgeschnitten ist. Knackt es am Schnitt, zieh ihn ein Stück nach links: der Sound wird dann kurz davor leiser. Doppelklick: ohne Fade'],

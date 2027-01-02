@@ -2,7 +2,7 @@ import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, dele
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isFileNote, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
-import { CATEGORIES, SYNTH_GROUPS } from './library.js';
+import { CATEGORIES, SOUND_GROUPS } from './library.js';
 import { soundSort } from './sound-sort.js';
 import { boxSelect } from './box-select.js';
 import { MIXES_CHANGED, changeMix, listMixes, mixStripes, removeMix, writeMixes } from './chain-mixes.js';
@@ -2893,14 +2893,14 @@ function renderSounds() {
   }
   const { color } = CATEGORIES.find((c) => c.id === soundTab);
   const defs = inTab(soundTab);
-  const sorted = defs.some((d) => d.group) ? SYNTH_GROUPS.flatMap((g) => defs.filter((d) => d.group === g.id)) : defs;
+  const sorted = defs.some((d) => d.group) ? SOUND_GROUPS.flatMap((g) => defs.filter((d) => d.group === g.id)) : defs;
   let group;
   for (const def of sorted) {
     if (def.group !== group) {
       group = def.group;
       const head = document.createElement('h3');
       head.className = 'sound-group';
-      head.textContent = SYNTH_GROUPS.find((g) => g.id === group).name;
+      head.textContent = SOUND_GROUPS.find((g) => g.id === group).name;
       soundList.appendChild(head);
     }
     const { card, title, foot } = soundCard({

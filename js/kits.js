@@ -1,4 +1,4 @@
-// Baukästen: Sounds, die man aus Zutaten selbst baut. Es gibt einen für Kicks, Claps, Snares, Hi-Hats, Bässe und Synths.
+// Baukästen: Sounds, die man aus Zutaten selbst baut. Es gibt einen für Kicks, Claps, Snares, Hi-Hats, Trommeln, Bässe und Synths.
 // Ein gebauter Sound besteht nur aus Regler-Werten (params) und dem Baukasten, aus dem er kommt (kit).
 // Er wird in einem Rutsch ausgerechnet (render) und dann wie eine Klang-Datei abgespielt.
 //
@@ -12,6 +12,7 @@
 import { renderBass } from './bass-synth.js';
 import { renderClap } from './clap-synth.js';
 import { fadeCurve } from './dsp.js';
+import { renderDrum } from './drum-synth.js';
 import { renderHat } from './hat-synth.js';
 import { CLICK_BRIGHT, DIRT_ALL, renderKick } from './kick-synth.js';
 import { renderNote } from './note-synth.js';
@@ -79,7 +80,7 @@ export const KITS = {
         { key: 'start', name: 'Starthöhe', tip: 'Weit oben: knallt und zappt. Weit unten: weich.', min: 80, max: 1600, step: 1, unit: 'Hz', log: true },
         { key: 'fall', name: 'Fallzeit', tip: 'Kurz: trockener Punch. Lang: „Piuu“.', min: 15, max: 250, step: 1, unit: 'ms', log: true },
         { key: 'tone', name: 'Tiefe', tip: 'Wo der Ton landet. Links wummert, rechts drückt.', min: 35, max: 120, step: 1, unit: 'Hz' },
-        { key: 'len', name: 'Länge', tip: 'Kurz lässt Platz für den Bass, lang macht Druck.', min: 80, max: 600, step: 5, unit: 'ms' },
+        { key: 'len', name: 'Länge', tip: 'Kurz lässt Platz für den Bass, lang macht Druck. Ganz rechts wie eine 808.', min: 80, max: 1200, step: 5, unit: 'ms' },
         { key: 'hold', name: 'Halten', tip: 'So lange bleibt sie voll laut. Macht Druck ohne Dreck.', min: 0, max: 90, step: 1, unit: '%', def: 0, rare: true },
       ] },
       { id: 'click', name: 'Klick', color: '#ffe14d', tip: 'Das kurze „Tk“ ganz am Anfang.', off: { click: 0 }, knobs: [
@@ -104,6 +105,7 @@ export const KITS = {
       { name: 'Techno', params: { start: 260, fall: 70, tone: 50, len: 330, click: 40, drive: 22, bite: 0, bright: 70, rumble: 0 } },
       { name: 'Deep', params: { start: 140, fall: 90, tone: 44, len: 420, click: 8, drive: 6, bite: 0, bright: 45, rumble: 0 } },
       { name: 'Rumble', params: { start: 380, fall: 70, tone: 48, len: 230, click: 45, drive: 40, bite: 10, bright: 55, rumble: 70 } },
+      { name: '808', params: { start: 130, fall: 45, tone: 46, len: 950, hold: 15, click: 12, drive: 6, bite: 0, bright: 40, rumble: 0 } },
       { name: 'Warm', params: REAL_DRUMS.kick_warm },
       { name: 'Bounce', hard: true, params: { start: 305, fall: 220, tone: 50, len: 340, hold: 50, click: 95, clickHz: 950, clickLen: 6, drive: 5, bite: 0, bright: 65, rumble: 0 } },
       { name: 'Hardtech', hard: true, params: { start: 900, fall: 80, tone: 60, len: 260, click: 50, drive: 55, bite: 25, bright: 75, rumble: 0 } },
@@ -134,6 +136,7 @@ export const KITS = {
         { key: 'gap', name: 'Abstand', tip: 'Links alle fast gleichzeitig, rechts hört man es rattern.', min: 4, max: 16, step: 0.5, unit: 'ms' },
         { key: 'tone', name: 'Dunkel / hell', tip: 'Links hohle, große Hände, rechts ein heller Knall.', min: 600, max: 3200, step: 10, unit: 'Hz', log: true },
         { key: 'len', name: 'Ausklang', tip: 'Links trocken, rechts zischt der letzte Schlag kurz nach.', min: 40, max: 220, step: 5, unit: 'ms' },
+        { key: 'body', name: 'Bauch', tip: 'Ein tiefer Schlag darunter. Macht aus dem Clap halb eine Snare.', min: 0, max: 100, step: 1, unit: '%', def: 0, rare: true },
       ] },
       { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Kratzt und beißt, für Hardtech.', off: { drive: 0 }, knobs: [
         { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, rechts wie durch einen kaputten Lautsprecher.', min: 0, max: 100, step: 1, unit: '%' },
@@ -148,6 +151,7 @@ export const KITS = {
       { name: 'Crowd', params: { hands: 6, gap: 6, tone: 1500, len: 100, drive: 10, room: 55 } },
       { name: 'Big', params: { hands: 3, gap: 11, tone: 850, len: 120, drive: 15, room: 85 } },
       { name: 'Schnips', params: { hands: 1, gap: 6, tone: 2500, len: 55, drive: 0, room: 35 } },
+      { name: 'Bauch', params: { hands: 3, gap: 9, tone: 1000, len: 120, body: 70, drive: 5, room: 20 } },
       { name: 'Warm', params: REAL_DRUMS.clap_warm },
       { name: 'Hall', params: REAL_DRUMS.clap_hall },
       { name: 'Hardtech', hard: true, params: { hands: 3, gap: 10, tone: 1500, len: 130, drive: 65, room: 15 } },
@@ -177,8 +181,9 @@ export const KITS = {
         { key: 'zap', name: 'Peng', tip: 'Der Ton fällt von oben herunter, wie ein Laser.', min: 0, max: 100, step: 1, unit: '%' },
         { key: 'metal', name: 'Blech', tip: 'Scheppert wie ein Schlag auf ein Ölfass.', min: 0, max: 100, step: 1, unit: '%', more: true, def: 0 },
       ] },
-      { id: 'snap', name: 'Knack', color: '#7ee0a1', tip: 'Der Stock ganz am Anfang.', off: { snap: 0 }, knobs: [
+      { id: 'snap', name: 'Knack', color: '#7ee0a1', tip: 'Der Stock ganz am Anfang.', off: { snap: 0, flam: 0 }, knobs: [
         { key: 'snap', name: 'Stärke', tip: 'Mehr Knack setzt sich gegen harte Kicks durch.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'flam', name: 'Doppelschlag', tip: 'Zwei Stöcke kurz nacheinander. Links nur einer, rechts hört man beide.', min: 0, max: 60, step: 1, unit: 'ms', def: 0, rare: true },
       ] },
       { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht sie breit und böse.', off: { drive: 0 }, knobs: [
         { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, rechts Hardcore.', min: 0, max: 100, step: 1, unit: '%' },
@@ -193,6 +198,7 @@ export const KITS = {
       { name: 'Fat', params: { len: 240, bright: 35, tone: 85, pitch: 140, zap: 30, snap: 20, drive: 35 } },
       { name: 'Noise', params: { len: 360, bright: 85, tone: 8, pitch: 200, zap: 0, snap: 10, drive: 0 } },
       { name: 'Rimshot', params: { len: 35, bright: 80, tone: 90, pitch: 780, zap: 20, snap: 60, drive: 25 } },
+      { name: 'Doppelschlag', params: { len: 150, bright: 50, tone: 60, pitch: 200, zap: 12, snap: 40, flam: 28, drive: 10 } },
       { name: 'Warm', params: REAL_DRUMS.snare_warm },
       { name: 'Zap', hard: true, params: { len: 130, bright: 55, tone: 90, pitch: 170, zap: 95, snap: 20, drive: 30 } },
       { name: 'Hardcore', hard: true, params: { len: 230, bright: 55, tone: 75, pitch: 210, zap: 50, snap: 60, drive: 85 } },
@@ -215,8 +221,11 @@ export const KITS = {
     loop: { alone: OFFBEATS, beat: OFFBEATS, with: [['kick', BEATS, 1], ['clap', BACKBEATS, 0.7]], withText: 'Kick und Clap' },
     groups: [
       { id: 'body', name: 'Zischen', color: '#06d6a0', tip: 'Das „Tss“. Hier stellst du auch die Länge ein.', knobs: [
-        { key: 'len', name: 'Länge', tip: 'Links tickt sie, Mitte offen, rechts ein Becken. Kurze schneiden offene ab.', min: 15, max: 1500, step: 1, unit: 'ms', log: true },
+        { key: 'len', name: 'Länge', tip: 'Links tickt sie, Mitte offen, rechts ein Becken. Kurze schneiden offene ab.', min: 15, max: 2500, step: 1, unit: 'ms', log: true },
         { key: 'bright', name: 'Dumpf / hell', tip: 'Links rau und dunkel, rechts fein und spitz.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'cut', name: 'Abgehackt', tip: 'Links klingt sie aus, rechts bleibt sie laut und bricht plötzlich ab.', min: 0, max: 100, step: 1, unit: '%', def: 0, rare: true },
+        { key: 'chop', name: 'Stottern', tip: 'Zerhackt sie in so viele Stücke. Lange Sounds vertragen mehr.', min: 1, max: 8, step: 1, unit: '×', def: 1, rare: true },
+        { key: 'swell', name: 'Anschwellen', tip: 'Rechts wird sie immer lauter und reißt dann ab, wie ein Becken rückwärts.', min: 0, max: 100, step: 1, unit: '%', def: 0, rare: true },
       ] },
       { id: 'metal', name: 'Blech', color: '#ffb84d', tip: 'Schiefe Töne, die zusammen nach Metall klingen.', off: { metal: 0 }, knobs: [
         { key: 'metal', name: 'Stärke', tip: 'Links nur Zischen, rechts nur Metall.', min: 0, max: 100, step: 1, unit: '%' },
@@ -246,12 +255,61 @@ export const KITS = {
       { name: 'Crisp', params: REAL_DRUMS.hat_crisp },
       { name: 'Classic offen', params: REAL_DRUMS.hat_openclassic },
       { name: 'Lang offen', params: REAL_DRUMS.hat_openlong },
+      { name: 'Abgehackt', params: { len: 140, bright: 65, metal: 40, pitch: 48, cut: 100, tick: 15, drive: 0, room: 0 } },
+      { name: 'Rückwärts', params: { len: 800, bright: 50, metal: 32, pitch: 61, swell: 100, tick: 0, drive: 5, room: 0 } },
+      { name: 'Stottern', params: { len: 200, bright: 65, metal: 35, pitch: 50, cut: 85, chop: 4, tick: 20, drive: 10, room: 0 } },
       { name: 'Hardtech', hard: true, params: { len: 60, bright: 75, metal: 50, pitch: 60, tick: 60, drive: 50, room: 0 } },
       { name: 'Gabber', hard: true, params: { len: 260, bright: 55, metal: 35, pitch: 50, tick: 40, drive: 75, room: 0 } },
       { name: 'Schranz', hard: true, params: { len: 130, bright: 30, metal: 60, pitch: 36, tick: 30, drive: 60, room: 25 } },
       { name: 'Blech', hard: true, params: { len: 180, bright: 25, metal: 100, pitch: 95, broken: 60, tick: 50, drive: 35, room: 20 } },
       { name: 'Fabrik', hard: true, params: { len: 240, bright: 15, metal: 95, pitch: 30, broken: 100, tick: 60, drive: 80, room: 80 } },
       { name: 'Industrial', hard: true, params: { len: 90, bright: 35, metal: 70, pitch: 42, broken: 70, tick: 50, drive: 90, crush: 65, room: 45 } },
+    ],
+  },
+  drum: {
+    name: 'Trommel',
+    myName: 'Meine Trommel',
+    cat: 'perc',
+    render: renderDrum,
+    view: 900,
+    fit: true,
+    peak: 0.85,
+    loop: { alone: [0, 3, 6, 10, 12], beat: [2, 3, 6, 10, 11, 14], with: [['kick', BEATS, 1], ['openhat', OFFBEATS, 0.4]], withText: 'Kick und Hi-Hat' },
+    groups: [
+      { id: 'skin', name: 'Fell', color: '#e29578', tip: 'Der tiefe Ton der Trommel.', knobs: [
+        { key: 'pitch', name: 'Tonhöhe', tip: 'Links eine riesige Trommel, rechts eine kleine.', min: 40, max: 400, step: 1, unit: 'Hz', log: true },
+        { key: 'len', name: 'Länge', tip: 'Links trocken, rechts dröhnt sie lange nach.', min: 60, max: 2000, step: 5, unit: 'ms', log: true },
+        { key: 'drop', name: 'Absinken', tip: 'Der Ton fällt nach dem Schlag herunter. Rechts fast wie eine Kick.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'fall', name: 'Fallzeit', tip: 'Braucht Absinken. Links ein kurzer Knall, rechts hört man ihn rutschen.', min: 10, max: 400, step: 1, unit: 'ms', log: true, needs: 'drop' },
+      ] },
+      { id: 'shell', name: 'Material', color: '#4cc9f0', tip: 'Was außer dem Fell noch mitklingt.', off: { shell: 0 }, knobs: [
+        { key: 'shell', name: 'Stärke', tip: 'Links nur der reine Ton, rechts klingt alles mit.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'tin', name: 'Fell / Blech', tip: 'Braucht Stärke. Links Fell, Mitte Holz, rechts ein Ölfass.', min: 0, max: 100, step: 1, unit: '%', needs: 'shell' },
+      ] },
+      { id: 'hit', name: 'Schlag', color: '#ffe14d', tip: 'Womit du draufhaust.', off: { hit: 0 }, knobs: [
+        { key: 'hit', name: 'Stärke', tip: 'Links weich angetippt, rechts voll draufgehauen.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'hitHz', name: 'Dumpf / hell', tip: 'Braucht Stärke. Links ein Fuß auf dem Boden, rechts ein Stock.', min: 150, max: 8000, step: 10, unit: 'Hz', log: true, needs: 'hit' },
+        { key: 'hitLen', name: 'Schlag-Länge', tip: 'Braucht Stärke. Links ein Tick, rechts rumpelt es nach.', min: 5, max: 900, step: 1, unit: 'ms', log: true, needs: 'hit' },
+      ] },
+      { id: 'dirt', name: 'Dreck', color: '#b48cff', tip: 'Verzerrung. Macht sie dick und böse.', off: { drive: 0 }, knobs: [
+        { key: 'drive', name: 'Verzerrung', tip: 'Links sauber, rechts Industrial.', min: 0, max: 100, step: 1, unit: '%' },
+      ] },
+      { id: 'room', name: 'Raum', color: '#4aa8ff', tip: 'Dunkler Hall dahinter.', off: { room: 0 }, knobs: [
+        { key: 'room', name: 'Stärke', tip: 'Links direkt am Ohr, rechts in einer Höhle.', min: 0, max: 100, step: 1, unit: '%' },
+      ] },
+    ],
+    presets: [
+      { name: 'Floor-Tom', params: { pitch: 78, len: 550, drop: 18, fall: 70, shell: 55, tin: 0, hit: 45, hitHz: 2500, hitLen: 30, drive: 12, room: 10 } },
+      { name: 'Taiko', params: { pitch: 60, len: 950, drop: 14, fall: 110, shell: 75, tin: 5, hit: 70, hitHz: 1100, hitLen: 60, drive: 25, room: 50 } },
+      { name: 'Tribal', params: { pitch: 98, len: 280, drop: 22, fall: 45, shell: 55, tin: 10, hit: 50, hitHz: 1700, hitLen: 20, drive: 30, room: 0 } },
+      { name: '808-Tom', params: { pitch: 80, len: 700, drop: 18, fall: 230, shell: 0, tin: 0, hit: 12, hitHz: 1000, hitLen: 50, drive: 0, room: 0 } },
+      { name: 'Log-Drum', params: { pitch: 88, len: 450, drop: 45, fall: 28, shell: 40, tin: 45, hit: 20, hitHz: 2600, hitLen: 10, drive: 35, room: 0 } },
+      { name: 'Surdo', params: { pitch: 68, len: 650, drop: 7, fall: 60, shell: 20, tin: 0, hit: 30, hitHz: 600, hitLen: 45, drive: 0, room: 0 } },
+      { name: 'Holzkiste', params: { pitch: 190, len: 150, drop: 10, fall: 15, shell: 80, tin: 55, hit: 45, hitHz: 2800, hitLen: 10, drive: 15, room: 0 } },
+      { name: 'Ölfass', hard: true, params: { pitch: 92, len: 650, drop: 5, fall: 30, shell: 100, tin: 100, hit: 60, hitHz: 3800, hitLen: 20, drive: 30, room: 25 } },
+      { name: 'Stampfer', hard: true, params: { pitch: 56, len: 240, drop: 40, fall: 35, shell: 35, tin: 40, hit: 100, hitHz: 420, hitLen: 100, drive: 25, room: 20 } },
+      { name: 'Donner', hard: true, params: { pitch: 46, len: 1700, drop: 22, fall: 130, shell: 45, tin: 0, hit: 90, hitHz: 260, hitLen: 900, drive: 40, room: 60 } },
+      { name: 'Industrial', hard: true, params: { pitch: 70, len: 420, drop: 30, fall: 60, shell: 90, tin: 80, hit: 80, hitHz: 2500, hitLen: 60, drive: 95, room: 70 } },
     ],
   },
   bass: {
@@ -269,6 +327,7 @@ export const KITS = {
         { key: 'fat', name: 'Breit', tip: 'Schiefe Töne dazu, die gegeneinander schweben.', min: 0, max: 100, step: 1, unit: '%' },
         { key: 'len', name: 'Länge', tip: 'Links kurz und hüpfend, rechts so lang wie der Ton im Raster.', min: 60, max: 2000, step: 10, unit: 'ms', log: true, top: 'gehalten' },
         { key: 'punch', name: 'Schlag', tip: 'Fällt am Anfang von oben herunter, wie eine Kick.', min: 0, max: 100, step: 1, unit: '%' },
+        { key: 'metal', name: 'Metall', tip: 'Wird kalt und drahtig, wie eine angeschlagene Stahlsaite.', min: 0, max: 100, step: 1, unit: '%', def: 0, rare: true },
       ] },
       { id: 'sub', name: 'Druck', color: '#4aa8ff', tip: 'Sauberer, tiefer Ton darunter. Den spürt man im Bauch.', off: { sub: 0 }, knobs: [
         { key: 'sub', name: 'Stärke', tip: 'Hört man nur auf großen Boxen oder Kopfhörern.', min: 0, max: 100, step: 1, unit: '%' },
@@ -294,6 +353,7 @@ export const KITS = {
       { name: 'Reese', params: { shape: 100, fat: 95, len: 2000, punch: 0, sub: 50, bright: 45, acid: 0, swell: 0, wobble: 0, drive: 25, bite: 0 } },
       { name: 'Acid', params: { shape: 100, fat: 0, len: 450, punch: 0, sub: 20, bright: 35, acid: 85, swell: 0, wobble: 0, drive: 40, bite: 0 } },
       { name: 'Donk', params: { shape: 25, fat: 0, len: 180, punch: 75, sub: 30, bright: 45, acid: 35, swell: 0, wobble: 0, drive: 25, bite: 0 } },
+      { name: 'Metall', params: { shape: 0, fat: 0, len: 900, punch: 10, metal: 85, sub: 40, bright: 62, acid: 15, swell: 0, wobble: 0, drive: 20, bite: 0 } },
       { name: 'Hardtech', hard: true, params: { shape: 90, fat: 25, len: 260, punch: 45, sub: 65, bright: 50, acid: 40, swell: 0, wobble: 0, drive: 55, bite: 20 } },
       { name: 'Hard', hard: true, params: { shape: 100, fat: 35, len: 2000, punch: 80, sub: 75, bright: 60, acid: 15, swell: 0, wobble: 0, drive: 85, bite: 40 } },
       { name: 'Reverse', hard: true, params: { shape: 85, fat: 30, len: 2000, punch: 0, sub: 60, bright: 55, acid: 0, swell: 95, wobble: 0, drive: 75, bite: 30 } },

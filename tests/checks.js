@@ -2254,7 +2254,7 @@ export const CHECKS = {
   },
 
   'Baukästen klingen und speichern': async (page) => {
-    for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths']) {
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Percussion', 'Bässe', 'Synths']) {
       await press(page, tab, '#sound-tabs');
       await press(page, 'selbst bauen', '#sound-list');
       await hears(page, `Baukasten ${tab}`, () => page.click('.kit-once'));
@@ -2277,7 +2277,7 @@ export const CHECKS = {
     const value = (sel) => page.$eval(sel, (el) => Number(el.getAttribute('aria-valuenow')));
     const hidden = () => page.$eval('.kit-fade', (el) => getComputedStyle(el).display === 'none');
     const END = '.kit-grip.end', FADE = '.kit-fade';
-    for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths']) {
+    for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Percussion', 'Bässe', 'Synths']) {
       await press(page, tab, '#sound-tabs');
       await press(page, 'selbst bauen', '#sound-list');
       assert.ok(await hidden(), `${tab}: Punkt ohne Schnitt`);
@@ -2405,7 +2405,7 @@ export const CHECKS = {
   },
 
   // Je Sound-Art ein eigener Test, alle zusammen dauern länger als erlaubt.
-  ...Object.fromEntries(['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths'].map((tab) => [`Jeder Startpunkt im Baukasten ist zu hören: ${tab}`, async (page) => {
+  ...Object.fromEntries(['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Percussion', 'Bässe', 'Synths'].map((tab) => [`Jeder Startpunkt im Baukasten ist zu hören: ${tab}`, async (page) => {
     const silent = [];
     await press(page, tab, '#sound-tabs');
     await press(page, 'selbst bauen', '#sound-list');
@@ -2752,6 +2752,48 @@ export const CHECKS = {
     assert.ok(Object.values(song.bausteine).some((b) => b.instruments.includes('perc_cowbell')), 'liegt nicht im Song');
   },
 
+  'Neue Sounds: abgehackte brechen hart ab, Stottern hat Lücken, es gibt tiefe Trommeln, und die neuen Regler ändern alte Sounds nicht': async (page) => {
+    const { ends, gaps, swell, deep, idle, missing } = await page.evaluate(async () => {
+      const { KITS, cleanParams, renderKit } = await import('./js/kits.js');
+      const { DRUMS, DRUM_BY_ID, SYNTHS } = await import('./js/instruments.js');
+      const { SOUND_GROUPS, CATEGORIES } = await import('./js/library.js');
+      const { measureSound } = await import('./js/measure.js');
+      const RATE = 44100;
+      const of = (id) => renderKit(DRUM_BY_ID[id].kit, DRUM_BY_ID[id].params, RATE).data;
+      const level = (d, from, to) => Math.sqrt(d.slice(from * d.length, to * d.length).reduce((sum, v) => sum + v * v, 0) / ((to - from) * d.length));
+      // Wie laut ist das letzte Stück gegenüber dem ersten Viertel?
+      const ends = Object.fromEntries(['hat_cut', 'hat_cutopen', 'hat_cutdirty', 'hat_openclassic'].map((id) => { const d = of(id); return [id, level(d, 0.85, 0.97) / level(d, 0.1, 0.25)]; }));
+      const st = of('hat_stutter'), rev = of('hat_reverse');
+      const gaps = [0, 1, 2, 3].map((k) => level(st, (k + 0.65) / 4, (k + 0.95) / 4) / level(st, (k + 0.1) / 4, (k + 0.45) / 4));
+      const deep = DRUMS.filter((d) => d.group === 'low').map((d) => { const m = measureSound(of(d.id), RATE); return [d.id, m.hz, m.loud]; });
+      // Jeder neue Regler ganz aufgedreht ändert den Sound.
+      const idle = [['hat', 'cut'], ['hat', 'chop'], ['hat', 'swell'], ['clap', 'body'], ['snare', 'flam'], ['bass', 'metal'], ...KITS.drum.groups.flatMap((g) => g.knobs.map((k) => ['drum', k.key]))].filter(([kit, key]) => {
+        const k = KITS[kit].groups.flatMap((g) => g.knobs).find((x) => x.key === key), p = cleanParams(kit, kit === 'drum' ? KITS.drum.presets[0].params : undefined);
+        const a = renderKit(kit, p, RATE, 1, 1, 0.3).data, b = renderKit(kit, { ...p, [key]: k.max }, RATE, 1, 1, 0.3).data;
+        return a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 0.001);
+      });
+      // In Fächern mit Überschriften braucht jeder Sound eine, sonst fehlt seine Karte.
+      const all = [...DRUMS, ...SYNTHS.filter((s) => !s.custom)], missing = [];
+      for (const c of CATEGORIES) {
+        const mine = all.filter((s) => (s.cat || s.type) === c.id);
+        if (mine.some((s) => s.group)) missing.push(...mine.filter((s) => !SOUND_GROUPS.some((g) => g.id === s.group)).map((s) => s.id));
+      }
+      return { ends, gaps, swell: level(rev, 0.8, 0.98) / level(rev, 0, 0.2), deep, idle, missing };
+    });
+    const show = JSON.stringify({ ends, gaps, swell, deep });
+    assert.ok(ends.hat_cut > 0.7 && ends.hat_cutopen > 0.5 && ends.hat_cutdirty > 0.7 && ends.hat_openclassic < 0.1, `brechen nicht hart ab: ${show}`);
+    assert.ok(gaps.every((g) => g < 0.05), `keine Lücken: ${show}`);
+    assert.ok(swell > 5, `schwillt nicht an: ${show}`);
+    assert.ok(deep.length >= 10 && deep.every(([, hz, loud]) => hz < 200 && loud > -18 && loud < -9), `nicht tief oder falsch laut: ${show}`);
+    assert.ok(deep.filter(([, hz]) => hz < 90).length >= 6, `zu wenige richtig tiefe: ${show}`);
+    assert.deepEqual(idle, [], 'diese Regler tun nichts');
+    assert.deepEqual(missing, [], 'ohne Überschrift, also nicht zu sehen');
+    await press(page, 'Percussion', '#sound-tabs');
+    await hears(page, 'Taiko', () => page.click('#sound-list [data-id="perc_taiko"] .card-title'));
+    await press(page, 'Hi-Hats', '#sound-tabs');
+    await hears(page, 'Stotter-Hat', () => page.click('#sound-list [data-id="hat_stutter"] .card-title'));
+  },
+
   'Selbst gebaute Hi-Hats: jeder Regler wirkt, so laut wie die eingebauten, kurze schneiden offene ab': async (page) => {
     const { idle, levels, builtin, open, choked, cymbal } = await page.evaluate(async () => {
       const { KITS, cleanParams, knobsOf, renderKit } = await import('./js/kits.js');
@@ -2774,7 +2816,8 @@ export const CHECKS = {
       const levels = {}, builtin = {};
       for (const p of KITS.hat.presets) {
         registerCustom({ id: `my_${p.name}`, kit: 'hat', params: cleanParams('hat', p.params) });
-        levels[p.name] = level(await render([[`my_${p.name}`, 0.5]]), 0.5, 0.56);
+        const at = p.params.swell ? 0.5 + p.params.len / 1000 - 0.065 : 0.5; // wer anschwillt, ist erst am Ende laut
+        levels[p.name] = level(await render([[`my_${p.name}`, 0.5]]), at, at + 0.06);
       }
       for (const id of ['hat', 'openhat', 'hat_tight', 'hat_noise', 'hat_dirty', 'hat_shaker', 'hat_open909', 'hat_ride', 'hat_crash']) builtin[id] = level(await render([[id, 0.5]]), 0.5, 0.56);
       const rest = async (...hits) => level(await render(hits), 0.66, 0.72);
@@ -2959,14 +3002,15 @@ export const CHECKS = {
     assert.ok(own[0] < own[1] * 0.6, `als eigener Sound lässt sie sich nicht kürzen: ${show}`);
   },
 
-  'Varianten anhören, nehmen und weiter abwandeln': async (page) => {
+  // Zwei Tests, damit jeder in seine Zeit passt.
+  ...Object.fromEntries([['Kicks', 'Snares', 'Claps', 'Hi-Hats'], ['Percussion', 'Bässe', 'Synths']].map((tabs) => [`Varianten anhören, nehmen und weiter abwandeln: ${tabs.join(', ')}`, async (page) => {
     const knobs = () => page.$$eval('.kit-knob output', (all) => all.map((o) => o.textContent).join());
     const round = (n) => page.waitForFunction((t) => document.querySelector('.kit-round').textContent === t
       && !document.querySelector('.kit-vary').classList.contains('busy'), {}, `Runde ${n}`);
-    for (const tab of ['Kicks', 'Snares', 'Claps', 'Hi-Hats', 'Bässe', 'Synths']) {
+    for (const tab of tabs) {
       await press(page, tab, '#sound-tabs');
       await press(page, 'selbst bauen', '#sound-list');
-      if (tab === 'Kicks') await page.click('.kit-vary-btn'); // bleibt danach für alle Baukästen offen
+      if (tab === tabs[0]) await page.click('.kit-vary-btn'); // bleibt danach für alle Baukästen offen
       await round(1);
       assert.equal((await page.$$('.kit-tile')).length, 9, `${tab}: es fehlen Varianten`);
       const start = await knobs();
@@ -2986,7 +3030,7 @@ export const CHECKS = {
       assert.equal(await knobs(), start);
       await page.click('.kit-close');
     }
-  },
+  }])),
 
   'Fertige Töne am rechten Rand länger und kürzer ziehen': async (page) => {
     await synthBaustein(page, 'Sub-Bass');

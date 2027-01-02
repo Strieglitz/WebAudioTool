@@ -10,7 +10,7 @@ export function renderSnare(p, rate, pitch = 1, stretch = 1) {
   const len = (p.len / 1000) * stretch;
   const drumLen = 0.05 * stretch + len * 0.6; // das Fell klingt mit dem Rauschen mit, aber nie ewig
   const hallLen = HALL_LEN * stretch;
-  const seconds = Math.max(len, p.tone || p.metal ? drumLen : 0, p.room ? hallLen : 0, 0.02);
+  const seconds = Math.max(len, p.tone || p.metal ? drumLen : 0, p.room ? hallLen : 0, 0.02) + p.flam / 1000;
   const n = Math.ceil(seconds * rate);
   const data = new Float32Array(n), tone = new Float32Array(n), room = new Float32Array(n);
   const noise = seededNoise();
@@ -45,6 +45,10 @@ export function renderSnare(p, rate, pitch = 1, stretch = 1) {
     tone[i] = shape(fell + clang);
     room[i] = shape(air);
   }
+
+  // Doppelschlag: derselbe Schlag noch einmal kurz danach, der erste etwas leiser.
+  const late = Math.round((p.flam / 1000) * rate);
+  if (late) for (const d of [data, tone, room]) for (let i = n - 1; i >= 0; i--) d[i] = 0.55 * d[i] + (i >= late ? d[i - late] : 0);
 
   const fade = Math.min(n, Math.round(0.003 * rate));
   const gain = Math.min(LOUD / loudest(data, rate), 1 / peakOf(data));

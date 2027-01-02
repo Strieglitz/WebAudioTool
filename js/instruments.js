@@ -13,8 +13,8 @@ export const DRUMS = [
   { id: 'gabber',  cat: 'kick', core: true, name: 'Gabber-Kick',   peak: 1.0,  decay: 11, tip: 'Stark verzerrt und lang, typisch für Gabber.' },
   { id: 'clap',    cat: 'clap', core: true, name: 'Clap',          peak: 0.7,  decay: 3, tip: 'Klatschen mit kurzem Nachklang.' },
   { id: 'snare',   cat: 'snare', core: true, name: 'Snare',        peak: 0.65, decay: 3, tip: 'Normale Snare, nicht zu hart.' },
-  { id: 'hat',     cat: 'hat', core: true, name: 'Hi-Hat',         peak: 0.4,  decay: 1.2, tip: 'Kurz und metallisch.' },
-  { id: 'openhat', cat: 'hat', core: true, name: 'Offene Hi-Hat',  peak: 0.5,  decay: 5, tip: 'Klingt nach. Unter „Edit“ kannst du sie von der nächsten geschlossenen abschneiden lassen.' },
+  { id: 'hat',     cat: 'hat', group: 'closed', core: true, name: 'Hi-Hat',         peak: 0.4,  decay: 1.2, tip: 'Kurz und metallisch.' },
+  { id: 'openhat', cat: 'hat', group: 'open', core: true, name: 'Offene Hi-Hat',  peak: 0.5,  decay: 5, tip: 'Klingt nach. Unter „Edit“ kannst du sie von der nächsten geschlossenen abschneiden lassen.' },
   ...DRUM_VARIANTS,
 ].sort((a, b) => DRUM_ORDER.indexOf(a.cat) - DRUM_ORDER.indexOf(b.cat));
 export const DRUM_BY_ID = Object.fromEntries(DRUMS.map((d) => [d.id, d]));
