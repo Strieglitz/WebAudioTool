@@ -1,8 +1,8 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, drumsToNotes, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setChain, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, drumsToNotes, renameSampleSound, colorSampleSound, copyName, COLORS, updateSampleSound, resolveAll, snapOf, setChain, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isFileNote, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
-import { CATEGORIES, SYNTH_GROUPS } from './library.js';
+import { CATEGORIES, SOUND_GROUPS } from './library.js';
 import { soundSort } from './sound-sort.js';
 import { boxSelect } from './box-select.js';
 import { MIXES_CHANGED, changeMix, listMixes, mixStripes, removeMix, writeMixes } from './chain-mixes.js';
@@ -46,7 +46,7 @@ import { History, bindHistory } from './history.js';
 import { Editor, SOUND_DRAG_TYPE, coloredOption } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
-  listLibrary, addToLibrary, markNotes, soundMeta, renameInLibrary, colorInLibrary, removeFromLibrary, moveToFolder, rememberWave, NAME_MAX,
+  listLibrary, addToLibrary, addCopyToLibrary, markNotes, soundMeta, renameInLibrary, colorInLibrary, removeFromLibrary, moveToFolder, rememberWave, NAME_MAX,
 } from './samples.js';
 
 const OWN_COLOR = '#ffd166'; // eigene Sounds, solange sie keine selbst gewählte Farbe haben
@@ -2542,8 +2542,19 @@ function runPlayhead(head, duration) {
 // Wellenform eines eingebauten oder angepassten Sounds: einmal berechnen und merken.
 const waves = new Map();
 function soundWave(id) {
-  if (!waves.has(id)) waves.set(id, Sound.wave(id, undefined, sound.sampleBuffers));
+  if (!waves.has(id)) {
+    const make = () => Sound.wave(id, undefined, sound.sampleBuffers);
+    waves.set(id, sourceOf(id).kit || DRUM_BY_ID[id]?.kit || SYNTH_BY_ID[id]?.kit ? inTurn(make) : make());
+  }
   return waves.get(id);
+}
+
+// Sounds aus dem Baukasten rechnet die Seite selbst aus. Alle auf einmal würden sie spürbar anhalten, deshalb einer nach dem anderen mit Luft dazwischen.
+let lastTurn = Promise.resolve();
+function inTurn(make) {
+  const mine = lastTurn.then(() => new Promise((done) => setTimeout(done))).then(make);
+  lastTurn = mine.catch(() => {});
+  return mine;
 }
 
 async function loadOwnWave(meta) {
@@ -2915,14 +2926,14 @@ function renderSounds() {
   }
   const { color } = CATEGORIES.find((c) => c.id === soundTab);
   const defs = inTab(soundTab);
-  const sorted = defs.some((d) => d.group) ? SYNTH_GROUPS.flatMap((g) => defs.filter((d) => d.group === g.id)) : defs;
+  const sorted = defs.some((d) => d.group) ? SOUND_GROUPS.flatMap((g) => defs.filter((d) => d.group === g.id)) : defs;
   let group;
   for (const def of sorted) {
     if (def.group !== group) {
       group = def.group;
       const head = document.createElement('h3');
       head.className = 'sound-group';
-      head.textContent = SYNTH_GROUPS.find((g) => g.id === group).name;
+      head.textContent = SOUND_GROUPS.find((g) => g.id === group).name;
       soundList.appendChild(head);
     }
     const { card, title, foot } = soundCard({
@@ -3064,7 +3075,15 @@ function ownCard(meta) {
     renderSounds();
     if (editor.id) editor.render();
   });
-  foot.appendChild(del);
+  const dup = document.createElement('button');
+  dup.type = 'button';
+  dup.className = 'card-dup';
+  dup.textContent = '⧉ Duplicate';
+  dup.title = 'Eigenständige Kopie direkt daneben anlegen. Änderungen daran lassen diesen hier, wie er ist';
+  dup.setAttribute('aria-label', `${meta.name} duplizieren`);
+  dup.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
+  dup.addEventListener('click', (e) => { e.stopPropagation(); duplicateSound(meta.id).catch((err) => soundNote(err.message)); });
+  foot.append(dup, del);
   // Mit Strg oder Shift markiert ein Klick, statt abzuspielen.
   card.addEventListener('click', (e) => {
     if (e.target.closest('button, input, select')) return;
@@ -3091,6 +3110,33 @@ function ownCard(meta) {
   title.append(pen);
   title.addEventListener('dblclick', (e) => { e.stopPropagation(); if (!e.target.closest('button')) renameSoundCard(meta.id); });
   return card;
+}
+
+// ⧉ auf der Karte: eigenständige Kopie direkt daneben, mit allem, was am Original einstellbar ist. Der Song bleibt, wie er ist.
+async function duplicateSound(id) {
+  soundList.querySelector('.card-rename')?.blur(); // ein angefangenes Umbenennen erst speichern
+  const from = listLibrary().find((m) => m.id === id);
+  if (!from) return;
+  const copyId = newSampleId();
+  if (!from.base && !from.kit) {
+    const bytes = await getSampleData(id).catch(() => null);
+    if (!bytes) throw new Error(`Die Klang-Datei zu „${from.name}“ fehlt in diesem Browser.`);
+    try { await putSampleData(copyId, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für den Sound.'); }
+  }
+  const own = listLibrary(), used = own.map(ownColor), count = (c) => used.filter((x) => x === c).length;
+  const color = COLORS.filter((c) => c !== ownColor(from)).reduce((best, c) => (count(c) < count(best) ? c : best));
+  const meta = { ...from, id: copyId, name: copyName(from.name, own, NAME_MAX), color };
+  addCopyToLibrary(meta, id);
+  if (ownSeconds.has(id)) ownSeconds.set(copyId, ownSeconds.get(id)); // sonst stünde sie nach Länge sortiert erst hinten
+  knownOwn.add(copyId); // eine Suche bleibt stehen, die Kopie heißt ja fast gleich
+  keepScroll(renderSounds);
+  soundNote(`✓ „${meta.name}“ ist eine eigenständige Kopie von „${from.name}“.`);
+  if (soundTab !== OWN_TAB) return;
+  // Der Name wurde so gekürzt, dass die Suche nicht mehr passt: dann geht der Ordner auf.
+  if (ownBar.filtering && !ownBar.matches(meta.name)) ownFolders.show(ownFolders.folderOf(from) ?? LOOSE);
+  const card = soundList.querySelector(`.sound-card[data-id="${copyId}"]`);
+  card.classList.add('fresh');
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 // Farbauswahl unter dem Farbpunkt einer Karte. Liegt außerhalb der Karten, weil die bei jeder Änderung neu gezeichnet werden.

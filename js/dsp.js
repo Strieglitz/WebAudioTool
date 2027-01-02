@@ -1,4 +1,4 @@
-// Rechen-Helfer für die Klänge der Baukästen (kick-synth.js, clap-synth.js, snare-synth.js, hat-synth.js, note-synth.js, bass-synth.js).
+// Rechen-Helfer für die Klänge der Baukästen (kick-synth.js, clap-synth.js, snare-synth.js, hat-synth.js, drum-synth.js, note-synth.js, bass-synth.js).
 // Gebaute Sounds in Songs hängen davon ab: hier nichts ändern, was den Klang verändert.
 
 // Lautstärke im Fade, x läuft von 0 (Rand) bis 1. Oben und unten rund, damit man keinen Knick hört.
