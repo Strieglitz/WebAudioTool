@@ -15,7 +15,8 @@ export const PITCH_MIN = -24, PITCH_MAX = 48;
 // Schläge stehen über ihren Regler „höher/tiefer“ auf der Tonleiter und kommen deshalb weiter als max. Zusammen mit Spur und Sound höchstens so weit:
 const FAR_MIN = -60, FAR_MAX = 84;
 
-// ring: true = eine offene Hi-Hat klingt aus, geschlossene schneiden sie nicht ab. Fehlt es, ist alles wie immer.
+// ring: true = eine offene Hi-Hat klingt aus, geschlossene schneiden sie nicht ab. false = sie schneiden ab, auch wenn es für die Spur oder den Sound anders gilt.
+// Neue offene Hi-Hats bekommen beim Hinzufügen true (siehe addInstrument). Fehlt es wie in älteren Songs, schneiden geschlossene sie ab.
 
 // Ungültiges und Nullen weglassen. Gibt undefined zurück, wenn nichts verändert ist.
 export function cleanTune(t) {
@@ -25,14 +26,14 @@ export function cleanTune(t) {
     const v = t && Number.isFinite(t[key]) ? Math.round(Math.max(lo, Math.min(hi, t[key])) * 100) / 100 : 0;
     if (v) out[key] = v;
   }
-  if (t?.ring === true) out.ring = true;
+  if (typeof t?.ring === 'boolean') out.ring = t.ring;
   return Object.keys(out).length ? out : undefined;
 }
 
 export function combineTunes(a, b) {
   if (!a || !b) return a || b;
   const sum = Object.fromEntries(TUNE_KNOBS.map(({ key }) => [key, (a[key] || 0) + (b[key] || 0)]));
-  if (a.ring || b.ring) sum.ring = true;
+  sum.ring = b.ring ?? a.ring; // b ist das Genauere, z. B. der einzelne Schlag
   const { max } = TUNE_KNOBS[0], far = [a, b].some((t) => t.far || Math.abs(t.pitch || 0) > max);
   if (!far) sum.pitch = Math.max(-max, Math.min(max, sum.pitch));
   const out = cleanTune(sum);
@@ -43,8 +44,11 @@ export function combineTunes(a, b) {
 // Für alle anderen bleibt es dabei, damit alte Songs genau so klingen wie vorher.
 export const farTune = (t) => (Math.abs(t?.pitch || 0) > TUNE_KNOBS[0].limit ? { ...t, far: true } : t);
 
+// Ist einer der drei Regler verstellt?
+export const isTuned = (t) => TUNE_KNOBS.some(({ key }) => t?.[key]);
+
 // Kurzer Text zum Vergleichen: gleiche Tunes haben denselben, das Original hat ''.
-export const tuneKey = (t) => (t ? TUNE_KNOBS.map(({ key }) => t[key] || 0).join('/') + (t.far ? '/far' : '') + (t.ring ? '/ring' : '') : '');
+export const tuneKey = (t) => (t ? TUNE_KNOBS.map(({ key }) => t[key] || 0).join('/') + (t.far ? '/far' : '') + (t.ring === undefined ? '' : `/ring:${t.ring}`) : '');
 
 export const pitchFactor = (t) => Math.pow(2, (t?.pitch || 0) / 12);
 export const lengthFactor = (t) => Math.pow(3, t?.len || 0);
@@ -59,7 +63,7 @@ export function knobText(key, v) {
 // Kurzbeschreibung für Hinweise, z. B. „höher +3 · länger ×1,5“.
 export function tuneText(t) {
   return [...TUNE_KNOBS.filter(({ key }) => t?.[key]).map((k) => `${t[k.key] > 0 ? k.more : k.less} ${knobText(k.key, t[k.key])}`),
-    ...(t?.ring ? ['Ausklingen lassen'] : [])].join(' · ');
+    ...(t?.ring === undefined ? [] : [t.ring ? 'Ausklingen lassen' : 'nicht ausklingen lassen'])].join(' · ');
 }
 
 // ---------- Gestauchte Töne ----------

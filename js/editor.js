@@ -25,7 +25,7 @@ import { paceText, pointsFor, secondsText, soundBlock } from './sound-block.js';
 import { WHOLE, fxPanel } from './fx-panel.js';
 import { CURVE_FX, VOLUME, blockFx, cleanCurves, fullVolume, fxStripes, fxText, fxValue, paceFx } from './live-fx.js';
 import { resetButton } from './reset-button.js';
-import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, lengthFactor, tuneText } from './tune.js';
+import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, isTuned, lengthFactor, tuneText } from './tune.js';
 import { listLibrary, waveOf } from './samples.js';
 import { byFolder, listFolders } from './sound-folders.js';
 import { NOTE_SEC, Sound } from './sounds.js';
@@ -1302,7 +1302,7 @@ export class Editor {
 
   _paintTuneButton(btn) {
     const t = this.baustein.tunes[btn.dataset.sound];
-    btn.classList.toggle('changed', !!t);
+    btn.classList.toggle('changed', isTuned(t));
     btn.title = 'Sound verändern: höher/tiefer, kürzer/länger, weicher/härter' + (t ? `\nJetzt: ${tuneText(t)}` : '');
   }
 

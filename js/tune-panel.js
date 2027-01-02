@@ -5,7 +5,7 @@ import { isOpenHat, sourceOf } from './instruments.js';
 import { Sound } from './sounds.js';
 import { drawWave } from './preview.js';
 import { resetButton } from './reset-button.js';
-import { PITCH_MIN, PITCH_MAX, TUNE_KNOBS, cleanTune, combineTunes, farTune, knobText } from './tune.js';
+import { PITCH_MIN, PITCH_MAX, TUNE_KNOBS, cleanTune, combineTunes, farTune, isTuned, knobText } from './tune.js';
 
 const WAVE_W = 260, WAVE_H = 56;
 const NAME_MAX = 24;
@@ -85,14 +85,13 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
     return { k, input, val, back };
   });
 
-  // Nur bei offenen Hi-Hats. Gilt es schon für die ganze Spur oder den Sound selbst, lässt es sich hier nicht abschalten.
+  // Nur bei offenen Hi-Hats. given: So ist es für die ganze Spur oder den Sound selbst. Gespeichert wird nur, was davon abweicht.
   const ringBox = $('.tune-ring'), ring = $('.tune-ring input');
   const given = !!sourceOf(id, before).tune?.ring;
-  ring.addEventListener('change', () => { ring.blur(); set(cleanTune({ ...get(), ring: ring.checked })); update(); listen(false); });
+  ring.addEventListener('change', () => { ring.blur(); set(cleanTune({ ...get(), ring: ring.checked === given ? undefined : ring.checked })); update(); listen(false); });
   const paintRing = () => {
     if (isOpenHat(id, all())) ringBox.hidden = false; // einmal da, bleibt es stehen, damit beim Drehen an der Länge nichts springt
-    ring.checked = given || !!get()?.ring;
-    ring.disabled = given;
+    ring.checked = get()?.ring ?? given;
   };
 
   // Vorschlag für den Namen, z. B. „Kick höher härter“, bis man selbst etwas tippt.
@@ -127,8 +126,8 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
       back.show(t?.[k.key]);
     }
     paintRing();
-    $('.tune-reset').disabled = !TUNE_KNOBS.some(({ key }) => t?.[key]);
-    saveBtn.disabled = !all();
+    $('.tune-reset').disabled = !isTuned(t);
+    saveBtn.disabled = !isTuned(all());
     if (!saveName.dataset.typed) saveName.value = suggestion();
     drawWaves();
   }
