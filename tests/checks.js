@@ -8826,11 +8826,13 @@ export const CHECKS = {
       const sample = { id: 'smp_altespad', name: 'Labor-Dark', peak: 0.85, decay: 20, color: '#8080ff', lab: { from: 'Hoover', chain: [] }, edited: 1 };
       await samples.putSampleData(sample.id, new Uint8Array(wav).buffer);
       samples.addToLibrary(sample);
-      const b = { name: 'Alt', color: '#ff4d6d', steps: 16, instruments: ['kick', 'hoover', sample.id], pattern: { kick: [1], [sample.id]: [1, 0, 0, 0, 1] }, notes: [{ s: 8, p: 3, len: 4, sound: 'hoover' }] };
+      const b = { name: 'Alt', color: '#ff4d6d', steps: 16, instruments: ['kick', 'hoover', sample.id], pattern: { kick: [1], [sample.id]: [1, 0, 0, 0, 1] } };
       data.loadSong(data.importSong(JSON.stringify({ tempo: 150, songBars: 64, nextId: 9, sections: [], sounds: [], samples: [sample], tracks: [{ id: 'e1', name: 'Ebene 1' }], clips: [{ track: 'e1', baustein: 'b1', start: 0 }], bausteine: { b1: b } })));
     }, wav);
     await page.reload();
     await page.waitForSelector('#library .card .card-title');
+    // Erst nach dem Umzug klicken, denn dabei werden die Karten neu gezeichnet. Vorher steht dort nur „Drums“.
+    await page.waitForFunction(() => document.querySelector('#library .card').textContent.includes('Drums + Synth'));
     await page.click('#library .card .card-title');
     await page.waitForFunction(() => document.querySelectorAll('.ed-sound').length === 2);
     assert.equal(await page.$$eval('.ed-drums .ed-label', (all) => all.filter((x) => x.textContent.includes('Labor-Dark')).length), 0);
