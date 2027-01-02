@@ -144,6 +144,11 @@ const SECTIONS = [
       ['Klick auf die Zahlen über dem Raster', 'Startpunkt setzen (grüne Linie). Er rastet auf Beats ein, mit `Strg` oder `Alt` auf einzelne Steps. Läuft der Baustein, springt er sofort hin. Am Ende geht es ganz von vorn weiter'],
       ['Klick auf die 1', 'Wieder vom Anfang an hören'],
     ] },
+    { name: 'Einzelne Takte loopen', rows: [
+      ['Takt in der Leiste „⟳ Loop“ anklicken', 'Beim Anhören läuft nur dieser Takt immer wieder. Läuft der Baustein schon, springt er sofort hin. Noch ein Klick oder „Aus“: wieder der ganze Baustein'],
+      ['Über mehrere Takte ziehen', 'Alle zusammen loopen, zum Beispiel 1 bis 5. Oder den ersten anklicken und den letzten mit `Shift`'],
+      ['Klick auf die Zahlen über dem Raster', 'Innerhalb der geloopten Takte springt er nur dorthin. Außerhalb geht der Loop aus'],
+    ] },
     { name: 'Mithören', rows: [
       ['„Mithören“ oben im Baustein', 'Öffnet eine Fläche über dem Baustein. Was darin liegt, läuft beim Anhören im Takt mit. Am Baustein und am Song ändert sich nichts'],
       ['Karte auf die Fläche ziehen', 'Diesen Baustein mithören, auch mehrere. Beim Ziehen erscheint die Fläche von selbst. Oder über „＋ Baustein…“ auswählen'],

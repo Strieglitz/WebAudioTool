@@ -747,6 +747,7 @@ const along = new Along({
   onSilence: (id) => sound.silence(id),
 });
 player.along = (id) => along.audible(id);
+player.bausteinLoop = (id) => editor.loopSteps(id);
 new ResizeObserver(() => along.layout()).observe(editor.root);
 
 // ---------- Eigene Samples ----------
