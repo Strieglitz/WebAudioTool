@@ -40,7 +40,7 @@
 import { EXAMPLE_NAME, exampleSong } from './example-song.js';
 import { REMAKE_NAME, superiorMachine } from './superior-machine.js';
 import { cleanSections } from './sections.js';
-import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, lengthFactor, tuneKey } from './tune.js';
+import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, isTuned, lengthFactor, tuneKey } from './tune.js';
 import { VOLUME, blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
 import { cleanTrackFx } from './track-fx.js';
 import { activeLinks, cleanLab } from './lab-fx.js';
@@ -48,7 +48,7 @@ import { isNewer, listLibrary, soundMeta, waveOf } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
 import { cleanProps, clipProps, cutOf, placeBeats, speedOf, volumeOf } from './placement.js';
-import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, currentSongSounds, isSynth, setSongSounds } from './instruments.js';
+import { INSTRUMENTS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, currentSongSounds, isOpenHat, isSynth, setSongSounds } from './instruments.js';
 
 export const BEATS_PER_BAR = 4;
 export const STEPS_PER_BEAT = 4;
@@ -817,8 +817,16 @@ export function instrumentUses(b, id) {
   return (b.pattern[id] || []).filter((v) => v).length;
 }
 
+// Neue offene Hi-Hats klingen aus. Nur beim Hinzufügen, damit die in gespeicherten Songs bleiben, wie sie sind.
+function ringOut(b, id) {
+  if (isOpenHat(id)) b.tunes = { ...b.tunes, [id]: { ring: true } };
+}
+
 export function addInstrument(b, id) {
-  if (!b.instruments.includes(id)) b.instruments.push(id);
+  if (!b.instruments.includes(id)) {
+    b.instruments.push(id);
+    ringOut(b, id);
+  }
   normalize(b);
 }
 
@@ -958,7 +966,7 @@ const isUsed = (song, id) => song.clips.some((c) => c.baustein === id) || kombiU
 // Wurde am Baustein eines einzelnen Sounds etwas verändert (Name, Volume, Effekte, Klang, Länge)?
 function isTouched(song, b) {
   const { name } = DRUM_BY_ID[b.solo] || SYNTH_BY_ID[b.solo] || song.samples.find((s) => s.id === b.solo) || {};
-  const own = [b.soundVolumes, b.tunes, ...HIT_KEYS.map((key) => b[key])].some((x) => Object.keys(x).length);
+  const own = Object.values(b.tunes).some(isTuned) || [b.soundVolumes, ...HIT_KEYS.map((key) => b[key])].some((x) => Object.keys(x).length);
   return b.name !== name || b.volume !== 1 || !!b.fixed || !!b.fx || !!b.fxCurves || !!b.chain || own || b.notes.some((n) => n.p || n.v != null || n.tune || n.fx || n.fit || n.skip);
 }
 
@@ -977,6 +985,7 @@ export function soundBaustein(song, id, name) {
   Object.assign(b, { name, solo: id, steps, instruments: [id] });
   if (SYNTH_BY_ID[id]) b.notes = [{ s: 0, p: 0, len: steps, sound: id }];
   else b.pattern = { [id]: [1] };
+  ringOut(b, id);
   normalize(b);
   tintSolos(song);
   resolveAll(song);

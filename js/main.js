@@ -1006,7 +1006,7 @@ async function saveTunedSound(id, tune, name) {
   const from = DRUM_BY_ID[src.id] || INSTRUMENTS.find((x) => x.id === id) || { peak: 0.8, decay: 10 };
   const meta = {
     id: newSampleId(), name: name.slice(0, 24), peak: from.peak, decay: from.decay * lengthFactor(DRUM_BY_ID[src.id] ? src.tune : tune),
-    base: DRUM_BY_ID[src.id] || SYNTH_BY_ID[src.id] ? src.id : undefined, tune: cleanTune(src.tune),
+    base: DRUM_BY_ID[src.id] || SYNTH_BY_ID[src.id] ? src.id : undefined, tune: cleanTune({ ...src.tune, ring: undefined }), // ausklingen ist Sache der Spur
     ...(src.kit && { kit: src.kit, params: src.params, edited: Date.now() }),
   };
   if (!meta.base && !meta.kit) {
