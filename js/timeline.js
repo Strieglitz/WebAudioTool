@@ -45,7 +45,7 @@ const GRAB_PX = 11;             // so nah greift man einen Punkt der Kurve
 export const ADD_ROW_H = 30; // Streifen unter der letzten Ebene, links steht dort „+ Ebene“
 
 export class Timeline {
-  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect, onSeekEnd, onSection, onSectionHover, onLane, canCarry, onCarry, onCarryEnd, carryBottom }) {
+  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect, onPick, onSeekEnd, onSection, onSectionHover, onLane, canCarry, onCarry, onCarryEnd, carryBottom }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.minimap = minimap;
@@ -68,6 +68,7 @@ export class Timeline {
     this.onChange = onChange || (() => {});
     this.onPreview = onPreview || (() => {});
     this.onSelect = onSelect || (() => {});
+    this.onPick = onPick || (() => {}); // Clips mit der Maus ausgewählt und losgelassen, anders als onSelect nicht schon beim Drücken
     this.soundEdit = false;     // Sound-Ebene bearbeiten: Nur dann setzen und löschen Klicks dort Schläge
     this.sounds = [];           // Zeilen der Sound-Ebene, siehe updateSounds
     this.hiddenSounds = [];     // ausgeblendete Sounds, die sonst auch dort stünden
@@ -563,6 +564,8 @@ export class Timeline {
       if (pointers.size < 2) lastPinch = null;
       if (pointers.size === 0) {
         c.classList.remove('dragging');
+        // Nach unten zum Mithören gezogen zählt nicht: Dabei soll der offene Baustein offen bleiben.
+        const picked = e.type === 'pointerup' && (boxing || this.edge || fill || (move && !move.out));
         if (boxing) {
           const { x0, y0, x1, y1 } = this.box;
           // Nur geklickt, nicht gezogen: Auswahl aufheben.
@@ -593,6 +596,7 @@ export class Timeline {
           else this.select([move.clip]);
         }
         move = null;
+        if (picked) this.onPick();
       }
     };
     c.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // kein Auto-Scroll

@@ -84,7 +84,7 @@ const SECTIONS = [
       ['„Gerüst entfernen“ im Fenster', 'Alle Abschnitte aus dem Gerüst löschen, deine eigenen bleiben'],
     ] },
     { name: 'Auswählen', rows: [
-      ['Klick', 'Einen Baustein auswählen'],
+      ['Klick', 'Einen Baustein auswählen. Er ist dann auch unten zum Bearbeiten offen'],
       ['Ausgewählte Bausteine', 'Leuchten unten in der Bibliothek auf. Zieht man dort einen davon auf „Mithören“, kommen alle mit'],
       ['Klick auf einen einzelnen Sound', 'Ist er direkt in die Zeitleiste gezogen, leuchtet er unten in der Sound-Bibliothek auf'],
       ['`Shift` + Klick', 'Dazunehmen oder wieder abwählen'],
