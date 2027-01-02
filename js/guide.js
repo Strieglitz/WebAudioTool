@@ -180,6 +180,7 @@ const SECTIONS = [
       ['Beim Ziehen an den Rand', 'Lange Bausteine scrollen mit'],
       ['Rechtsklick auf einen Schlag', 'Löschen. Mit gedrückter rechter Taste ziehen löscht mehrere'],
       ['Klick auf den Namen links', 'Sound anhören'],
+      ['Regler unter „Volume: …“, links neben den Balken', 'Die ganze Drum lauter / leiser, nur in diesem Baustein. Gilt für die Drum, die du zuletzt angeklickt hast. Derselbe Regler steht auch unter „Edit“. Doppelklick: 100 %'],
       ['Balken „Volume“ unter dem Raster ziehen', 'Einzelnen Schlag lauter / leiser. Die Balken gehören zu der Drum, die du zuletzt angeklickt hast. Seitlich weiterziehen: mehrere. ↺ darunter oder Doppelklick: 100 %, „↺ Alle“: die ganze Zeile'],
     ] },
     { name: 'Tonleiter für Drums und eigene Sounds', rows: [
@@ -218,7 +219,7 @@ const SECTIONS = [
       ['Balken unter dem Raster ziehen', 'Einzelnen Ton lauter / leiser. Töne, die zusammen anfangen, gehen gemeinsam. Nur einen davon: erst den Ton anklicken, dann gilt der Balken nur für ihn. `Esc`: wieder für alle. Seitlich weiterziehen: mehrere. ↺ darunter oder Doppelklick: 100 %, „↺ Alle“: die ganze Zeile'],
     ] },
     { name: 'Sound verändern', rows: [
-      ['„Edit“ am Instrument', 'Öffnet unten die Regler: tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein. `Esc` schließt sie'],
+      ['„Edit“ am Instrument', 'Öffnet unten die Regler: leiser / lauter, tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein. `Esc` schließt sie'],
       ['„Ausklingen lassen“ bei offenen Hi-Hats', 'Steht unter „Edit“ und ist an, wenn du eine neu hinzufügst. Aus heißt: Die nächste geschlossene Hi-Hat schneidet die offene ab, wie bei einer echten. Geht für die ganze Spur oder nur einen Schlag'],
       ['Schlag in der Leiste bei den Reglern anklicken', 'Regler gelten nur noch für diesen Schlag oder Ton. „Ganze Spur“ schaltet zurück'],
       ['Klick auf einen Schlag oder Ton', 'Dasselbe, direkt im Raster. Fangen mehrere Töne zusammen an, gilt es nur für den angeklickten'],
