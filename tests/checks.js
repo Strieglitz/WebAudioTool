@@ -8816,6 +8816,67 @@ export const CHECKS = {
     assert.ok(kept.bausteine.drop.instruments.includes('smp_weg1') && kept.samples.some((s) => s.id === 'smp_weg1'), 'der Export hat den Song verändert');
   },
 
+  'Sound aus der Bibliothek gelöscht: leere Zeilen verschwinden, benutzte bleiben': async (page) => {
+    await savedOnce(page);
+    await page.evaluate(async () => {
+      const { cleanParams } = await import('./js/kits.js');
+      const key = `webaudiotool.song.${JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current}`, song = JSON.parse(localStorage.getItem(key));
+      const own = [['smp_leer1', 'Leerer Synth', 'synth'], ['smp_halb1', 'Halbe Kick', 'kick'], ['smp_halb2', 'Halber Synth', 'synth']]
+        .map(([id, name, kit]) => ({ id, name, peak: 0.8, decay: 5, kit, params: cleanParams(kit), edited: 1 }));
+      song.samples = [...(song.samples || []), ...own];
+      song.volumes = { ...song.volumes, smp_leer1: 0.5, smp_halb1: 0.6 };
+      const [a, b] = Object.values(song.bausteine).filter((x) => !x.solo);
+      for (const x of [a, b]) x.instruments = [...x.instruments, ...own.map((s) => s.id)];
+      b.pattern = { ...b.pattern, smp_halb1: Array.from({ length: b.steps }, (_, i) => (i ? 0 : 1)) };
+      b.notes = [...(b.notes || []), { s: 0, p: 0, len: 2, sound: 'smp_halb2' }];
+      localStorage.setItem(key, JSON.stringify(song));
+      localStorage.setItem('webaudiotool.sounds.v1', JSON.stringify(own.map((s) => ({ ...s, added: 1 }))));
+      localStorage.setItem('test.ids', JSON.stringify([a, b].map((x) => Object.keys(song.bausteine).find((id) => song.bausteine[id] === x))));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await savedOnce(page);
+    const [a, b] = await page.evaluate(() => JSON.parse(localStorage.getItem('test.ids')));
+    await page.click(`#library .card[data-id="${a}"]`); // offen: die Zeile muss auch dort gleich weg sein
+    await scrolled(page);
+    await press(page, 'Eigene Sounds', '#sound-tabs');
+    const before = await saved(page);
+    const has = (song, key, id) => song.bausteine[key].instruments.includes(id);
+    const shown = (name) => page.$eval('#editor', (el, n) => el.textContent.includes(n), name);
+    assert.ok(await shown('Leerer Synth'), 'die leere Zeile ist vorher nicht zu sehen');
+    const drop = async (id) => {
+      for (let i = 0; i < 2; i++) await page.click(`#sound-list [data-id="${id}"] .sound-del`);
+      await page.waitForFunction((x) => !document.querySelector(`#sound-list [data-id="${x}"]`), {}, id);
+    };
+
+    await drop('smp_leer1');
+    let now = await saved(page);
+    assert.ok(!has(now, a, 'smp_leer1') && !has(now, b, 'smp_leer1'), 'eine leere Zeile ist noch da');
+    assert.ok(!now.samples.some((s) => s.id === 'smp_leer1') && !('smp_leer1' in now.volumes), 'der Sound steckt noch im Song');
+    assert.ok(!await shown('Leerer Synth'), 'der offene Baustein zeigt die Zeile noch');
+    assert.doesNotMatch(await text(page, '#sound-msg'), /klingt weiter/);
+
+    // Mit „Rückgängig“ kommen die Zeilen wieder.
+    await ctrl(page, 'z');
+    assert.deepEqual((await saved(page)).bausteine, before.bausteine);
+    await ctrl(page, 'y');
+
+    // Wo er Schläge oder Töne hat, bleibt er genau so.
+    for (const id of ['smp_halb1', 'smp_halb2']) {
+      await drop(id);
+      now = await saved(page);
+      assert.ok(!has(now, a, id), 'die leere Zeile ist noch da');
+      assert.ok(has(now, b, id) && now.samples.some((s) => s.id === id), 'ein benutzter Sound ist weg');
+      assert.match(await text(page, '#sound-msg'), /klingt weiter/);
+    }
+    assert.deepEqual(now.bausteine[b].pattern, before.bausteine[b].pattern);
+    assert.deepEqual(now.bausteine[b].notes, before.bausteine[b].notes);
+    assert.equal(now.volumes.smp_halb1, 0.6);
+    await page.reload();
+    await page.waitForSelector('#library .card');
+    assert.ok(has(await saved(page), b, 'smp_halb1'), 'nach dem Neuladen fehlt er');
+  },
+
   'Für Claude: ein einzelner Baustein mit seinen Teilen': async (page) => {
     await page.click('#library .card[data-id="drop"]');
     await scrolled(page);

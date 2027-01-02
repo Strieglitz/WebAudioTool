@@ -897,16 +897,28 @@ export function removeInstrument(song, b, id) {
   b.notes = b.notes.filter((n) => n.sound !== id);
   delete b.pattern[id];
   normalize(b);
-  const orphan = (song.sounds.includes(id) || song.samples.some((s) => s.id === id))
-    && !Object.values(song.bausteine).some((x) => x.instruments.includes(id))
-    && !song.free[id]?.some((v) => v);
   // Auch bei Bass und Synth aus der Bibliothek bleibt keine unsichtbare Mixer-Einstellung zurück.
   if (SYNTH_BY_ID[id] && !SYNTH_BY_ID[id].core && !inSong(song, id)) {
     delete song.volumes[id];
     delete song.muted[id];
   }
-  if (orphan) removeSongSound(song, id);
+  if (isOrphan(song, id)) removeSongSound(song, id);
   else resolveAll(song);
+}
+
+// Gehört der Sound zum Song, ohne dass ihn ein Baustein oder die Sound-Ebene hat?
+const isOrphan = (song, id) => (song.sounds.includes(id) || song.samples.some((s) => s.id === id))
+  && !Object.values(song.bausteine).some((b) => b.instruments.includes(id))
+  && !song.free[id]?.some((v) => v);
+
+// Leere Zeilen eines Sounds aus allen Bausteinen nehmen. Wo er Schläge oder Töne hat, bleibt alles, wie es ist.
+// Gibt zurück, ob sich am Song etwas geändert hat.
+export function removeEmptyRows(song, id) {
+  const empty = Object.values(song.bausteine).filter((b) => b.instruments.includes(id) && !instrumentUses(b, id));
+  for (const b of empty) removeInstrument(song, b, id);
+  if (!isOrphan(song, id)) return empty.length > 0;
+  removeSongSound(song, id); // stand nur noch in der Sound-Ebene, ohne Schläge
+  return true;
 }
 
 // Töne aufräumen: nur gültige, nach Start sortiert. Verschiedene Töne dürfen sich überlappen und übers Ende hinaus klingen.
