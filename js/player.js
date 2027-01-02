@@ -28,6 +28,7 @@ export class Player {
     this.song = song;
     this.mode = null;       // null | 'song' | 'baustein' | 'clips' | 'loop'
     this.bausteinId = null;
+    this.once = false;      // der Baustein wird nur einmal vorgespielt
     this.solo = null;       // id der Ebene, wenn nur sie allein läuft (mode ist dann 'song')
     this.part = null;       // Teil vom Song, der gerade zum Aufnehmen läuft (siehe playPart)
     this.queue = [];        // geplante Schritte { step, time }
@@ -261,7 +262,9 @@ export class Player {
         this.endTime = this.nextTime; // Song zu Ende
         break;
       }
+      this.sound.line = 'song';
       this._schedule(this.step, this.nextTime);
+      this.sound.line = 'own';
       this.part?.each?.(this.step, this.nextTime);
       this.queue.push({ step: this.step, time: this.nextTime });
       this.nextTime += this.secPerStep;

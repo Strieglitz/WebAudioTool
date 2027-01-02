@@ -1,5 +1,6 @@
 import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeEmptyRows, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, drumsToNotes, renameSampleSound, colorSampleSound, copyName, COLORS, updateSampleSound, resolveAll, snapOf, setChain, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
+import { stopButton } from './stop-button.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isFileNote, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SOUND_GROUPS } from './library.js';
@@ -1488,6 +1489,15 @@ const analyze = new AnalyzePanel({
   onOpen: () => player.stop(),
 });
 
+// ---------- Angehörte Sounds stoppen ----------
+
+stopButton({
+  sound, player,
+  previewing: () => player.mode === 'baustein' && (player.once || !!editor.probe),
+  busy: () => bounceBox.open || reference.open || analyze.open || !!recPanel.rec,
+  onStop: () => { editor.stopPhrase(); kitPanel.hushed(); stopPlayhead(); },
+});
+
 // ---------- Tasten ----------
 
 const zoomCenter = (f) => timeline.zoomAt(f, timeline.width / 2);
@@ -2524,8 +2534,15 @@ async function soundBuffer(id, fx) {
 
 // Abspielkopf, der beim Anhören über die Wellenform läuft.
 let soundAnim = null;
+function stopPlayhead() {
+  if (!soundAnim) return;
+  soundAnim.head.hidden = true;
+  cancelAnimationFrame(soundAnim.raf);
+  soundAnim = null;
+}
+
 function runPlayhead(head, duration) {
-  if (soundAnim) { soundAnim.head.hidden = true; cancelAnimationFrame(soundAnim.raf); }
+  stopPlayhead();
   const ctx = sound.ctx;
   const start = ctx.currentTime;
   const anim = { head, raf: 0 };

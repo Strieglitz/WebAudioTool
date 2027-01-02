@@ -5418,6 +5418,81 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true }); }
   },
 
+  'Angehörte Sounds sofort stoppen: Knopf und Taste S': async (page) => {
+    const shown = () => page.waitForSelector('#stop-sound', { visible: true, timeout: 5000 });
+    const gone = () => page.$eval('#stop-sound', (b) => b.hidden);
+    // Gleich still, nicht erst, wenn der Sound von selbst zu Ende ist.
+    const silent = async (what) => {
+      await wait(350);
+      await page.evaluate(() => { window.heard = 0; });
+      await wait(300);
+      assert.ok(await page.evaluate(() => window.heard) < 0.001, `${what}: klingt noch weiter`);
+      assert.ok(await gone(), `${what}: der Knopf ist noch da`);
+    };
+    const dir = await mkdtemp(join(tmpdir(), 'wat-'));
+    try {
+      const file = join(dir, 'Langer.wav');
+      await writeFile(file, sineWav(44100, 25));
+      await (await page.$('#sound-file')).uploadFile(file);
+      await page.waitForFunction(() => document.querySelector('#sound-msg').textContent.startsWith('✓'));
+    } finally { await rm(dir, { recursive: true }); }
+    const title = '#sound-list .sound-card .card-title';
+    assert.ok(await gone(), 'ohne Klang kein Knopf');
+    await hears(page, 'langer Sound', () => page.click(title));
+    await shown();
+    await page.click('#stop-sound');
+    await silent('Knopf');
+    assert.ok(await page.$eval('#sound-list .sound-card .sound-playhead', (el) => el.hidden), 'der Strich auf der Karte läuft weiter');
+    await hears(page, 'danach wieder', () => page.click(title));
+    await page.keyboard.press('s');
+    await silent('Taste S');
+
+    // Läuft der Song, hält S erst nur den Sound an, danach den Song.
+    await page.click('#play');
+    await page.click(title);
+    await shown();
+    await page.keyboard.press('s');
+    assert.match(await text(page, '#play'), /Stopp/, 'der Song soll weiterlaufen');
+    await wait(900);
+    assert.ok(await gone(), 'beim Song selbst gibt es den Knopf nicht');
+    await page.keyboard.press('s');
+    assert.doesNotMatch(await text(page, '#play'), /Stopp/);
+    await silent('Song');
+
+    // Im Sound-Labor liegt der Knopf im Fenster, auch mit Hall. Ein neuer Effekt spielt danach wieder.
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    await hears(page, 'Effekt im Labor', () => page.click('#lab .lab-fx[data-id=room] .lab-add'));
+    await shown();
+    await page.click('#stop-sound');
+    await silent('Labor');
+    assert.ok(await page.$eval('.lab-wave .sound-playhead', (el) => el.hidden), 'der Strich läuft weiter');
+    await hears(page, 'Probe im Labor', () => page.click('#lab .lab-fx[data-id=vowel] .lab-try'));
+    await page.keyboard.press('s');
+    await silent('Probe im Labor');
+    await page.click('#lab .kit-close');
+
+    // Im Baustein spielt ein neuer Effekt den ganzen Baustein einmal vor.
+    await press(page, 'Neuer Baustein', '#library');
+    await dropFile(page, 'Ansage', sineWav(44100, 20));
+    await scrolled(page);
+    await page.click('.ed-drums .cell');
+    await page.keyboard.press('s');
+    await silent('gesetzter Schlag');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await hears(page, 'Effekt im Baustein', () => page.click('.fx-panel .lab-fx[data-id=echo] .lab-add'));
+    await shown();
+    await page.click('#stop-sound');
+    await silent('Effekt im Baustein');
+    assert.equal(await text(page, '.ed-play'), '► Anhören');
+
+    // Im Namensfeld bleibt S ein Buchstabe.
+    await page.click('.ed-name', { clickCount: 3 });
+    await page.keyboard.type('Sus');
+    assert.match(await page.$eval('.ed-name', (el) => el.value), /Sus$/);
+  },
+
   'Hochgeladenen Sound zuschneiden und ausfaden': async (page) => {
     const dir = await mkdtemp(join(tmpdir(), 'wat-'));
     try {
@@ -6841,6 +6916,7 @@ export const CHECKS = {
   'Effekte im Baustein: einzelne Sounds stehen hinter einem Knopf, benutzte bleiben zu sehen': async (page) => {
     const scopes = () => page.$$eval('.fx-scopes [data-scope]', (all) => all.map((b) => b.dataset.scope));
     await page.click('#library .card[data-id] .card-curve');
+    await scrolled(page);
     await page.click('.ed-fx');
     await scrolled(page);
     assert.deepEqual(await scopes(), ['*']);

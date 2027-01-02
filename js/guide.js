@@ -8,6 +8,7 @@ const SECTIONS = [
   { id: 'keys', title: 'Tasten', groups: [
     { name: 'Abspielen & Ansicht', rows: [
       ['`Leertaste`', 'Play / Stopp. Es geht immer an der grünen Start-Linie los'],
+      ['`S` oder „■ Sound stoppen“ unten rechts', 'Hält sofort an, was du gerade anhörst, samt Echo und Hall, zum Beispiel einen langen Sound aus der Bibliothek oder das Vorspielen eines Effekts. Der Knopf ist da, solange etwas klingt. Läuft der Song, läuft er weiter. Hörst du nichts extra an, stoppt `S` den Song'],
       ['`Pos1`', 'Startpunkt zurück an den Anfang vom Song'],
       ['`L`', 'Loop: den Abschnitt am Startpunkt immer wieder abspielen, noch einmal: aus'],
       ['`+` `−`', 'Rein- und rauszoomen'],
