@@ -111,8 +111,7 @@ async function resultOk(page, what) {
 // Neuer Baustein, in dem nur dieser Bass oder Synth steckt.
 async function synthBaustein(page, name) {
   await press(page, 'Neuer Baustein', '#library');
-  await page.click('.ed-add-btn');
-  await press(page, name, '.ed-adds');
+  await addSound(page, name);
   await page.waitForSelector('.ed-notes .cell');
   await scrolled(page);
 }
@@ -139,6 +138,39 @@ async function intoBaustein(page, id) {
     fire(document.querySelector('#editor'), 'dragover');
     fire(document.querySelector('#editor'), 'drop');
   }, id);
+}
+
+// Holt den offenen Baustein ins Bild.
+const toEditor = (page) => page.$eval('#editor', (el) => el.scrollIntoView({ block: 'start' }));
+
+// Zieht einen Sound auf den offenen Baustein, den man unter „Sounds“ mit diesem Namen findet. Das Fach dort bleibt danach, wie es war.
+const TAB_OF = { Kick: 'Kicks', Clap: 'Claps', Acid: 'Bässe', 'Sub-Bass': 'Bässe', Hoover: 'Synths', 'Rave-Stab': 'Synths', Piano: 'Instrumente' };
+async function addSound(page, name) {
+  await page.evaluate((name, tab) => {
+    const tabs = (test) => [...document.querySelectorAll('#sound-tabs button')].find(test);
+    const before = tabs((b) => b.classList.contains('active')).textContent.replace(/ \d+$/, '');
+    tabs((b) => b.textContent.startsWith(tab)).click();
+    const data = new DataTransfer(), editor = document.querySelector('#editor');
+    const card = [...document.querySelectorAll('#sound-list .sound-card')].find((c) => c.querySelector('.card-name').textContent === name);
+    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    fire(card, 'dragstart');
+    fire(editor, 'dragover');
+    fire(editor, 'drop');
+    fire(card, 'dragend');
+    tabs((b) => b.textContent.startsWith(before)).click();
+  }, name, TAB_OF[name]);
+  await toEditor(page);
+}
+
+// Lässt eine Klang-Datei vom Computer auf den offenen Baustein fallen und wartet, bis sie dort eine Zeile ist.
+async function dropFile(page, name, wav) {
+  await page.$eval('#editor', (el, name, wav) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], `${name}.wav`, { type: 'audio/wav' }));
+    for (const type of ['dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, name, wav.toString('base64'));
+  await page.waitForFunction((name) => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes(name)), {}, name);
+  await toEditor(page);
 }
 
 async function saved(page) {
@@ -676,16 +708,27 @@ export const CHECKS = {
   'Bausteine in einem Baustein einsetzen: Auswahl, Klick, Tasten': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
     await page.select('.ed-len select', '128');
-    await page.click('.ed-add-btn');
-    await press(page, 'Bausteine darin', '.ed-adds');
     const lanes = async () => (await page.$('.kb-lanes')).boundingBox();
     const at = async (beat, lane = 0) => { const b = await lanes(); return [b.x + ((beat + 0.5) / 32) * b.width, b.y + 35 + lane * 58]; };
     const click = async (beat, lane) => page.mouse.click(...await at(beat, lane));
     const keys = async (key, mod = 'Control') => { await page.keyboard.down(mod); await page.keyboard.press(key); await page.keyboard.up(mod); };
-    const parts = async () => (await savedBaustein(page)).children.map((c) => [c.lane, c.start]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const parts = async () => ((await savedBaustein(page)).children ?? []).map((c) => [c.lane, c.start]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const songClips = (await saved(page)).clips.length;
 
-    // groove ist ein vorhandener Baustein aus dem Startsong.
+    // groove ist ein vorhandener Baustein aus dem Startsong. Der erste kommt als Karte herein, irgendwo auf den leeren Baustein.
+    await page.$eval('#library [data-id="groove"]', (el) => el.scrollIntoView({ block: 'center' }));
+    await scrolled(page);
+    const middle = async (sel) => { const b = await (await page.$(sel)).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    await page.mouse.move(...await middle('#library [data-id="groove"] canvas'));
+    await page.mouse.down();
+    await page.$eval('.ed-empty', (el) => el.scrollIntoView({ block: 'center' }));
+    await scrolled(page);
+    await page.mouse.move(...await middle('.ed-empty'), { steps: 5 });
+    await page.mouse.up();
+    assert.deepEqual(await parts(), [[0, 0]], 'als Karte hereingezogen');
+    await page.click('.kb-child');
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await parts(), [], 'der Baustein ist nicht wieder leer');
     await page.select('.ed-part-add', 'groove');
     await page.$eval('.kb-lanes', (el) => el.scrollIntoView({ block: 'center' }));
     await scrolled(page);
@@ -1366,16 +1409,16 @@ export const CHECKS = {
     await page.reload();
     await page.waitForSelector('#library .card');
     await (await page.$$('#library .card:not(.add-card)')).at(-1).click();
-    await page.waitForSelector('.ed-add-btn', { visible: true });
+    await page.waitForSelector('.ed-empty', { visible: true });
     assert.equal(await shown('#editor .cell'), 0, 'nach dem Neuladen ist er nicht mehr leer');
     await scrolled(page);
-    await page.click('.ed-add-btn');
-    assert.ok(await page.$eval('.ed-adds', (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }), 'die Auswahl ragt aus dem Bild');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     assert.equal(await shown('.ed-empty'), 0, 'der Hinweis bleibt stehen');
     assert.equal(await shown('.ed-drums .ed-label-wrap .ed-label'), 1, 'es kommt mehr dazu als die Kick');
-    await page.click('.ed-add-btn');
-    await press(page, 'Acid', '.ed-adds');
+    // Die Meldung dazu schwebt unten, damit das Raster stehen bleibt, wenn sie wieder verschwindet.
+    assert.match(await text(page, '.ed-sample-msg'), /Kick.*ist jetzt im Baustein/);
+    assert.equal(await page.$eval('.ed-bottom', (el) => el.offsetHeight), 0, 'die Meldung schiebt das Raster weg');
+    await addSound(page, 'Acid');
     await scrolled(page);
     await page.click('.ed-drums .cell');
     await hears(page, 'Baustein mit Kick', () => page.click('.ed-play'));
@@ -1429,8 +1472,7 @@ export const CHECKS = {
     const fresh = await page.$$eval('#library .card[data-id]', (all) => all.at(-1).dataset.id);
     assert.ok(await page.$eval(play(fresh), (b) => b.disabled), 'ein leerer Baustein lässt sich abspielen');
     await scrolled(page);
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     await page.click('.ed-drums .cell');
     assert.ok(await page.$eval(play(fresh), (b) => !b.disabled), 'mit einem Schlag muss er abspielbar sein');
@@ -2758,8 +2800,7 @@ export const CHECKS = {
 
   'Instrument im Baustein: klingt, bleibt nach dem Neuladen, steht im Feedback, klingt auch ohne Aufnahmen': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await page.click('.ed-adds [title^="Gitarren, Streicher"]');
+    await press(page, 'Instrumente', '#sound-tabs');
     await page.waitForSelector('#sound-list [data-id="ins_trompete"]');
     await intoBaustein(page, 'ins_trompete');
     await page.waitForSelector('.ed-notes .cell');
@@ -3101,11 +3142,12 @@ export const CHECKS = {
     await synthBaustein(page, 'Rave-Stab');
     await wait(500); // die Länge wird beim Öffnen gemessen
     const at = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
-    const mid = async (row, s) => { const c = await (await page.$(at(row, s))).boundingBox(); return [c.x + c.width * 0.4, c.y + c.height / 2]; };
+    // Firefox rundet die Maus auf ganze Pixel. Ein Kasten soll die Mitte der ersten und letzten Zeile sicher treffen.
+    const mid = async (row, s, end = false) => { const c = await (await page.$(at(row, s))).boundingBox(); return [c.x + c.width * 0.4, Math.floor(c.y + c.height / 2) + (end ? 1 : 0)]; };
     const drag = async (from, to, drop = true) => {
       await page.mouse.move(...await mid(...from));
       await page.mouse.down();
-      await page.mouse.move(...await mid(...to), { steps: 8 });
+      await page.mouse.move(...await mid(...to, true), { steps: 8 });
       if (drop) await page.mouse.up();
     };
     const box = async (from, to) => { await page.keyboard.down('Shift'); await drag(from, to); await page.keyboard.up('Shift'); };
@@ -3441,8 +3483,7 @@ export const CHECKS = {
     const typed = await put(14, 8), step = 60 / (await saved(page)).tempo / 4;
     assert.ok(Math.abs(typed.len * step - 0.25) < 0.002 && !typed.fit, JSON.stringify(typed));
     // Andere Klangfarben behalten ihre eigene Länge.
-    await page.click('.ed-add-btn');
-    await press(page, 'Rave-Stab', '.ed-adds');
+    await addSound(page, 'Rave-Stab');
     await scrolled(page);
     assert.equal(await chosen(), 'Volle Länge');
     await press(page, 'Hoover', '.ed-sounds');
@@ -3571,13 +3612,7 @@ export const CHECKS = {
 
   'Länge einer Klang-Datei im Raster ziehen, abschneiden und stauchen': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    await page.$eval('#editor input[type=file]', (el, wav) => {
-      const data = new DataTransfer();
-      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Ansage.wav', { type: 'audio/wav' }));
-      el.files = data.files;
-      el.dispatchEvent(new Event('change'));
-    }, sineWav(44100, 0.8).toString('base64'));
-    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Ansage')));
+    await dropFile(page, 'Ansage', sineWav(44100, 0.8));
     await scrolled(page);
     await page.click('.ed-drums .cell');
     await page.click('.ed-drums .cell'); // die Griffe hat nur der ausgewählte Schlag
@@ -3638,13 +3673,7 @@ export const CHECKS = {
 
   'Drum-Raster mit Klang-Dateien bleibt übersichtlich: Kurve und Griffe nur am angeklickten Schlag': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    await page.$eval('#editor input[type=file]', (el, wav) => {
-      const data = new DataTransfer();
-      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Ansage.wav', { type: 'audio/wav' }));
-      el.files = data.files;
-      el.dispatchEvent(new Event('change'));
-    }, sineWav(44100, 0.38).toString('base64'));
-    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Ansage')));
+    await dropFile(page, 'Ansage', sineWav(44100, 0.38));
     await scrolled(page);
     const cell = (s) => `.ed-drums .ed-row:nth-child(2) .cell:nth-child(${s + 2})`;
     for (const s of [0, 4, 8, 12]) await page.click(cell(s));
@@ -3741,8 +3770,7 @@ export const CHECKS = {
 
   'Kasten von außerhalb des Rasters aufziehen, mit Shift von überall': async (page) => {
     await synthBaustein(page, 'Rave-Stab');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     const note = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
     const hit = (s) => `.ed-drums .ed-row:nth-child(2) .cell:nth-child(${s + 2})`;
@@ -3809,8 +3837,7 @@ export const CHECKS = {
 
   'Beim Ziehen Strg loslassen verschiebt doch nur, Esc bricht ab': async (page) => {
     await synthBaustein(page, 'Rave-Stab');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     const note = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
     const hit = (s) => `.ed-drums .ed-row:nth-child(2) .cell:nth-child(${s + 2})`;
@@ -3880,7 +3907,7 @@ export const CHECKS = {
 
   'Lautstärke pro Drum-Schlag': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    for (const name of ['Kick', 'Clap']) { await page.click('.ed-add-btn'); await press(page, name, '.ed-adds'); }
+    for (const name of ['Kick', 'Clap']) await addSound(page, name);
     await scrolled(page);
     const cell = (row, s) => `.ed-drums .ed-row:nth-child(${row + 2}) .cell:nth-child(${s + 2})`;
     const level = async (s, v) => { const r = await (await page.$(`.ed-hit-levels .level:nth-child(${s + 2})`)).boundingBox(); return [r.x + r.width / 2, r.y + r.height * (1 - v / 1.5)]; };
@@ -3932,7 +3959,7 @@ export const CHECKS = {
     const back = (row, s) => page.click(`${row} .level:nth-child(${s + 2}) .level-reset`);
     // Drums: nur die Drum, die man gerade sieht.
     await press(page, 'Neuer Baustein', '#library');
-    for (const name of ['Kick', 'Clap']) { await page.click('.ed-add-btn'); await press(page, name, '.ed-adds'); }
+    for (const name of ['Kick', 'Clap']) await addSound(page, name);
     await scrolled(page);
     const hits = async () => (await savedBaustein(page)).hitVolumes ?? {};
     for (const s of [2, 6]) await page.click(`.ed-drums .ed-row:nth-child(3) .cell:nth-child(${s + 2})`);
@@ -4011,13 +4038,7 @@ export const CHECKS = {
 
   'Gekürzten Schlag samt Länge kopieren, auch auf andere Höhen': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    await page.$eval('#editor input[type=file]', (el, wav) => {
-      const data = new DataTransfer();
-      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Sinus.wav', { type: 'audio/wav' }));
-      el.files = data.files;
-      el.dispatchEvent(new Event('change'));
-    }, sineWav(44100, 0.75).toString('base64'));
-    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Sinus')));
+    await dropFile(page, 'Sinus', sineWav(44100, 0.75));
     await page.click('.ed-scale-btn');
     await page.waitForSelector('.ed-scale .cell');
     // label null = die Zeile des Sounds selbst, sonst eine Höhe der Tonleiter
@@ -4137,15 +4158,8 @@ export const CHECKS = {
 
   'Tonleiter: Drums und eigene Klang-Dateien auf verschiedenen Höhen': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    await page.$eval('#editor input[type=file]', (el, wav) => {
-      const data = new DataTransfer();
-      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Sinus.wav', { type: 'audio/wav' }));
-      el.files = data.files;
-      el.dispatchEvent(new Event('change'));
-    }, sineWav(44100, 0.3).toString('base64'));
-    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Sinus')));
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await dropFile(page, 'Sinus', sineWav(44100, 0.3));
+    await addSound(page, 'Kick');
     await scrolled(page);
     const on = () => page.$$eval('.ed-scale', (rows) => rows.flatMap((row) => [...row.querySelectorAll('.cell')].flatMap((c, s) => (c.classList.contains('on') ? [`${s}: ${row.querySelector('.ed-label').textContent}`] : []))).sort());
     const spot = async (label, s) => {
@@ -4235,10 +4249,8 @@ export const CHECKS = {
 
   'Tonleiter erweitern: bis −24 und +48, nichts ist versteckt': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
-    if (!await page.$eval('.ed-adds', (el) => !!el.offsetParent)) await page.click('.ed-add-btn');
-    await press(page, 'Acid', '.ed-adds');
+    await addSound(page, 'Kick');
+    await addSound(page, 'Acid');
     await scrolled(page);
     await page.$eval('.ed-scale-btn', (el) => el.click());
     // Kästchen einer Höhe in die Mitte holen.
@@ -4328,13 +4340,7 @@ export const CHECKS = {
   'Schläge mit dem Kasten markieren, ziehen und mit Strg kopieren': async (page) => {
     // Wie bei Gabor: 8 Takte, eine einzige Zeile mit einem eigenen Sound, in den ersten zwei Takten auf jedem Beat ein Schlag.
     await press(page, 'Neuer Baustein', '#library');
-    await page.$eval('#editor input[type=file]', (el, wav) => {
-      const data = new DataTransfer();
-      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Schlag.wav', { type: 'audio/wav' }));
-      el.files = data.files;
-      el.dispatchEvent(new Event('change'));
-    }, sineWav(44100, 0.3).toString('base64'));
-    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Schlag')));
+    await dropFile(page, 'Schlag', sineWav(44100, 0.3));
     await page.select('.ed-len select', '128');
     await scrolled(page);
     const cell = (s, row = 2) => `.ed-drums .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
@@ -4412,8 +4418,7 @@ export const CHECKS = {
   'Muster am Griff nach rechts weiterziehen': async (page) => {
     await synthBaustein(page, 'Rave-Stab');
     for (const name of ['Kick', 'Clap']) {
-      await page.click('.ed-add-btn');
-      await press(page, name, '.ed-adds');
+      await addSound(page, name);
     }
     await page.select('.ed-len select', '32');
     await page.setViewport({ width: 1500, height: 1500 });
@@ -4535,8 +4540,7 @@ export const CHECKS = {
   'Kasten über Drums und Töne: beides zusammen ziehen und kopieren': async (page) => {
     await synthBaustein(page, 'Rave-Stab');
     for (const name of ['Kick', 'Clap']) {
-      await page.click('.ed-add-btn');
-      await press(page, name, '.ed-adds');
+      await addSound(page, name);
     }
     await page.$eval('.ed-good input', (el) => { if (!el.checked) el.click(); });
     await page.setViewport({ width: 1400, height: 1500 });
@@ -4606,8 +4610,7 @@ export const CHECKS = {
 
   'Klick wählt Töne und Schläge aus, Rechtsklick löscht sie': async (page) => {
     await synthBaustein(page, 'Rave-Stab');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     const note = (row, s) => `.ed-notes .ed-row:nth-child(${row}) .cell:nth-child(${s + 2})`;
     const hit = (s) => `.ed-drums .ed-row:nth-child(2) .cell:nth-child(${s + 2})`;
@@ -5648,13 +5651,6 @@ export const CHECKS = {
     assert.deepEqual(await names(), ['Drei', 'Vier']);
     await open('Gabber');
 
-    // Im Baustein stehen sie nach Ordnern.
-    await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    assert.deepEqual(await page.$$eval('.ed-adds optgroup', (all) => all.map((g) => [g.label, g.children.length])), [['Unsortiert', 2], ['Gabber', 3]]);
-    await page.keyboard.press('Escape');
-    await ctrl(page, 'z');
-
     // Umbenennen, und auflösen ohne Sounds zu verlieren. Leere Ordner sagen, was hineinkommt.
     await page.click('.folder-pen');
     await page.keyboard.type('Hardtech');
@@ -5962,8 +5958,7 @@ export const CHECKS = {
     };
     await press(page, 'Neuer Baustein', '#library');
     for (const name of ['Kick', 'Acid']) {
-      await page.click('.ed-add-btn');
-      await press(page, name, '.ed-adds');
+      await addSound(page, name);
       await scrolled(page);
     }
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
@@ -6030,8 +6025,7 @@ export const CHECKS = {
     };
     await press(page, 'Neuer Baustein', '#library');
     for (const name of ['Kick', 'Acid']) {
-      await page.click('.ed-add-btn');
-      await press(page, name, '.ed-adds');
+      await addSound(page, name);
       await scrolled(page);
     }
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
@@ -6125,17 +6119,9 @@ export const CHECKS = {
     await press(page, 'Neuer Baustein', '#library');
     const first = () => page.$eval('.ed-len select', (el) => el.options[0].text);
     assert.equal(await first(), '1 Beat = 4 Steps', 'ohne Audio gibt es nichts anzupassen');
-    await page.$eval('#editor input[type=file]', (el, wav) => {
-      const data = new DataTransfer();
-      data.items.add(new File([Uint8Array.from(atob(wav), (c) => c.charCodeAt(0))], 'Ansage.wav', { type: 'audio/wav' }));
-      el.files = data.files;
-      el.dispatchEvent(new Event('change'));
-    }, sineWav(44100, 5.3).toString('base64'));
-    await page.waitForFunction(() => [...document.querySelectorAll('.ed-label')].some((l) => l.textContent.includes('Ansage')));
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await dropFile(page, 'Ansage', sineWav(44100, 5.3));
+    await addSound(page, 'Kick');
     await page.waitForFunction(() => document.querySelectorAll('.ed-drums .ed-label-wrap .ed-label').length === 2);
-    if (await page.$eval('.ed-adds', (el) => !el.hidden)) await page.click('.ed-add-btn');
     await scrolled(page);
     const hit = async (name) => (await page.evaluateHandle((n) => [...document.querySelectorAll('.ed-drums .ed-row')]
       .find((r) => r.querySelector('.ed-label')?.textContent.includes(n)).querySelector('.cell'), name)).click();
@@ -6247,8 +6233,7 @@ export const CHECKS = {
       });
     };
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     await page.click('.ed-fx');
@@ -6301,8 +6286,7 @@ export const CHECKS = {
   'Aktive Effekte und ihr Verlauf sind im Baustein zu sehen': async (page) => {
     const rows = () => page.$$eval('.ed-fxview-row', (all) => all.filter((r) => r.offsetParent).map((r) => r.querySelector('.ed-fxview-label').innerText.replace(/\s+/g, ' ').trim()));
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     assert.deepEqual(await rows(), [], 'ohne Effekte darf nichts da stehen');
@@ -6347,8 +6331,7 @@ export const CHECKS = {
   'Effekt-Kette im Baustein: probehören, dazunehmen, umsortieren, zurück': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
     for (const name of ['Kick', 'Acid']) {
-      await page.click('.ed-add-btn');
-      await press(page, name, '.ed-adds');
+      await addSound(page, name);
       await scrolled(page);
     }
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
@@ -6624,8 +6607,7 @@ export const CHECKS = {
 
   'Effekt-Kette im Baustein: Kurven für beide Regler und nur ein Stück': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     for (const n of [2, 6, 10, 14]) await page.click(`.ed-drums .ed-row:nth-child(2) .cell:nth-child(${n})`);
     await page.click('.ed-fx');
@@ -6785,8 +6767,7 @@ export const CHECKS = {
 
   'Alte Effekt-Regler klingen weiter und lassen sich in die Kette übernehmen': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     await withOldFx(page, { drive: 0.4 }, { filter: [[0, -0.5], [16, 0.5]], volume: [[0, 1], [16, 0.5]] });
@@ -6807,8 +6788,7 @@ export const CHECKS = {
 
   'Effekt-Kette steht im Feedback und in der Datei': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     await page.click('.ed-fx');
@@ -6900,8 +6880,7 @@ export const CHECKS = {
   'Weitere Effekte auf einzelne Töne dazunehmen': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
     for (const name of ['Kick', 'Acid']) {
-      await page.click('.ed-add-btn');
-      await press(page, name, '.ed-adds');
+      await addSound(page, name);
       await scrolled(page);
     }
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
@@ -7248,8 +7227,7 @@ export const CHECKS = {
     });
     await step('Neuer Baustein', () => press(page, 'Neuer Baustein', '#library'));
     await scrolled(page);
-    await page.click('.ed-add-btn');
-    await step('Kick dazu', () => press(page, 'Kick', '.ed-adds'));
+    await step('Kick dazu', () => addSound(page, 'Kick'));
     await scrolled(page);
     const cells = await page.$$('.ed-drums .cell');
     await step('Schlag', () => cells[0].click());
@@ -7305,8 +7283,7 @@ export const CHECKS = {
     const before = await savedOnce(page);
     // Der offene Baustein bleibt offen, und der Schlag ist wieder zu hören.
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     const on = () => page.$$eval('.ed-drums .cell.on', (all) => all.length);
     await page.click('.ed-drums .cell');
@@ -8193,8 +8170,7 @@ export const CHECKS = {
 
     // Im Baustein dasselbe. Escape schließt dort nicht den Baustein.
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     await page.click('.ed-fx');

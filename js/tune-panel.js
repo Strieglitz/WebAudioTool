@@ -52,6 +52,8 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
   $('.tune-name').textContent = name;
   $('.tune-scope').textContent = scope;
   const canvas = $('canvas'), msg = $('.tune-msg'), saveName = $('.tune-save-name'), saveBtn = $('.tune-save button');
+  // Gleich in voller Größe: Sonst ist das Feld zuerst zu hoch, und Chrome bricht das Scrollen zur Zeile ab, wenn es schrumpft.
+  Object.assign(canvas.style, { width: `${WAVE_W}px`, height: `${WAVE_H}px` });
   const all = () => combineTunes(before, farTune(get()));
 
   const knobs = TUNE_KNOBS.map((k) => {
