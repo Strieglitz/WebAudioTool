@@ -1673,6 +1673,11 @@ export const CHECKS = {
     await page.click('#undo');
     assert.deepEqual(await clips(), before);
 
+    // Im Song verschoben ist er ausgewählt und damit unten offen. Für das Weitere wieder den anderen öffnen.
+    assert.equal(await page.$eval('.ed-name', (el) => el.value), 'Kick');
+    await page.click('#library [data-id="neu"] canvas');
+    await scrolled(page);
+
     // Am Rand angefasst, wie es bei schmalen Bausteinen leicht passiert, geht es auch.
     await top();
     const edge = await page.evaluate(() => {
