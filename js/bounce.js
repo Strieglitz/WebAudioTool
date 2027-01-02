@@ -99,7 +99,7 @@ function songEvents(song, sound) {
     play(id, time, gain, tune, fx, until, skip, fit, head) { add({ time, until, end: sound.hitEnd(id, time, tune, fx, until, skip, fit, head), hit: { id, gain, tune, fx, skip, fit, head } }); },
     playPrint(print, time, gain, fx, until, skip) { add({ time, until, end: sound.printEnd(print, time, fx, until, skip), print, gain, fx, skip }); },
     silence() {}, // hier ändert sich mittendrin nichts
-    playNote(id, p, dur, time, gain, tune, fx, until, fit, skip) { add({ time, until, end: sound.noteEnd(id, dur, time, tune, fx, until, fit, skip), note: { id, p, dur, gain, tune, fx, fit, skip } }); },
+    playNote(id, p, dur, time, gain, tune, fx, until, fit, skip) { add({ time, until, end: sound.noteEnd(id, dur, time, tune, fx, until, fit, skip, p), note: { id, p, dur, gain, tune, fx, fit, skip } }); },
   };
   const player = new Player(score, song);
   player.mode = 'song';

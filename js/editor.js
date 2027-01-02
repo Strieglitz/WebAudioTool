@@ -8,7 +8,7 @@
 
 import { LAB_BY_ID, LAB_PRESETS, SPOTS, activeLinks, chainFromFx, chainText, isLab, knobValue, newLink, randomChain } from './lab-fx.js';
 import { ChainView, button, el } from './chain-view.js';
-import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, isGoodPitch, sourceOf } from './instruments.js';
+import { DRUM_BY_ID, INSTRUMENTS, SYNTHS, SYNTH_BY_ID, isFileNote, isGoodPitch, sourceOf } from './instruments.js';
 import {
   COLORS, paintBaustein, STEPS_PER_BAR, STEPS_PER_BEAT, BEATS_PER_BAR, LENGTHS,
   snapOf, dragStart, lengthText, lengthFull, posText, distText, normalize, cleanNotes, setLength, fitSteps, fitToAudio, newBaustein, deleteBaustein, contains, kombiUses, resolveAll,
@@ -2608,6 +2608,7 @@ export class Editor {
         n.s = s;
       }
       n.len = Math.min(len, this._roomFor(n) - n.s);
+      delete n.ring; // ab jetzt zählt die Länge, die man sieht
       const now = from ? this._cutTo(from, n.len, fit) : { fit: fit && full, skip: n.skip };
       if (now.fit) n.fit = now.fit; else delete n.fit;
       if (now.skip > 5e-4) n.skip = now.skip; else delete n.skip;
@@ -2816,6 +2817,14 @@ export class Editor {
     return this.shapes.get(key);
   }
 
+  // Eine Klang-Datei ist da oder klingt neu: Kurven und volle Länge der Töne damit stimmen nicht mehr.
+  soundLoaded() {
+    this.shapes.clear();
+    if (!this.baustein || !SYNTH_BY_ID[this.curSound]?.file || !this.noteCells?.length) return;
+    this._measure(this.curSound);
+    this._blocksSoon();
+  }
+
   // Losgelassen: den Ton in seiner neuen Länge anspielen. Ohne Ziehen war es ein Klick, der den Ton wie überall sonst markiert.
   _endResize(done) {
     const d = this.noteResize;
@@ -2847,7 +2856,8 @@ export class Editor {
   // Wie lange klingt ein Ton dieser Klangfarbe von allein? Kurze Sounds enden früher, gehaltene bekommen die Länge vom Vorhören.
   async _measure(id) {
     const { seconds } = await Sound.wave(id, undefined, this.sound.sampleBuffers);
-    this.fullSec[id] = Math.min(NOTE_SEC, seconds / lengthFactor(sourceOf(id).tune));
+    // Eine Klang-Datei hat ihre eigene Länge.
+    this.fullSec[id] = isFileNote(id) ? seconds : Math.min(NOTE_SEC, seconds / lengthFactor(sourceOf(id).tune));
   }
 
   // Neue Töne dieser Klangfarbe werden ab jetzt wie dieser: gleich lang, genauso gestaucht und mit demselben Anfang.

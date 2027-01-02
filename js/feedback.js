@@ -10,7 +10,7 @@ import { planOf } from './scaffold.js';
 import { bounceSong } from './bounce.js';
 import { BEATS_PER_BAR, STEPS_PER_BAR, STEPS_PER_BEAT, lengthFull, soundCounts, songFile } from './data.js';
 import { EFFECTS, cleanFx } from './fx.js';
-import { DRUM_BY_ID, INSTRUMENTS, SYNTH_BY_ID, isSynth } from './instruments.js';
+import { DRUM_BY_ID, INSTRUMENTS, SYNTH_BY_ID, isFileNote, isSynth } from './instruments.js';
 import { KITS, cleanParams } from './kits.js';
 import { LAB_BY_ID, SPOTS, cleanLab, knobValue } from './lab-fx.js';
 import { CURVE_FX, fxText, fxValue } from './live-fx.js';
@@ -88,7 +88,7 @@ function bausteinText(song, id, name) {
     for (const n of b.notes) {
       if (n.sound !== sound) continue;
       lines.push(`  - ${stepPos(n.s)}: ${list([`${n.p > 0 ? '+' : ''}${n.p}, ${num(n.len)}`, n.v !== undefined && `Volume ${pct(n.v)}`, tuneText(n.tune), fxText(n.fx),
-        n.fit && `gestaucht, wäre sonst ${num(n.fit)} s lang`, n.skip && `die ersten ${num(n.skip)} s fehlen`])}`);
+        n.fit && `gestaucht, wäre sonst ${num(n.fit)} s lang`, n.skip && `die ersten ${num(n.skip)} s fehlen`, n.ring === 2 && 'klingt ganz aus'])}`);
     }
   }
   for (const c of [...b.children].sort((x, y) => x.start - y.start)) {
@@ -142,6 +142,7 @@ function recipe(s) {
     const { from, chain, cut } = cleanLab(s.lab), at = (x) => pct(x / SPOTS);
     lines.push(`Aus dem Sound-Labor${from ? `, gemacht aus „${from}“` : ''}. Effekte der Reihe nach:`);
     lines.push(...chainLines(chain, at));
+    if (s.note) lines.push('- Wird auf Tönen gespielt. Höher heißt schneller und kürzer, es ist eine Klang-Datei.');
     if (!chain.length) lines.push('- keine');
     if (cut) lines.push(`- Danach zugeschnitten: ${list([`von ${cut.from || 0} ms bis ${cut.to === undefined ? 'zum Ende' : `${cut.to} ms`}`, `Fade-in ${cut.fadeIn || 0} ms`, `Fade-out ${cut.fadeOut || 0} ms`])}`);
   } else if (s.fx || (!s.base && s.id.startsWith('smp_'))) {
@@ -160,7 +161,7 @@ function recipe(s) {
 
 function soundMeasure(m, id) {
   if (!m) return ['- Gemessen: nichts zu hören, oder die Klang-Datei fehlt in diesem Browser'];
-  const lines = [`- Allein gemessen${isSynth(id) ? ` (Ton auf Höhe 0, ${num(NOTE_SEC)} s gehalten)` : ''}: ${num(m.seconds * 1000, 0)} ms hörbar · Spitze ${db(m.peak)} dB · lauteste 60 ms ${db(m.loud)} dB · tief ${db(m.low)}, mittel ${db(m.mid)}, hoch ${db(m.high)} dB · stärkste Frequenz ${num(m.hz, 0)} Hz`,
+  const lines = [`- Allein gemessen${isSynth(id) && !isFileNote(id) ? ` (Ton auf Höhe 0, ${num(NOTE_SEC)} s gehalten)` : ''}: ${num(m.seconds * 1000, 0)} ms hörbar · Spitze ${db(m.peak)} dB · lauteste 60 ms ${db(m.loud)} dB · tief ${db(m.low)}, mittel ${db(m.mid)}, hoch ${db(m.high)} dB · stärkste Frequenz ${num(m.hz, 0)} Hz`,
     `- Ende: ${m.end > -20 ? `bricht ab, kurz davor noch ${db(m.end)} dB gegenüber der lautesten Stelle` : 'klingt aus'}`];
   if (m.parts.length) lines.push('', 'Verlauf (Lautstärken in dB):', '', '| ab ms | laut | tief | mittel | hoch | stärkste Hz |', '|---|---|---|---|---|---|',
     ...m.parts.map((p) => `| ${num(p.ms, 0)} | ${db(p.rms)} | ${db(p.low)} | ${db(p.mid)} | ${db(p.high)} | ${num(p.hz, 0)} |`));
@@ -202,7 +203,7 @@ const dataBlock = (note, data) => ['', '## Daten', '', note, '', '```json', JSON
 async function measureOne(from, id, slices, tune) {
   await singersLoaded;
   await soloLoaded;
-  const rate = 44100, s = new Sound(), synth = isSynth(id);
+  const rate = 44100, s = new Sound(), synth = isSynth(id) && !isFileNote(id);
   s.tempo = from.tempo;
   s.sampleBuffers = from.sampleBuffers;
   const seconds = synth ? s.noteEnd(id, NOTE_SEC, 0, tune) : s.hitEnd(id, 0, tune);

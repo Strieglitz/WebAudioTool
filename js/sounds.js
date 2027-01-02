@@ -2,7 +2,7 @@
 // Die festen Sounds haben je eine eigene Funktion. Die Varianten der Sound-Bibliothek (library.js)
 // sind Rezepte für wenige gemeinsame Baupläne: _engine_kick, _engine_snare, _engine_clap, _engine_hat, _engine_synth.
 
-import { DRUM_BY_ID, SYNTH_BY_ID, isSynth, sourceOf } from './instruments.js';
+import { DRUM_BY_ID, SYNTH_BY_ID, isFileNote, isSynth, sourceOf } from './instruments.js';
 import { beating, lengthFactor, pitchFactor, ringOut } from './tune.js';
 import { waveOf } from './samples.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
@@ -137,7 +137,7 @@ export class Sound {
     const s = new Sound();
     s._setup(new OfflineAudioContext(1, Math.ceil(seconds * rate), rate));
     s.sampleBuffers = buffers;
-    if (isSynth(id)) s.playNote(id, 0, NOTE_SEC, 0, 1, tune); else s.play(id, 0, 1, tune);
+    if (isSynth(id) && !isFileNote(id)) s.playNote(id, 0, NOTE_SEC, 0, 1, tune); else s.play(id, 0, 1, tune);
     const d = (await s.ctx.startRendering()).getChannelData(0);
     const peak = d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
     let end = d.length;
@@ -150,7 +150,7 @@ export class Sound {
   static async dry(id, sound, dur) {
     await singersLoaded;
     await soloLoaded;
-    const rate = sound.create().sampleRate, src = sourceOf(id), file = sound.sampleBuffers[src.id], note = isSynth(id);
+    const rate = sound.create().sampleRate, src = sourceOf(id), file = sound.sampleBuffers[src.id], note = isSynth(id) && !isFileNote(id);
     const seconds = file ? file.duration / pitchFactor(src.tune) : (note ? dur : 0) + 2 * Math.max(1, lengthFactor(src.tune));
     const s = new Sound();
     s.setupDry(new OfflineAudioContext(2, Math.ceil(seconds * rate), rate));
@@ -175,6 +175,7 @@ export class Sound {
     s.setupDry(new OfflineAudioContext(1, Math.ceil(all.dur * rate), rate));
     s.out.connect(s.ctx.destination);
     s.tempo = this.tempo;
+    s.sampleBuffers = this.sampleBuffers;
     s.kitBuffers = this.kitBuffers; // einmal ausgerechnet, gleich fürs Bild und zum Hören
     s.playNote(id, p, all.dur, 0, 1, tune, undefined, Infinity, all.fit);
     const d = (await s.ctx.startRendering()).getChannelData(0);
@@ -488,10 +489,29 @@ export class Sound {
     return src;
   }
 
+  // Klang-Datei auf einem Ton: höher heißt schneller, auch beim Stauchen. Nach dur ist Schluss, außer sie ist da ohnehin schon zu Ende. Parameter wie bei playNote().
+  _fileNote(id, p, dur, time, gain, tune, fx, until, fit, skip) {
+    const ctx = this.ensure(), from = sourceOf(id, tune), smp = this.sampleBuffers[from.id];
+    if (!smp) return; // noch nicht geladen
+    const t = Math.max(time ?? ctx.currentTime, ctx.currentTime), len = lengthFactor(from.tune);
+    const { rate, offset, ends } = this._fileTimes(id, p, dur, tune, fit, skip);
+    if (!(offset < smp.duration * Math.min(1, len))) return;
+    if (!ends) until = Math.min(until, (time ?? t) + dur);
+    this._sample(ctx, t, smp, rate, len, this._cut(this._target(id, gain, from.tune?.hard, 'sample', fx, t, smp.duration / rate), t, until, offset > 0), offset);
+  }
+
+  // rate: so schnell läuft die Datei, offset: ab dieser Sekunde in ihr, ends: ist sie bis zum Ende des Tons von selbst vorbei?
+  _fileTimes(id, p, dur, tune, fit, skip = 0) {
+    const from = sourceOf(id, tune), up = Math.pow(2, p / 12), pitch = up * pitchFactor(from.tune);
+    const whole = this._natural(id, tune, this.sampleBuffers[from.id]) / up;
+    return { rate: fit ? (pitch * fit) / dur : pitch, offset: skip * pitch, ends: skip + (fit || dur) >= whole - 0.002 };
+  }
+
   // Einen Ton einer Bass/Synth-Klangfarbe spielen. p = höher/tiefer (0 = Grundton), dur in Sekunden. until: siehe play().
   // fit: ein Ton, der sonst so viele Sekunden lang wäre, wird in dur gestaucht (oder gezogen). Alles darin läuft schneller, die Tonhöhe bleibt.
   // skip: so viele Sekunden fehlen am Anfang, gezählt wie bei fit im eigenen Tempo des Tons. dur und fit zählen nur, was davon übrig ist.
   playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, fit = undefined, skip = 0) {
+    if (isFileNote(soundId)) { this._fileNote(soundId, p, dur, time, gain, tune, fx, until, fit, skip); return; }
     const ctx = this.ensure();
     const from = sourceOf(soundId, tune);
     const heard = { dur, fit }, whole = behind(dur, fit, skip), { gone } = whole;
@@ -578,7 +598,7 @@ export class Sound {
   // Einen Ton, dessen Anfang fehlt, schon vor dem Spielen ausrechnen. Fertig, wenn das Promise fertig ist. Parameter wie bei playNote().
   async prepareNote(id, p, dur, tune, fit, skip) {
     const from = sourceOf(id, tune), syn = SYNTH_BY_ID[from.id];
-    if (skip && syn && !from.kit && !syn.kit && !syn.solo) await this._tail(from, p, dur, fit, skip).ready;
+    if (skip && syn && !isFileNote(id) && !from.kit && !syn.kit && !syn.solo) await this._tail(from, p, dur, fit, skip).ready;
   }
 
   // Bis wann ein Schlag oder Ton mit seinen Effekten höchstens zu hören ist. Parameter wie bei play() und playNote().
@@ -592,7 +612,13 @@ export class Sound {
     return Math.min(time + buffer.duration - skip, until) + CUT_SEC + sendSeconds(fx, this.tempo);
   }
 
-  noteEnd(id, dur, time, tune, fx, until = Infinity, fit = undefined, skip = 0) {
+  noteEnd(id, dur, time, tune, fx, until = Infinity, fit = undefined, skip = 0, p = 0) {
+    if (isFileNote(id)) {
+      const from = sourceOf(id, tune), smp = this.sampleBuffers[from.id];
+      if (!smp) return time;
+      const { rate, offset, ends } = this._fileTimes(id, p, dur, tune, fit, skip), sec = (smp.duration * Math.min(1, lengthFactor(from.tune)) - offset) / rate;
+      return sec > 0 ? Math.min(time + (ends ? sec : Math.min(sec, dur)), until) + CUT_SEC + sendSeconds(fx, this.tempo) : time;
+    }
     const whole = behind(dur, fit, skip);
     const { all } = fitted(whole.dur, lengthFactor(sourceOf(id, tune).tune), whole.fit);
     return Math.min(time + all - whole.gone, until) + CUT_SEC + sendSeconds(fx, this.tempo);

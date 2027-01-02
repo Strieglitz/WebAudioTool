@@ -1,7 +1,7 @@
 // Eigene Samples: die Klang-Dateien liegen in der Browser-Datenbank (IndexedDB),
 // weil sie für den normalen Speicher zu groß sind. Im Song steht nur Name und Kennung.
 
-import { sourceOf } from './instruments.js';
+import { SYNTHS, isSynth, sourceOf } from './instruments.js';
 import { lengthFactor, pitchFactor } from './tune.js';
 
 const DB_NAME = 'webaudiotool';
@@ -119,14 +119,17 @@ export function listLibrary() {
 
 function writeLibrary(list) { localStorage.setItem(LIB_KEY, JSON.stringify(list)); }
 
+const NOTE_TYPES = ['bass', 'synth'];
+
 // Eintrag eines eigenen Sounds, ohne alles, was nicht dazugehört: { id, name, peak, decay }.
 // color: selbst gewählte Farbe, fehlt = die übliche.
 // Selbst angepasste haben dazu tune (Klang-Regler) und base (der eingebaute Sound, aus dem sie gemacht sind; fehlt bei Klang-Dateien).
 // Im Baukasten gebaute haben kit, params (siehe kits.js) und edited: wann sie zuletzt geändert wurden.
 // Aufnahmen vom Mikrofon und bearbeitete Klang-Dateien haben fx (Effekte und Zuschnitt, siehe fx.js) und edited. Ihre Klang-Datei bleibt das Original.
 // Sounds aus dem Labor haben stattdessen lab (ihre Effekt-Kette, siehe lab-fx.js) und edited.
-export function soundMeta({ id, name, peak, decay, color, base, tune, kit, params, fx, lab, edited }) {
-  return { id, name, peak, decay, ...(/^#[0-9a-f]{6}$/i.test(color) && { color }), ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }), ...(fx && { fx, edited }), ...(lab && { lab, edited }) };
+// Aus einem Bass oder Synth gemacht, dazu note: 'bass' oder 'synth'. Dann stehen sie im Ton-Raster statt bei den Drums.
+export function soundMeta({ id, name, peak, decay, color, base, tune, kit, params, fx, lab, note, edited }) {
+  return { id, name, peak, decay, ...(/^#[0-9a-f]{6}$/i.test(color) && { color }), ...(base && { base }), ...(tune && { tune }), ...(kit && { kit, params, edited }), ...(fx && { fx, edited }), ...(lab && { lab, edited, ...(NOTE_TYPES.includes(note) && { note }) }) };
 }
 
 // Sound in die Bibliothek aufnehmen, wenn er noch fehlt oder dort ein älterer Stand liegt.
@@ -146,6 +149,34 @@ export function addToLibrary(meta, folder) {
 
 // Gebaute Sounds, Aufnahmen, Labor-Sounds und Klang-Dateien lassen sich nachträglich ändern, und das gilt dann in allen Songs: der neueste Stand gewinnt.
 export const isNewer = (a, b) => !!(a.kit || a.fx || a.lab) && (a.edited || 0) > (b.edited || 0);
+
+// Labor-Sounds von früher wissen nicht, ob sie aus einem Bass oder Synth gemacht sind. Dort steht nur der Name des Sounds, aus dem sie kommen.
+// Zerschnittene Stücke („3 Dark-Pad“) bleiben Schläge. Neuere haben note, wenn es passt.
+const KNOWS_NOTE = Date.UTC(2027, 0, 4);
+export function noteTypeOf(s, library = listLibrary()) {
+  if (!s.lab || s.note) return s.note;
+  const same = library.find((x) => x.id === s.id);
+  if (same?.note) return same.note;
+  const from = s.lab.from?.trim();
+  if (!from || (s.edited || 0) >= KNOWS_NOTE || (/^\d+ /.test(s.name) && s.name.replace(/^\d+ /, '').startsWith(from.slice(0, 12)))) return undefined;
+  const own = library.find((x) => x.id !== s.id && x.name === from);
+  const builtIn = SYNTHS.find((x) => !x.custom && x.name === (own?.base ? SYNTHS.find((y) => y.id === own.base)?.name : from));
+  return builtIn?.type || own?.note || (own?.kit && isSynth(own.id) ? (own.kit.includes('bass') ? 'bass' : 'synth') : undefined);
+}
+
+// Dasselbe einmal für die ganze Bibliothek. Aus einem Labor-Sound kann wieder einer gemacht sein, deshalb mehrmals.
+export function markNotes() {
+  const list = listLibrary();
+  let any = false;
+  for (let more = true; more;) {
+    more = false;
+    for (const s of list) {
+      const note = !s.note && noteTypeOf(s, list);
+      if (note) { s.note = note; more = any = true; }
+    }
+  }
+  if (any) writeLibrary(list);
+}
 
 export function renameInLibrary(id, name) {
   const list = listLibrary();

@@ -1,7 +1,7 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setChain, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, drumsToNotes, renameSampleSound, colorSampleSound, COLORS, updateSampleSound, resolveAll, snapOf, setChain, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
-import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
+import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isFileNote, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
 import { CATEGORIES, SYNTH_GROUPS } from './library.js';
 import { soundSort } from './sound-sort.js';
 import { boxSelect } from './box-select.js';
@@ -44,7 +44,7 @@ import { History, bindHistory } from './history.js';
 import { Editor, SOUND_DRAG_TYPE, coloredOption } from './editor.js';
 import {
   putSampleData, getSampleData, newSampleId, shapeOf, toBase64, fromBase64, MAX_BYTES, MAX_SECONDS,
-  listLibrary, addToLibrary, soundMeta, renameInLibrary, colorInLibrary, removeFromLibrary, moveToFolder, rememberWave, NAME_MAX,
+  listLibrary, addToLibrary, markNotes, soundMeta, renameInLibrary, colorInLibrary, removeFromLibrary, moveToFolder, rememberWave, NAME_MAX,
 } from './samples.js';
 
 const OWN_COLOR = '#ffd166'; // eigene Sounds, solange sie keine selbst gewählte Farbe haben
@@ -72,6 +72,7 @@ sound.onLoaded = (id, buffer) => {
   rememberWave(id, buffer);
   if (!song.samples.some((s) => s.id === id)) return;
   resolveAll(song);
+  editor.soundLoaded();
   editor.paintLengths();
   timeline.requestDraw();
   for (const canvas of library.querySelectorAll('.card-curve')) drawCard(canvas);
@@ -512,7 +513,7 @@ function soundRow(inst, hidden) {
   name.textContent = inst.name;
   if (inst.color) name.style.color = inst.color;
   name.title = `${inst.name} · Klicken zum Anhören`;
-  name.addEventListener('click', () => (isSynth(inst.id) ? sound.playNote(inst.id, 0, (60 / song.tempo) * 0.75) : sound.play(inst.id)));
+  name.addEventListener('click', () => (isSynth(inst.id) && !isFileNote(inst.id) ? sound.playNote(inst.id, 0, (60 / song.tempo) * 0.75) : sound.play(inst.id)));
   row.append(toggle, name);
   return row;
 }
@@ -585,7 +586,7 @@ const scaffoldPanel = new ScaffoldPanel({
 const planBar = new PlanBar({
   root: document.getElementById('plan-bar'),
   getSong: () => song,
-  onListen: (id) => (isSynth(id) ? sound.playNote(id, 0, NOTE_SEC) : sound.play(id)),
+  onListen: (id) => (isSynth(id) && !isFileNote(id) ? sound.playNote(id, 0, NOTE_SEC) : sound.play(id)),
   onReference: ({ style, part }) => reference.openAt(style, part),
   onHide: () => { dropPlans(song); changed(); },
 });
@@ -808,6 +809,9 @@ async function uploadFiles(files, toSong) {
 
 const findSound = (id) => DRUM_BY_ID[id] || SYNTH_BY_ID[id] || listLibrary().find((x) => x.id === id) || song.samples.find((x) => x.id === id);
 
+// Braucht er eine Klang-Datei?
+const needsFile = (meta) => !DRUM_BY_ID[meta.id] && (!SYNTH_BY_ID[meta.id] || !!SYNTH_BY_ID[meta.id].file) && !meta.base && !meta.kit;
+
 // Sound beim offenen Song anmelden, falls er dort noch fehlt.
 function takeSound(id, meta) {
   if (DRUM_BY_ID[id] || SYNTH_BY_ID[id]) addVariant(song, id);
@@ -858,9 +862,8 @@ function setSoundGhost(spot) {
 async function placeSound(id, { track, start }) {
   const meta = findSound(id);
   if (!meta) return null;
-  const own = !DRUM_BY_ID[id] && !SYNTH_BY_ID[id] && !meta.base && !meta.kit;
   const target = song.id;
-  if (own && !(await soundBuffer(id, takeOf(meta)))) throw new Error(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`);
+  if (needsFile(meta) && !(await soundBuffer(id, takeOf(meta)))) throw new Error(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`);
   if (song.id !== target || (track && !song.tracks.some((t) => t.id === track))) return null; // inzwischen anderer Song oder Ebene weg
   history.commit(); // jeder Sound ist ein eigener Schritt, auch wenn das Laden gedauert hat
   takeSound(id, meta);
@@ -1003,7 +1006,7 @@ async function saveTunedSound(id, tune, name) {
   const from = DRUM_BY_ID[src.id] || INSTRUMENTS.find((x) => x.id === id) || { peak: 0.8, decay: 10 };
   const meta = {
     id: newSampleId(), name: name.slice(0, 24), peak: from.peak, decay: from.decay * lengthFactor(DRUM_BY_ID[src.id] ? src.tune : tune),
-    base: DRUM_BY_ID[src.id] || SYNTH_BY_ID[src.id] ? src.id : undefined, tune: cleanTune(src.tune),
+    base: DRUM_BY_ID[src.id] || (SYNTH_BY_ID[src.id] && !isFileNote(src.id)) ? src.id : undefined, tune: cleanTune(src.tune),
     ...(src.kit && { kit: src.kit, params: src.params, edited: Date.now() }),
   };
   if (!meta.base && !meta.kit) {
@@ -1012,7 +1015,7 @@ async function saveTunedSound(id, tune, name) {
     try { await putSampleData(meta.id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für den Sound.'); }
     // Kopie einer Aufnahme: ihre Effekte bleiben änderbar.
     const fx = sound.takes[src.id]?.fx;
-    if (fx) Object.assign(meta, { [isLab(fx) ? 'lab' : 'fx']: fx, edited: Date.now() });
+    if (fx) Object.assign(meta, { [isLab(fx) ? 'lab' : 'fx']: fx, ...(isFileNote(src.id) && { note: SYNTH_BY_ID[src.id].type }), edited: Date.now() });
     await sound.loadSample(meta.id, bytes, fx);
   }
   addToLibrary(meta, ownFolders.target);
@@ -1187,10 +1190,11 @@ async function labSource(key, tone) {
     return { key, name, color, raw: labFile(out.dry, out.rate) };
   }
   const meta = findSound(id);
-  if (!DRUM_BY_ID[id] && !SYNTH_BY_ID[id] && !meta.base && !meta.kit && !(await soundBuffer(id, takeOf(meta)))) throw new Error(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`);
+  if (needsFile(meta) && !(await soundBuffer(id, takeOf(meta)))) throw new Error(`Die Klang-Datei zu „${meta.name}" fehlt in diesem Browser.`);
   const raw = await Sound.dry(id, sound, tone * (60 / song.tempo / 4));
-  const tonal = isSynth(id);
-  return { key, name: meta.name, color: meta.color || (tonal ? ownColor({ id, kit: meta.kit, base: meta.base }) : undefined), tonal, raw: labFile([0, 1].map((c) => raw.getChannelData(c)), raw.sampleRate) };
+  const note = isSynth(id) ? (SYNTH_BY_ID[id] || meta).note || SYNTH_BY_ID[id]?.type || SYNTH_BY_ID[meta.base]?.type || kitSynth(id, meta.kit).type : undefined;
+  const tonal = !!note && !isFileNote(id); // eine Klang-Datei hat schon ihre Länge
+  return { key, name: meta.name, color: meta.color || (note ? ownColor({ id, kit: meta.kit, base: meta.base }) : undefined), tonal, note, raw: labFile([0, 1].map((c) => raw.getChannelData(c)), raw.sampleRate) };
 }
 
 // Stille am Ende weg, nie übersteuert und höchstens so lang wie eine Klang-Datei.
@@ -1204,7 +1208,7 @@ function labFile(sides, rate) {
 }
 
 // Labor-Sound speichern. Mit id: nur seine Kette ändern, überall wo er benutzt wird. copyOf: der Sound, dessen Klang-Datei der neue auch bekommt.
-async function saveLabSound({ id, raw, lab, name, tune, use, copyOf, color }) {
+async function saveLabSound({ id, raw, lab, name, tune, use, copyOf, color, note }) {
   const isNew = !id;
   id ||= newSampleId();
   if (isNew) {
@@ -1212,7 +1216,7 @@ async function saveLabSound({ id, raw, lab, name, tune, use, copyOf, color }) {
     try { await putSampleData(id, bytes); } catch { throw new Error('Der Browser hat keinen Platz mehr für den Sound.'); }
   }
   const buffer = await sound.setTake(id, raw, lab);
-  const meta = soundMeta({ id, name, color: findSound(id)?.color || color, tune, lab, edited: Date.now(), ...shapeOf(buffer) });
+  const meta = soundMeta({ id, name, color: findSound(id)?.color || color, tune, lab, note, edited: Date.now(), ...shapeOf(buffer) });
   addToLibrary(meta, ownFolders.target);
   soundSaved(meta, { isNew, use });
   return meta;
@@ -1255,7 +1259,17 @@ function loadSongSamples() {
   loadingSounds++;
   return Promise.all(song.samples.filter((s) => !s.base && !s.kit && !sound.sampleBuffers[s.id]).map((s) => getSampleData(s.id)
     .then((bytes) => bytes && sound.loadSample(s.id, bytes, takeOf(s)))
-    .catch(() => { /* fehlt oder kaputt: bleibt still */ }))).then(() => { loadingSounds--; syncPrints(); });
+    .catch(() => { /* fehlt oder kaputt: bleibt still */ }))).then(() => {
+    loadingSounds--;
+    // Erst jetzt ist bekannt, wie lang sie sind. Das ist kein Schritt zum Zurücknehmen.
+    if (drumsToNotes(song)) {
+      tracksChanged();
+      soundsChanged();
+      fitLength(song);
+      history.rebase();
+    }
+    syncPrints();
+  });
 }
 
 // Einmalig: Sounds, die schon vor der Bibliothek in Songs geladen wurden, in die Bibliothek übernehmen.
@@ -1269,6 +1283,7 @@ function loadSongSamples() {
   }
   localStorage.setItem(FLAG, '1');
 })();
+markNotes();
 loadSongSamples();
 
 function openEditor(id, behavior = 'smooth') {
@@ -2967,7 +2982,7 @@ function ownCard(meta) {
     color: ownColor(meta),
     shape: meta,
     wave: () => ownWave(meta),
-    listen: () => (isSynth(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
+    listen: () => (isSynth(meta.id) && !isFileNote(meta.id) ? sound.playNote(meta.id, 0, NOTE_SEC) : sound.play(meta.id)),
   });
   card.title = 'Klicken: anhören · Links auf einen Ordner ziehen: verschieben · Kasten darum ziehen, Strg + Klicken oder Shift + Klicken: mehrere markieren · Farbpunkt: Farbe ändern · ✎: umbenennen · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: als Zeile ins Raster';
   const source = DRUM_BY_ID[meta.base] || SYNTH_BY_ID[meta.base];
