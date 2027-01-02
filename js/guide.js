@@ -118,6 +118,11 @@ const SECTIONS = [
       ['Linien über den Bausteinen', 'Ist die Spur zu, siehst du dort die Kurven dieser Ebene'],
       ['Bausteine verschieben', 'Die Kurve bleibt an ihrer Stelle im Song. Soll ein Effekt mitwandern, leg ihn in den Baustein'],
     ] },
+    { name: 'Effekte auf dem ganzen Track', rows: [
+      ['„Ganzer Track“ über den Ebenen', 'Klick in die Zeile oder auf „FX“ klappt eine Spur für Effekte auf, „FX“ klappt sie wieder zu. Sie gelten für alle Ebenen und die Sound-Ebene, zusätzlich zu deren eigenen Effekten'],
+      ['Malen, Punkte, Regler', 'Wie bei den Effekten auf Ebenen, z. B. mit Filter alles vor dem Drop dumpf werden lassen oder mit Volume den ganzen Track ausblenden'],
+      ['Linien in der Zeile', 'Ist die Spur zu, siehst du dort die Kurven'],
+    ] },
     { name: 'Sound-Ebene', rows: [
       ['► Sounds', 'Sound-Ebene aufklappen, ▼ Sounds klappt sie wieder ein'],
       ['✎', 'Bearbeiten an / aus. Nur dann setzen und löschen Klicks einzelne Schläge direkt im Song. Vorher hineinzoomen, Ziehen malt mehrere'],

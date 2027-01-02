@@ -17,7 +17,7 @@ const kindText = (b) => {
   if (b.children.length) parts.push(`${b.children.length} Bausteine`);
   return parts.join(' + ');
 };
-import { Timeline, ADD_ROW_H, CLOSED_ROW_H, SOUND_FOOT } from './timeline.js';
+import { Timeline, ADD_ROW_H, CLOSED_ROW_H, SONG_ROW_H, SOUND_FOOT } from './timeline.js';
 import { Sound, NOTE_SEC, soundsLoaded } from './sounds.js';
 import { takePicture } from './takes.js';
 import { cleanTune, lengthFactor, tuneText } from './tune.js';
@@ -214,6 +214,7 @@ function renderHeads() {
   scaffold.title = 'Starthilfe: Intro, Aufbau, Pause und Drop als leere Abschnitte einfügen, passend zum Stil';
   scaffold.addEventListener('click', () => scaffoldPanel.open());
   heads.firstChild.append(addSection, scaffold);
+  heads.append(...songFxHead());
   if (song.soundLane.pos === 'top') heads.appendChild(soundHead());
   for (const t of song.tracks) {
     const head = document.createElement('div');
@@ -245,20 +246,7 @@ function renderHeads() {
     if (song.tracks.length > 1) tools.append(trackDelete(t));
     head.append(tools);
     // Eingeklappt sind die Knöpfe versteckt, dann zeigt ein bunter Streifen unten, dass Effekte an sind.
-    head.classList.toggle('has-fx', usedFx(t).length > 0);
-    head.style.setProperty('--fxs', trackStripes(t));
-    heads.appendChild(head);
-    if (laneOpen(t)) heads.appendChild(laneHead(t, {
-      onEffect: (key) => { t.fxLane = key; layoutChanged(); },
-      onValue: () => {
-        const used = usedFx(t).length > 0;
-        head.classList.toggle('has-fx', used);
-        head.style.setProperty('--fxs', trackStripes(t));
-        timeline.requestDraw();
-        saveSoon();
-      },
-      onRemove: () => { setTrackCurve(t, t.fxLane, null); layoutChanged(); },
-    }));
+    heads.append(head, ...fxLaneHead(t, head));
   }
   const add = document.createElement('button');
   add.type = 'button';
@@ -276,6 +264,31 @@ function renderHeads() {
   });
   heads.appendChild(add);
   if (song.soundLane.pos !== 'top') heads.appendChild(soundHead());
+}
+
+// Zeigt am Kopf einer Ebene, ob Effekte an sind, und gibt den Kopf ihrer Effekt-Spur zurück: [] wenn sie zu ist.
+function fxLaneHead(t, head) {
+  const show = () => {
+    head.classList.toggle('has-fx', usedFx(t).length > 0);
+    head.style.setProperty('--fxs', trackStripes(t));
+  };
+  show();
+  return laneOpen(t) ? [laneHead(t, {
+    onEffect: (key) => { t.fxLane = key; layoutChanged(); },
+    onValue: () => { show(); timeline.requestDraw(); saveSoon(); },
+    onRemove: () => { setTrackCurve(t, t.fxLane, null); layoutChanged(); },
+  })] : [];
+}
+
+// Zeile „Ganzer Track“ über den Ebenen: Effekte, die für alles im Song gelten.
+function songFxHead() {
+  const t = song.songFx, head = document.createElement('div'), name = document.createElement('span');
+  head.className = 'song-fx-head';
+  head.style.height = SONG_ROW_H + 'px';
+  name.textContent = t.name;
+  name.title = 'Effekte hier gelten für alle Ebenen und die Sound-Ebene, zusätzlich zu deren eigenen';
+  head.append(name, trackFx(t, 'Effekte auf den ganzen Track legen, auch als Kurve'));
+  return [head, ...fxLaneHead(t, head)];
 }
 
 // Pfeil vor dem Namen: klappt die Ebene ein und aus. Am Klang ändert das nichts, gespeichert wird es mit dem Song.
@@ -347,25 +360,26 @@ function trackMute(t, head) {
 }
 
 // FX-Knopf einer Ebene: klappt darunter die Spur für ihre Effekte auf und zu.
-function trackFx(t) {
+function trackFx(t, tip = 'Effekte auf die ganze Ebene legen, auch als Kurve') {
   const fx = document.createElement('button'), open = laneOpen(t);
   fx.type = 'button';
   fx.className = 'mini-btn track-fx';
   fx.classList.toggle('open', open);
   fx.textContent = 'FX';
   const used = usedFx(t).map((e) => e.name).join(', ');
-  fx.title = `${open ? 'Effekt-Spur zuklappen' : 'Effekte auf die ganze Ebene legen, auch als Kurve'}${used ? `\nAn: ${used}` : ''}`;
+  fx.title = `${open ? 'Effekt-Spur zuklappen' : tip}${used ? `\nAn: ${used}` : ''}`;
   fx.setAttribute('aria-expanded', String(open));
   fx.setAttribute('aria-label', `Effekte auf ${t.name}`);
   fx.addEventListener('click', () => {
-    if (open) delete t.fxLane;
-    else {
-      t.fxLane ||= usedFx(t)[0]?.key || 'filter';
-      delete t.closed;
-    }
-    layoutChanged();
+    if (open) { delete t.fxLane; layoutChanged(); } else openFxLane(t);
   });
   return fx;
+}
+
+function openFxLane(t) {
+  t.fxLane ||= usedFx(t)[0]?.key || 'filter';
+  delete t.closed;
+  layoutChanged();
 }
 
 // Löschen-Knopf einer Ebene. Liegt etwas darauf, muss man zweimal klicken.
@@ -662,6 +676,7 @@ const timeline = new Timeline({
   onOpen: (id) => openEditor(id),
   onChange: changed,
   onLane: () => { renderHeads(); changed(); },
+  onSongRow: () => { if (!laneOpen(song.songFx)) openFxLane(song.songFx); },
   onPreview: (id) => { if (!player.playing) sound.play(id); },
   onSelect: () => renderSelection(),
   onPick: () => followSelection(),

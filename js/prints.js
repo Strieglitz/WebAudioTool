@@ -117,7 +117,7 @@ export class Prints {
     Object.assign(root, { volume: 1, chain: undefined, trial: undefined, fxCurves: Object.keys(curves).length ? curves : undefined });
     const clip = { track: 'e1', baustein: id, start: 0, speed };
     const part = {
-      ...song, bausteine, tracks: [{ id: 'e1', name: 'Ebene 1' }], sections: [], free: {},
+      ...song, bausteine, tracks: [{ id: 'e1', name: 'Ebene 1' }], songFx: undefined, sections: [], free: {},
       clips: [clip, { ...clip, start: beats }], songBars: Math.ceil((beats * 2 * STEPS_PER_BEAT) / STEPS_PER_BAR),
     };
     resolveAll(part);
