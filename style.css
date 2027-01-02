@@ -1097,6 +1097,9 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .tune-knob span:first-child { text-align: right; }
 .tune-knob input { width: 100%; accent-color: var(--tc); cursor: pointer; }
 .tune-knob output { font-size: 12px; color: #9aa3b8; font-variant-numeric: tabular-nums; }
+.tune-ring { display: flex; align-items: center; gap: 0.35rem; font-size: 13px; cursor: pointer; }
+.tune-ring[hidden] { display: none; }
+.tune-ring input { accent-color: var(--tc); }
 .tune-actions { display: grid; gap: 0.4rem; }
 .tune-save { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .tune-save-name { width: 12rem; font: inherit; color: inherit; background: #12151c; border: 1px solid #3a4152; border-radius: 6px; padding: 0.25rem 0.5rem; }
