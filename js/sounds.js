@@ -14,13 +14,15 @@ import { SPARE_SYNTHS } from './library.js';
 import { renderTake, takeUsesTempo } from './lab-fx.js';
 import { LIVE_FX, SENDS, beatShape, crushCurve, crushLevel, crushMix, driveAmount, dullHz, echoSeconds, filter, fxPath, sendSeconds, thinHz, thinTopHz } from './live-fx.js';
 
+const AUDIBLE = 0.001; // ab diesem Ausschlag (−60 dB) zählt ein Klang als hörbar
+
 export class Sound {
   constructor() {
     this.ctx = null;
     this.volumes = {};  // Lautstärke pro Sound (1 = normal), kommt aus dem Song
     this.muted = {};    // stummgeschaltete Sounds
-    this.buses = {};
-    this.sends = {};    // Wege ins Echo, in den Hall und so weiter (siehe _send)
+    this.lines = {};    // zwei Wege zur Summe: 'song' (was der Player abspielt) und 'own' (einzeln Angehörtes), siehe hush()
+    this.line = 'own';  // zu welchem die nächsten Klänge gehören
     this.sampleBuffers = {};
     this.onLoaded = () => {}; // (id, buffer): eine Klang-Datei ist geladen oder neu ausgerechnet
     this.takes = {};    // Aufnahmen: { raw: ohne Effekte, fx }. Bei Sounds aus dem Labor ist fx ihre Kette (siehe lab-fx.js). Der fertige Klang liegt bei sampleBuffers.
@@ -34,21 +36,55 @@ export class Sound {
     this.owned = [];             // seine Klänge: { owner, gain, t }
   }
 
+  // sends: Wege ins Echo, in den Hall und so weiter (siehe _send), voices: was playBuffer() gestartet hat, ear: misst mit (siehe audible).
+  _line() {
+    return (this.lines[this.line] ||= (() => {
+      const out = this.ctx.createGain();
+      out.connect(this.out);
+      const ear = this.ctx instanceof OfflineAudioContext ? null : this.ctx.createAnalyser();
+      if (ear) out.connect(ear);
+      return { out, ear, buses: {}, sends: {}, voices: [] };
+    })());
+  }
+
+  // Ist auf diesem Weg gerade etwas zu hören, auch nur ein Nachhall?
+  audible(name) {
+    const ear = this.lines[name]?.ear;
+    if (!ear) return false;
+    const d = (this.heard ||= new Float32Array(ear.fftSize));
+    ear.getFloatTimeDomainData(d);
+    return d.some((v) => Math.abs(v) > AUDIBLE);
+  }
+
+  // Alles auf diesem Weg sofort still, auch Echo und Hall. Der alte Weg wird ausgeblendet und abgehängt, der nächste Klang bekommt einen neuen.
+  hush(name) {
+    const line = this.lines[name];
+    if (!line) return;
+    delete this.lines[name];
+    line.hushed = true;
+    const now = this.ctx.currentTime;
+    for (const voice of line.voices) voice.end = Math.min(voice.end, now);
+    line.out.gain.setTargetAtTime(0, now, 0.01);
+    setTimeout(() => line.out.disconnect(), 200);
+  }
+
   // Jeder Sound hat einen eigenen Lautstärke-Regler (GainNode) vor der Summe.
   bus(id) {
-    if (!this.buses[id]) {
+    const { buses, out } = this._line();
+    if (!buses[id]) {
       const g = this.ctx.createGain();
       g.gain.value = this.level(id);
-      g.connect(this.out);
-      this.buses[id] = g;
+      g.connect(out);
+      buses[id] = g;
     }
-    return this.buses[id];
+    return buses[id];
   }
 
   // Weg eines Sounds in einen der gemeinsamen Effekte ('echo', 'room' …, siehe SENDS), mit derselben Lautstärke wie sein Regler.
   // Die Effekte entstehen erst, wenn sie zum ersten Mal gebraucht werden.
   _send(kind, id) {
-    const send = (this.sends[kind] ||= { ...SENDS[kind].make(this.ctx, this.out, this.tempo), buses: {} });
+    const { sends, out } = this._line();
+    const send = (sends[kind] ||= { ...SENDS[kind].make(this.ctx, out, this.tempo), buses: {} });
     if (!send.buses[id]) {
       const g = this.ctx.createGain();
       g.gain.value = this.level(id);
@@ -69,7 +105,8 @@ export class Sound {
     this.volumes = volumes || {};
     this.muted = muted || {};
     if (!this.ctx) return;
-    for (const buses of [this.buses, ...Object.values(this.sends).map((s) => s.buses)]) for (const [id, g] of Object.entries(buses)) g.gain.setTargetAtTime(this.level(id), this.ctx.currentTime, 0.015);
+    const all = Object.values(this.lines).flatMap((l) => [l.buses, ...Object.values(l.sends).map((s) => s.buses)]);
+    for (const buses of all) for (const [id, g] of Object.entries(buses)) g.gain.setTargetAtTime(this.level(id), this.ctx.currentTime, 0.015);
     if (this.master) this.master.gain.setTargetAtTime(this.level('master'), this.ctx.currentTime, 0.015);
   }
 
@@ -227,7 +264,7 @@ export class Sound {
   async setTempo(tempo) {
     if (tempo === this.tempo) return [];
     this.tempo = tempo;
-    if (this.sends.echo) this.sends.echo.delay.delayTime.value = echoSeconds(tempo);
+    for (const { sends } of Object.values(this.lines)) if (sends.echo) sends.echo.delay.delayTime.value = echoSeconds(tempo);
     const ids = Object.keys(this.takes).filter((id) => takeUsesTempo(this.takes[id].fx));
     await Promise.all(ids.map((id) => this.setTake(id, this.takes[id].raw, this.takes[id].fx)));
     return ids;
@@ -246,7 +283,7 @@ export class Sound {
       fade.gain.linearRampToValueAtTime(1, t + 0.02);
     }
     const src = this._sample(ctx, t, buffer, pitch, len, fade, offset);
-    return {
+    const voice = {
       start: t - offset / pitch, end: t + (buffer.duration * Math.min(1, len) - offset) / pitch, rate: pitch,
       stop: (at) => {
         const when = Math.max(at, ctx.currentTime);
@@ -255,6 +292,10 @@ export class Sound {
         src.stop(when + 0.05);
       },
     };
+    const line = this._line();
+    line.voices = line.voices.filter((v) => v.end > ctx.currentTime);
+    line.voices.push(voice);
+    return voice;
   }
 
   get now() { return this.ensure().currentTime; }
@@ -576,14 +617,15 @@ export class Sound {
   // Wird etwas gespielt, dessen Aufnahmen noch fehlen, kommt es, sobald sie da sind. Im Takt aber nur, wenn es dann noch pünktlich ist.
   // Beim Rechnen ohne Lautsprecher muss vorher alles geladen sein (siehe soundsLoaded).
   _whenLoaded(name, time, again) {
-    const { ctx, owner, beat } = this, asked = ctx.currentTime;
+    const { ctx, owner, beat, line } = this, way = this._line(), asked = ctx.currentTime;
     const ready = loadTakes(name);
     if (takesFailed(name) || this.unheard || ctx instanceof OfflineAudioContext) return;
     ready.then(() => {
       if (takesFailed(name) && name === 'percussion') return;
       if (time === undefined ? ctx.currentTime - asked > PATIENCE : time < ctx.currentTime) return;
-      const now = { owner: this.owner, beat: this.beat };
-      Object.assign(this, { owner, beat });
+      if (way.hushed) return; // inzwischen gestoppt
+      const now = { owner: this.owner, beat: this.beat, line: this.line };
+      Object.assign(this, { owner, beat, line });
       again();
       Object.assign(this, now);
     });

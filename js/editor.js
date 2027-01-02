@@ -142,7 +142,7 @@ export class Editor {
 
   close() {
     if (this.player.mode === 'baustein') this.player.stop();
-    this._stopPhrase();
+    this.stopPhrase();
     this.id = null;
     this.back = [];
     this._showLooks(false);
@@ -508,7 +508,7 @@ export class Editor {
       this.showFor = this.id;
       this.noteSel.clear();
       this.hitSel.clear();
-      this._stopPhrase();
+      this.stopPhrase();
       this.tuning = null;
       this.fxFor = null;
       this.fxCurve = undefined;
@@ -927,7 +927,7 @@ export class Editor {
             erase();
           }
           if (e.button) return;
-          this._stopPhrase();
+          this.stopPhrase();
           if (here()) { this.scaleDrag = { inst, s, p, add: e.shiftKey, moved: false, draw: false, start: this._scaleStart(inst.id, s, p) }; return; }
           this.clearMarks();
           this.scaleDrag = { inst, s, p, moved: true, draw: true };
@@ -1881,7 +1881,7 @@ export class Editor {
           if (e.button) return;
           const end = this._noteEndAt(p, s, cell, e.clientX), note = end || this._noteStartAt(p, s, cell, e.clientX);
           if (!note) { this._notePress(p, s, e); return; }
-          this._stopPhrase();
+          this.stopPhrase();
           this._startResize({ note, left: !end, s: note.s, len: note.len, fit: note.fit, skip: note.skip, part: note.fit || note.len * stepSeconds(this.song), shift: e.shiftKey }, e.clientX);
         });
         const atEdge = (end, start) => {
@@ -2232,7 +2232,7 @@ export class Editor {
     const hits = this.markedHits, had = this.markedNotes.length + hits.length > 0;
     this.noteSel.clear();
     this.hitSel.clear();
-    this._stopPhrase();
+    this.stopPhrase();
     if (had) this._paintMarks();
     for (const h of hits) this._paintHit(h.cell, h.inst.id, h.s);
     return had;
@@ -2378,7 +2378,7 @@ export class Editor {
     this.press = this.noteDrag = this.hitPress = this.scaleDrag = this.paint = this.lastMove = null;
     this.erasing = this.leveling = this.retune = false;
     this._stopResize();
-    this._stopPhrase();
+    this.stopPhrase();
     this._showPull();
     this.root.classList.remove('filling');
     if (old?.id !== this.id) return;
@@ -2395,7 +2395,7 @@ export class Editor {
   // ---------- Löschen mit der rechten Maustaste ----------
 
   _startErase() {
-    this._stopPhrase();
+    this.stopPhrase();
     this.erasing = true;
     this.tuneLost = false;
   }
@@ -2948,13 +2948,13 @@ export class Editor {
 
   // Auf einen Ton oder Schlag gedrückt (on: { note } oder { hit }), oder auf ein leeres Feld im Ton-Raster.
   _pressSound(e, row, s, on) {
-    this._stopPhrase();
+    this.stopPhrase();
     this.press = { ...on, s, row, ...this._from(e), pull: dragStart(e.clientX, e.clientY), does: null };
   }
 
   // Hier fängt vielleicht ein Kasten an. on: { note } oder { hit }, worauf gedrückt wurde. Ohne Ziehen zählt der Klick darauf.
   _pressBox(e, on = {}) {
-    this._stopPhrase();
+    this.stopPhrase();
     this.press = { ...on, ...this._from(e), add: e.shiftKey, box: null, does: null };
   }
 
@@ -3362,7 +3362,7 @@ export class Editor {
       e.preventDefault();
       grip.releasePointerCapture?.(e.pointerId);
       if (e.button) return;
-      this._stopPhrase();
+      this.stopPhrase();
       this.press = { ...this._from(e), fill: start(), does: null };
       this.root.classList.add('filling');
     });
@@ -3423,7 +3423,7 @@ export class Editor {
 
   // Töne und Schläge in ihrem Rhythmus anspielen. Beim nächsten Verschieben fängt es von vorn an. Läuft schon etwas, hört man sie dort.
   _previewPhrase(notes, hits = []) {
-    this._stopPhrase();
+    this.stopPhrase();
     if (this.player.playing) return;
     const ms = 60000 / this.song.tempo / STEPS_PER_BEAT;
     const starts = new Set([...notes, ...hits].map((x) => x.s)), from = Math.min(...starts);
@@ -3437,7 +3437,7 @@ export class Editor {
     }
   }
 
-  _stopPhrase() {
+  stopPhrase() {
     this.phrase?.forEach(clearTimeout);
     this.phrase = [];
   }

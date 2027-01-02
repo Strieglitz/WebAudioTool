@@ -825,6 +825,10 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .folder-empty { flex: 0 0 100%; margin: 0.6rem 0; font-size: 13px; }
 .own-group { flex: 0 0 100%; display: flex; align-items: center; gap: 0.5rem; margin: 0.4rem 0 -0.2rem; font-size: 13px; color: #9aa3b8; }
 .own-group button { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+#stop-sound { position: fixed; right: 1rem; bottom: 1rem; z-index: 50; padding: 0.7rem 1.1rem; font: inherit; font-weight: 700; color: #10121a; background: #ff8fa3; border: 0; border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65); cursor: pointer; }
+dialog > #stop-sound { bottom: 6rem; } /* ganz unten liegen in den Fenstern die Knöpfe zum Speichern */
+#stop-sound:hover { background: #ffb3c1; }
+body:has(> #stop-sound:not([hidden])) .own-toast { bottom: 4.5rem; }
 .own-toast { position: fixed; right: 1rem; bottom: 1rem; z-index: 45; display: flex; align-items: center; gap: 0.8rem; max-width: calc(100vw - 2rem); padding: 0.5rem 0.9rem; color: #10121a; background: #e6e9f0; border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65); }
 :is(.own-row, .own-sorts, .own-search, .own-folders, .own-toast)[hidden] { display: none; }
 .own-toast button { font: inherit; font-weight: 700; color: inherit; background: none; border: 0; padding: 0.2rem; text-decoration: underline; cursor: pointer; }

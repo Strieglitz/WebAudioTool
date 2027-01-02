@@ -447,6 +447,9 @@ export class KitPanel {
   // Wird auch gerufen, wenn das Abspielen woanders angehalten wurde.
   playStopped() { if (this.loopBtns) this._paintLoops(); }
 
+  // Der Klang wurde gestoppt, bevor er zu Ende war: Der Abspielkopf verschwindet mit ihm.
+  hushed() { if (this.raf) this.hits = [-Infinity]; }
+
   // Abspielkopf läuft bei jedem Schlag über die Welle.
   _frame() {
     const now = this.sound.ctx.currentTime;
