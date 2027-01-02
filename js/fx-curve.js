@@ -1,8 +1,10 @@
 // Zeichenfläche für den Verlauf eines Effekts über den Baustein, in denselben Spalten wie das Raster.
 // Klicken setzt einen Punkt, Ziehen am Punkt verschiebt ihn, Ziehen auf freier Fläche malt, Doppelklick auf einen Punkt löscht ihn.
+// Klick oder Rechtsklick auf einen Punkt öffnet sein Menü (curve-menu.js).
 // Die Daten: [[Step, Wert], …] mit je einem Punkt am Anfang und am Ende (siehe cleanCurves in live-fx.js).
 
-import { STEPS_PER_BEAT } from './data.js';
+import { BEATS_PER_BAR, STEPS_PER_BEAT } from './data.js';
+import { closePointMenu, pointMenu } from './curve-menu.js';
 import { curveAt, fxValue } from './live-fx.js';
 import { placeStep } from './step-columns.js';
 
@@ -136,7 +138,7 @@ export function curveLane({ effect, steps, vars, get, start, set, done, shapes =
     el.classList.toggle('none', !some);
     remove.disabled = !some;
     svg.replaceChildren(...drawn(effect, points.map(([x, v]) => `${toX(x)},${toY(v)}`).join(' '), 0, toX(steps), toY(0)),
-      ...points.map(([x, v]) => svgEl('circle', { class: 'fx-curve-dot', cx: Math.max(6, Math.min(edges.at(-1) - 6, toX(x))), cy: toY(v), r: 5 })));
+      ...points.map(([x, v]) => svgEl('circle', { class: 'fx-curve-dot', cx: dotX(x), cy: toY(v), r: 5 })));
     for (const [v, mark] of marks) mark.style.top = toY(v) + 'px';
   }
 
@@ -151,7 +153,7 @@ export function curveLane({ effect, steps, vars, get, start, set, done, shapes =
   };
   const showTip = (step, v) => {
     tip.hidden = false;
-    tip.textContent = effect.show ? effect.show(v) : fxValue(effect, v);
+    tip.textContent = say(v);
     const x = toX(step), y = toY(v);
     tip.style.left = Math.max(48, Math.min(edges.at(-1) - 48, x)) + 'px';
     tip.style.top = (y < 34 ? y + 12 : y - 30) + 'px';
@@ -187,6 +189,30 @@ export function curveLane({ effect, steps, vars, get, start, set, done, shapes =
     showTip(step, v);
   }
 
+  const say = (v) => (effect.show ? effect.show(v) : fxValue(effect, v));
+  const dotX = (step) => Math.max(6, Math.min(edges.at(-1) - 6, toX(step)));
+  const removable = (i, points) => i > 0 && i < points.length - 1;
+
+  function openMenu(i) {
+    const points = get();
+    if (!points?.[i]) return;
+    const [s, v] = points[i], beat = Math.floor(s / STEPS_PER_BEAT);
+    const change = (next) => { set(next); done(s); };
+    tip.hidden = true;
+    pointMenu({
+      host: plot, color: effect.color, points, i, end: steps, show: say, marks: marksOf(effect), bar: plain ? 0 : BEATS_PER_BAR * STEPS_PER_BEAT,
+      title: `${effect.name ? effect.name + ' ' : ''}${say(v)}${plain ? '' : ` · Takt ${Math.floor(beat / BEATS_PER_BAR) + 1}.${(beat % BEATS_PER_BAR) + 1}`}`,
+      at: () => { const r = plot.getBoundingClientRect(); return { x: r.left + dotX(s), y: r.top + toY(v) }; },
+      set: change, remove: removable(i, points) ? () => change(points.filter((_, k) => k !== i)) : null,
+    });
+  }
+
+  plot.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (drag) return;
+    measure();
+    openMenu(dotAt(spot(e)));
+  });
   plot.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -208,16 +234,18 @@ export function curveLane({ effect, steps, vars, get, start, set, done, shapes =
     }
   });
   plot.addEventListener('pointerup', () => {
-    const { raw, moved, at } = drag || {};
+    if (!drag) return;
+    const { raw, moved, at, i } = drag;
     drag = null;
     tip.hidden = true;
-    if (raw || moved) done(at);
+    if (raw || moved) done(at); else openMenu(i);
   });
   plot.addEventListener('pointercancel', () => { drag = null; tip.hidden = true; });
   plot.addEventListener('pointerleave', () => { if (!drag) tip.hidden = true; });
   plot.addEventListener('dblclick', (e) => {
+    closePointMenu(); // der erste Klick hat es geöffnet
     const points = shown(), i = dotAt(spot(e));
-    if (i > 0 && i < points.length - 1) set(points.filter((_, k) => k !== i));
+    if (removable(i, points)) set(points.filter((_, k) => k !== i));
   });
 
   new ResizeObserver(() => { if (el.isConnected) { measure(); paint(); } }).observe(cells[0]);

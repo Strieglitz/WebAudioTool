@@ -8053,6 +8053,124 @@ export const CHECKS = {
     assert.ok((await text(page, '#sel-info')).includes('Unten'));
   },
 
+  'Menü am Kurvenpunkt: auf Ebenen, im Baustein und im Sound-Labor': async (page) => {
+    const before = await saved(page), { id } = before.tracks[0], end = before.songBars * 16;
+    const start = [[0, 0.5], [60, 0.6], [120, 1], [280, 0.9], [320, 0.95], [400, 0.2]];
+    assert.ok(end >= 400, 'der Beispiel-Song ist zu kurz für diesen Test');
+    await page.evaluate((track, points) => {
+      const key = `webaudiotool.song.${JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current}`;
+      const song = JSON.parse(localStorage.getItem(key));
+      Object.assign(song.tracks.find((t) => t.id === track), { fxLane: 'volume', fxCurves: { volume: points } });
+      window.addEventListener('pagehide', () => localStorage.setItem(key, JSON.stringify(song)), { once: true });
+    }, id, start);
+    await page.reload();
+    await page.waitForSelector('.track-lane');
+    const curve = async () => (await saved(page)).tracks[0].fxCurves?.volume;
+    const at = (step, v) => page.evaluate((sel, part, level) => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelector(sel).getBoundingClientRect();
+      return [c.left + part * c.width, h.bottom - 9 - level * (h.height - 18)];
+    }, `.track-lane[data-lane="${id}"]`, step / end, v);
+    const menu = () => page.$('.point-menu');
+    const item = (side, label) => press(page, label, `.point-menu [data-side="${side}"]`);
+    const undo = async () => { await ctrl(page, 'z'); assert.deepEqual(await curve(), start, 'Undo holt die Kurve nicht zurück'); };
+
+    // Linksklick: rechts alles weg, danach bleibt es bei 100 %. Nur Öffnen ändert nichts.
+    await page.mouse.click(...await at(120, 1));
+    assert.ok((await text(page, '.point-title')).startsWith('Volume 100 %'), await text(page, '.point-title'));
+    assert.deepEqual(await curve(), start);
+    await item('Rechts', 'Alles löschen');
+    assert.deepEqual(await curve(), start.slice(0, 3));
+    assert.equal(await menu(), null, 'das Menü bleibt offen');
+    await undo();
+
+    // Rechtsklick geht genauso. Links alles weg: bis dahin dieselbe Höhe.
+    await wait(450);
+    await page.mouse.click(...await at(280, 0.9), { button: 'right' });
+    await item('Links', 'Alles löschen');
+    assert.deepEqual(await curve(), [[0, 0.9], ...start.slice(3)]);
+    await undo();
+
+    // Sprung und Bogen zum Nachbarn, Höhe, ganzer Takt.
+    const act = async (step, v, ...how) => {
+      await wait(450);
+      await page.mouse.click(...await at(step, v), { button: 'right' });
+      if (how.length > 1) await item(...how); else await press(page, how[0], '.point-menu');
+      const now = await curve();
+      await undo();
+      return now;
+    };
+    assert.deepEqual(await act(120, 1, 'Links', 'Sprung'), [...start.slice(0, 2), [119, 0.6], ...start.slice(2)]);
+    const bow = await act(320, 0.95, 'Rechts', 'Erst langsam');
+    assert.equal(bow.length, start.length + 7);
+    assert.ok(bow.find(([s]) => s === 360)[1] > 0.7, `kein Bogen: ${JSON.stringify(bow)}`);
+    assert.equal((await act(280, 0.9, '100 %'))[3][1], 1);
+    assert.equal((await act(280, 0.9, 'Wie rechts'))[3][1], 0.95);
+    assert.equal((await act(280, 0.9, 'Auf ganzen Takt'))[3][0], 288);
+    assert.equal((await act(280, 0.9, 'Punkt löschen')).length, start.length - 1);
+
+    // Escape und daneben klicken schließen nur. Doppelklick löscht weiter sofort, und Ziehen öffnet kein Menü.
+    await wait(450);
+    await page.mouse.click(...await at(280, 0.9));
+    await page.keyboard.press('Escape');
+    assert.equal(await menu(), null);
+    assert.deepEqual(await curve(), start);
+    await wait(450);
+    await page.mouse.click(...await at(280, 0.9), { count: 2 });
+    assert.equal((await curve()).length, start.length - 1);
+    assert.equal(await menu(), null, 'nach dem Doppelklick steht das Menü noch da');
+    await undo();
+    await wait(450);
+    await page.mouse.move(...await at(280, 0.9));
+    await page.mouse.down();
+    await page.mouse.move(...await at(280, 0.3), { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await menu(), null, 'nach dem Ziehen geht ein Menü auf');
+
+    // Im Baustein dasselbe. Escape schließt dort nicht den Baustein.
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await page.click('[data-fx="volume"] .fx-curve-btn');
+    await press(page, 'Rauf + runter', '.fx-curve-side');
+    const dot = async (sel, n) => {
+      await page.$eval(sel, (el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      const box = await (await page.$(`${sel} .fx-curve-dot:nth-of-type(${n})`)).boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    const volume = async () => (await savedBaustein(page)).fxCurves.volume, hill = await volume(), [, [mid], [steps]] = hill;
+    await page.mouse.click(...await dot('.fx-panel .fx-curve', 2));
+    await page.waitForSelector('.point-menu');
+    await page.keyboard.press('Escape');
+    assert.equal(await menu(), null);
+    assert.ok(await page.$('.fx-panel .fx-curve'), 'Escape schließt auch den Baustein');
+    await wait(450);
+    await page.mouse.click(...await dot('.fx-panel .fx-curve', 2), { button: 'right' });
+    await item('Rechts', 'Alles löschen');
+    assert.deepEqual(await volume(), [[0, 0], [mid, 1], [steps, 1]]);
+    await ctrl(page, 'z');
+    assert.deepEqual(await volume(), hill);
+
+    // Im Sound-Labor liegt das Menü über dem Fenster und ist zu bedienen.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    await page.click('.lab-fx[data-id=robot] .lab-add');
+    await page.click('.lab-card .lab-curve[data-key=a]');
+    await press(page, 'Wird mehr', '.lab-lane');
+    await page.waitForFunction(() => document.querySelector('.lab-lane .fx-curve-plot').offsetWidth > 0);
+    await page.mouse.click(...await dot('.lab-lane .fx-curve', 1), { button: 'right' });
+    await item('Rechts', 'Alles löschen');
+    const tops = await page.$$eval('.lab-lane .fx-curve-dot', (all) => all.map((d) => d.getAttribute('cy')));
+    assert.ok(tops.length === 2 && tops[0] === tops[1], `im Labor nicht gerade: ${tops}`);
+    assert.ok(await page.$('#lab[open]'), 'das Labor ist zugegangen');
+  },
+
   'Effekte einer Ebene sind beim Abspielen, in der Auswahl und im Export zu hören': async (page) => {
     const got = await page.evaluate(async () => {
       const { Player } = await import('./js/player.js');
