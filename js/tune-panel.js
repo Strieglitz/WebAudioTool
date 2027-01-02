@@ -1,6 +1,7 @@
 // Feld „Sound verändern“ am unteren Rand des Baustein-Editors: drei Regler, Wellenform (grau dahinter: vorher) und Speichern als eigener Sound.
 // Es weiß nicht, ob es für die ganze Spur oder für einen einzelnen Schlag gilt, das regelt der Editor über get und set.
 
+import { isOpenHat, sourceOf } from './instruments.js';
 import { Sound } from './sounds.js';
 import { drawWave } from './preview.js';
 import { resetButton } from './reset-button.js';
@@ -25,6 +26,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
     <div class="tune-body">
       <div class="tune-wave"><canvas title="So sieht der Sound jetzt aus. Grau dahinter: vorher."></canvas></div>
       <div class="tune-knobs"></div>
+      <label class="tune-ring" title="Die offene Hi-Hat klingt ganz aus. Sonst schneidet die nächste geschlossene sie ab, wie bei einer echten Hi-Hat." hidden><input type="checkbox"> Ausklingen lassen</label>
       <div class="tune-size" hidden>
         <label title="So lang ist dieser Sound. Kommazahlen gehen auch, unabhängig von den Steps.">Länge
           <input type="number" min="0.05" step="0.01"> s</label>
@@ -83,6 +85,16 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
     return { k, input, val, back };
   });
 
+  // Nur bei offenen Hi-Hats. Gilt es schon für die ganze Spur oder den Sound selbst, lässt es sich hier nicht abschalten.
+  const ringBox = $('.tune-ring'), ring = $('.tune-ring input');
+  const given = !!sourceOf(id, before).tune?.ring;
+  ring.addEventListener('change', () => { ring.blur(); set(cleanTune({ ...get(), ring: ring.checked })); update(); listen(false); });
+  const paintRing = () => {
+    if (isOpenHat(id, all())) ringBox.hidden = false; // einmal da, bleibt es stehen, damit beim Drehen an der Länge nichts springt
+    ring.checked = given || !!get()?.ring;
+    ring.disabled = given;
+  };
+
   // Vorschlag für den Namen, z. B. „Kick höher härter“, bis man selbst etwas tippt.
   const suggestion = () => {
     const words = TUNE_KNOBS.filter(({ key }) => all()?.[key]).map((k) => (all()[k.key] > 0 ? k.more : k.less));
@@ -114,7 +126,8 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
       val.textContent = knobText(k.key, t?.[k.key] || 0);
       back.show(t?.[k.key]);
     }
-    $('.tune-reset').disabled = !t;
+    paintRing();
+    $('.tune-reset').disabled = !TUNE_KNOBS.some(({ key }) => t?.[key]);
     saveBtn.disabled = !all();
     if (!saveName.dataset.typed) saveName.value = suggestion();
     drawWaves();
@@ -157,7 +170,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
   }
   $('.tune-close').addEventListener('click', onClose);
   $('.tune-listen').addEventListener('click', () => listen(true));
-  $('.tune-reset').addEventListener('click', () => { set(undefined); update(); listen(false); });
+  $('.tune-reset').addEventListener('click', () => { set(cleanTune({ ring: get()?.ring })); update(); listen(false); });
   saveName.addEventListener('input', () => { saveName.dataset.typed = '1'; });
   $('.tune-save').addEventListener('submit', async (e) => {
     e.preventDefault();
