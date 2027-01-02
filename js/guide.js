@@ -16,6 +16,7 @@ const SECTIONS = [
       ['`V`', 'Kurve oder Raster in den Bausteinen'],
       ['`M`', 'Mixer auf / zu'],
       ['`R`', 'Referenz auf / zu: wie die Stile gebaut sind. Mit dem Techno-Guide: wie ein Loop, ein Drop und ein ganzer Track funktionieren, einem ganzen Beispiel-Track mit Erklärungen und einem nachgebauten echten Track'],
+      ['`A`', 'Analyze auf / zu: einen fertigen Song öffnen und seine BPM, das Kick-Muster und die Bass-Töne sehen'],
       ['`?`', 'Diesen Guide auf / zu'],
     ] },
     { name: 'Rückgängig', rows: [

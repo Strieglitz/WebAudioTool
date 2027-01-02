@@ -25,6 +25,7 @@ import { SectionPanel } from './section-panel.js';
 import { addSectionAt, removeSection, sectionAt, sectionColor, sectionText } from './sections.js';
 import { Player, trackOwner } from './player.js';
 import { laneHead, laneOpen, setTrackCurve, trackStripes, usedFx } from './track-fx.js';
+import { AnalyzePanel } from './analyze-panel.js';
 import { Guide } from './guide.js';
 import { Reference } from './reference.js';
 import { PlanBar, ScaffoldPanel } from './scaffold-panel.js';
@@ -1440,6 +1441,14 @@ const reference = new Reference({
   onOwnSong: (kind) => { flushSave(); openSong(createSong(kind)); },
 });
 
+// ---------- Analyze: fertige Songs ausmessen ----------
+
+const analyze = new AnalyzePanel({
+  button: document.getElementById('analyze-btn'),
+  dialog: document.getElementById('analyze'),
+  onOpen: () => player.stop(),
+});
+
 // ---------- Tasten ----------
 
 const zoomCenter = (f) => timeline.zoomAt(f, timeline.width / 2);
@@ -1448,6 +1457,7 @@ window.addEventListener('keydown', (e) => {
   if (bounceBox.open) return; // solange exportiert wird, darf sich nichts am Song ändern
   if (scaffoldPanel.dialog.open) return;
   if (reference.open) { reference.key(e); return; } // sonst würde hinter dem Fenster der Song bedient
+  if (analyze.open) { analyze.key(e); return; }
   if (e.key === ' ') {
     e.preventDefault();
     if (player.playing && player.mode !== 'song') { player.stop(); updateTransport(); } else toggleSong();
@@ -1455,6 +1465,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '?') guide.toggle();
   else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) reference.toggle();
+  else if ((e.key === 'a' || e.key === 'A') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) analyze.toggle();
   else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) setLoop(!looping);
   else if (e.key === '0') timeline.fit();
   else if (e.key === 'Home') { e.preventDefault(); rewind(); }
