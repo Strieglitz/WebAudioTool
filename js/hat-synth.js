@@ -30,6 +30,17 @@ export function renderHat(p, rate, pitch = 1, stretch = 1) {
   const shape = (x) => x + dirt * (Math.tanh(drive * x) - x);
   // Zerbröseln: der Klang bleibt immer kurz stehen, statt sich fließend zu bewegen.
   const hold = p.crush ? 1 / (16000 * Math.pow(0.12, p.crush / 100)) : 0;
+  // Abgehackt: bleibt laut stehen und bricht am Ende hart ab, statt auszuklingen. Stottern: in gleich lange Stücke mit Lücken dazwischen zerlegt.
+  // Anschwellen: wird bis kurz vor dem Ende immer lauter, wie ein Becken rückwärts.
+  const cut = p.cut / 100, swell = p.swell / 100, piece = len / p.chop, edge = Math.min(0.0015, piece * 0.1);
+  const chopped = (t) => {
+    let gate = cut || swell ? Math.min(1, (len - t) / edge) : 1;
+    if (p.chop > 1) {
+      const at = t % piece, on = piece * 0.55;
+      gate *= at < on ? Math.min(1, (t < piece ? edge : at) / edge, (on - at) / edge) : 0; // der allererste Anschlag bleibt hart
+    }
+    return Math.pow(0.001, (t / len) * (1 - 0.95 * Math.max(cut, swell))) * gate * (swell ? 1 - swell + swell * Math.pow(t / len, 2) : 1);
+  };
   const noise = seededNoise(), echo = seededNoise();
   let next = 0, held = [0, 0, 0];
   for (let i = 0; i < n; i++) {
@@ -46,7 +57,7 @@ export function renderHat(p, rate, pitch = 1, stretch = 1) {
       }
       clang = tinHp(tinBand((clang / 6) * (1 + broken * (first - 1) * 0.5))) * tin * 1.5;
     }
-    const amp = t < len ? Math.min(1, t / attack) * Math.pow(0.001, t / len) : 0;
+    const amp = t < len ? Math.min(1, t / attack) * chopped(t) : 0;
     const hiss = hissLp(hissHp(white)) * (1 - tin) * amp;
     const tick = (p.tick / 100) * tickHp(white) * Math.exp(-t / 0.0018);
     let air = 0;
