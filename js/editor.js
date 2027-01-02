@@ -217,8 +217,7 @@ export class Editor {
         </div>
       </div>
       <p class="ed-info"></p>
-      <div class="ed-note"><span class="ed-sample-msg" role="status"></span></div>
-      <div class="ed-dock" hidden></div>`;
+      <div class="ed-bottom"><span class="ed-sample-msg" role="status"></span><div class="ed-dock" hidden></div></div>`;
 
     this.badge = r.querySelector('.ed-badge');
     // Farben: klappen erst beim Klick auf das Farbfeld auf. Klick daneben oder Esc klappt sie zu.
@@ -1811,7 +1810,7 @@ export class Editor {
     });
   }
 
-  // Rückmeldung nach dem Hereinziehen eines Sounds. Schwebt unten am Editor, damit das Raster nicht verrutscht.
+  // Rückmeldung nach dem Hereinziehen eines Sounds. Schwebt unten am Editor, über den offenen Reglern, damit das Raster nicht verrutscht.
   sampleNote(text) {
     this.sampleMsg.textContent = text;
     clearTimeout(this._sampleTimer);

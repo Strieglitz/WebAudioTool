@@ -141,7 +141,7 @@ async function intoBaustein(page, id) {
 }
 
 // Holt den offenen Baustein ins Bild.
-const toEditor = (page) => page.$eval('#editor', (el) => el.scrollIntoView({ block: 'center' }));
+const toEditor = (page) => page.$eval('#editor', (el) => el.scrollIntoView({ block: 'start' }));
 
 // Zieht einen Sound auf den offenen Baustein, den man unter „Sounds“ mit diesem Namen findet. Das Fach dort bleibt danach, wie es war.
 const TAB_OF = { Kick: 'Kicks', Clap: 'Claps', Acid: 'Bässe', 'Sub-Bass': 'Bässe', Hoover: 'Synths', 'Rave-Stab': 'Synths', Piano: 'Instrumente' };
@@ -1417,7 +1417,7 @@ export const CHECKS = {
     assert.equal(await shown('.ed-drums .ed-label-wrap .ed-label'), 1, 'es kommt mehr dazu als die Kick');
     // Die Meldung dazu schwebt unten, damit das Raster stehen bleibt, wenn sie wieder verschwindet.
     assert.match(await text(page, '.ed-sample-msg'), /Kick.*ist jetzt im Baustein/);
-    assert.equal(await page.$eval('.ed-note', (el) => el.offsetHeight), 0, 'die Meldung schiebt das Raster weg');
+    assert.equal(await page.$eval('.ed-bottom', (el) => el.offsetHeight), 0, 'die Meldung schiebt das Raster weg');
     await addSound(page, 'Acid');
     await scrolled(page);
     await page.click('.ed-drums .cell');
@@ -8105,8 +8105,7 @@ export const CHECKS = {
 
     // Im Baustein dasselbe. Escape schließt dort nicht den Baustein.
     await press(page, 'Neuer Baustein', '#library');
-    await page.click('.ed-add-btn');
-    await press(page, 'Kick', '.ed-adds');
+    await addSound(page, 'Kick');
     await scrolled(page);
     await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
     await page.click('.ed-fx');
