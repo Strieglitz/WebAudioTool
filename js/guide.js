@@ -322,6 +322,7 @@ const SECTIONS = [
       ['„Höher und tiefer vorhören“', 'Nur zum Reinhören. Im Baustein findest du die Tonleiter beim fertigen Sound unter „Töne“'],
       ['„Speichern und noch mal rein“', 'Das Ergebnis wird zum neuen Ausgangs-Sound. So entstehen viele harte Kicks und Screeches'],
       ['„Als neuen Sound speichern“ ohne eigenen Namen', 'Der neue Sound ist danach in der Bibliothek gleich ausgewählt und wartet auf seinen Namen. Tippen und `Enter`, mit `Esc` bleibt der Vorschlag'],
+      ['Aus einem Bass oder Synth gemacht', 'Der neue Sound steht im Baustein als Reiter bei „Bass & Synth“, neben den anderen im selben Ton-Raster. Höher heißt dabei auch kürzer, weil es eine Klang-Datei ist. Aus Drums und Bausteinen gemachte stehen bei den Drums'],
       ['„Edit“ am Labor-Sound', 'Die ganze Kette ist wieder da und lässt sich ändern. Gilt überall, wo du ihn benutzt'],
       ['`Leertaste`, `Strg` + `Z`', 'Loop an / aus, letzte Änderung zurück'],
     ] },

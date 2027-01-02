@@ -123,7 +123,7 @@ export class Prints {
     resolveAll(part);
     const { sound } = this, ids = [...new Set([...root.hits.map((h) => h.id), ...root.resolvedNotes.map((n) => n.sound)])];
     const heard = [song.tempo, speed, b.steps, root.hits.filter((h) => !h.print).map((h) => [h.id, h.s, h.v, h.tune, h.fx, h.size]),
-      root.resolvedNotes.filter((n) => !n.print).map((n) => [n.sound, n.s, n.p, n.len, n.fit, n.skip, n.vol, n.tune, n.fx]),
+      root.resolvedNotes.filter((n) => !n.print).map((n) => [n.sound, n.s, n.p, n.len, n.fit, n.skip, n.ring, n.vol, n.tune, n.fx]),
       ids.map((x) => { const src = sourceOf(x); return [x, song.muted[x] ? 0 : song.volumes[x] ?? 1, src, numberOf(sound.sampleBuffers[src.id])]; })];
     return { b, id, speed, part, root, heard, chain: heardChain(b), seconds: (b.steps * stepSeconds(song)) / speed };
   }

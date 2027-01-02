@@ -8861,6 +8861,106 @@ export const CHECKS = {
     assert.deepEqual(again, samples);
   },
 
+  'Sound-Labor: aus einem Synth gemacht, steht der Sound als Reiter im gemeinsamen Ton-Raster': async (page) => {
+    await synthBaustein(page, 'Hoover');
+    await page.click('#lab-open');
+    await page.waitForSelector('#lab[open] .lab-src');
+    await page.select('.lab-src', 'sound:hoover');
+    await page.waitForSelector('.lab-tone:not([hidden])');
+    await press(page, 'Gabber', '#lab .kit-starts');
+    await page.waitForFunction(() => document.querySelector('.lab-wave .rec-label').textContent.startsWith('Mit Effekten'));
+    await page.click('#lab .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    await page.waitForFunction(() => document.querySelectorAll('.ed-sound').length === 2);
+    const look = () => page.evaluate(() => ({
+      drums: document.querySelectorAll('.ed-drums .ed-row .cell').length, grids: document.querySelectorAll('.ed-notes .ed-label').length > 0,
+      tabs: [...document.querySelectorAll('.ed-sound')].map((b) => b.textContent.trim()), on: document.querySelector('.ed-sound.on').textContent,
+    }));
+    const seen = await look();
+    assert.equal(seen.drums, 0, 'er hat noch eine Zeile bei den Drums');
+    assert.deepEqual(seen.tabs, ['Hoover', 'Labor-Hoover']);
+    assert.equal(seen.on, 'Labor-Hoover');
+    await page.keyboard.press('Escape');
+    await scrolled(page);
+    const at = (p, s) => page.evaluateHandle((p, s) => [...document.querySelectorAll('.ed-notes .ed-row')].filter((r) => r.querySelector('.cell'))[p].querySelectorAll('.cell')[s], p, s);
+    await hears(page, 'Ton im Raster', async () => (await at(2, 0)).click());
+    const b = await savedBaustein(page), { samples } = await saved(page);
+    assert.equal(samples[0].note, 'synth');
+    assert.equal(b.notes.length, 1);
+    assert.equal(b.notes[0].sound, samples[0].id);
+    assert.ok(b.notes[0].p > 0 && !b.pattern);
+    // Nach dem Neuladen steht er noch genauso da.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual(await savedBaustein(page), b);
+  },
+
+  'Labor-Synths aus alten Songs ziehen ins Ton-Raster um und klingen genau wie vorher': async (page) => {
+    const wav = [...new Uint8Array(encodeWav([Float32Array.from({ length: 2 * 44100 }, (_, i) => 0.3 * Math.sin(i * 0.03 + 3 * Math.sin(i * 0.0007)) * Math.exp(-i / 50000))], 44100))];
+    const out = await page.evaluate(async (wav) => {
+      const url = (f) => new URL(`js/${f}.js`, location.href).href;
+      const [data, samples, { Sound }, { bounceSong }] = await Promise.all(['data', 'samples', 'sounds', 'bounce'].map((f) => import(url(f))));
+      const id = 'smp_altespad', row = (n, on) => Array.from({ length: n }, (_, i) => (on.includes(i) ? 1 : 0));
+      const sample = { id, name: 'Labor-Dark', peak: 0.85, decay: 20, color: '#8080ff', lab: { from: 'Hoover', chain: [] }, edited: 1 };
+      const song = {
+        tempo: 150, songBars: 64, nextId: 9, sections: [], sounds: [], samples: [sample], volumes: { [id]: 0.8 }, muted: {},
+        tracks: [1, 2].map((n) => ({ id: 'e' + n, name: 'Ebene ' + n })), free: { [id]: [250, 254] },
+        bausteine: {
+          b1: {
+            name: 'Alt', color: '#ff4d6d', steps: 32, instruments: [id], pattern: { [id]: row(32, [0, 2, 4, 8, 12, 16, 20, 24, 30]) }, tunes: { [id]: { hard: 0.2 } },
+            hitTunes: { [id]: { 4: { pitch: 5 }, 8: { pitch: -14, len: -0.5 }, 20: { pitch: 7 } } }, hitVolumes: { [id]: { 2: 0.5 } }, hitFx: { [id]: { 12: { filter: -0.5 } } },
+            hitSizes: { [id]: { 12: { len: 2.5 }, 16: { len: 6, fit: 1 }, 20: { len: 5, fit: 0.5, skip: 0.2 }, 24: { len: 3, skip: 0.1 } } },
+          },
+          b2: { name: 'Darin', color: '#06d6a0', steps: 16, instruments: [], children: [{ baustein: 'b1', start: 0, lane: 0, speed: 2 }] },
+        },
+        clips: [{ track: 'e1', baustein: 'b1', start: 0 }, { track: 'e2', baustein: 'b1', start: 16, speed: 2 }, { track: 'e1', baustein: 'b2', start: 24, volume: 0.5 }, { track: 'e1', baustein: 'b1', start: 32, from: 5, to: 27 }],
+      };
+      const sound = new Sound(), buffer = await sound.loadSample(id, new Uint8Array(wav).buffer);
+      const open = data.loadSong(data.importSong(JSON.stringify(song)));
+      const before = { hits: open.bausteine.b1.hits.length, notes: open.bausteine.b1.notes.length, moved: data.drumsToNotes(open) };
+      const old = await bounceSong(open, sound);
+      samples.rememberWave(id, buffer);
+      const moved = data.drumsToNotes(open);
+      const now = await bounceSong(open, sound);
+      let most = 0, peak = 0;
+      const n = Math.max(old.dry[0].length, now.dry[0].length);
+      for (let i = 0; i < n; i++) { const a = old.dry[0][i] || 0; peak = Math.max(peak, Math.abs(a)); most = Math.max(most, Math.abs(a - (now.dry[0][i] || 0))); }
+      const again = data.loadSong(data.importSong(JSON.stringify(data.songFile(open).song)));
+      return { before, moved, peak, most, lengths: [old.dry[0].length, now.dry[0].length], hits: open.bausteine.b1.hits.length, notes: open.bausteine.b1.notes, same: JSON.stringify(again.bausteine.b1.notes) === JSON.stringify(open.bausteine.b1.notes), clips: open.clips.length, tracks: open.tracks.length };
+    }, wav);
+    assert.deepEqual(out.before, { hits: 9, notes: 0, moved: false }, 'ohne Klang-Datei bleibt alles, wie es ist');
+    assert.ok(out.moved);
+    assert.equal(out.hits, 0);
+    assert.deepEqual(out.notes.map((n) => [n.s, n.p]), [[0, 0], [2, 0], [4, 5], [8, -14], [12, 0], [16, 0], [20, 7], [24, 0], [30, 0]]);
+    assert.ok(out.same, 'nach Speichern und Laden sind die Töne anders');
+    assert.equal(out.clips, 6, 'die Schläge aus der Sound-Ebene fehlen');
+    assert.ok(out.peak > 0.1, `zu leise: ${out.peak}`);
+    // Längen und fehlende Anfänge sind auf Zehntel-Millisekunden gerundet, das hört niemand.
+    assert.ok(out.most < out.peak * 0.03, `klingt anders als vorher: bis zu ${out.most} bei Spitze ${out.peak}, Längen ${out.lengths}`);
+    // Dasselbe beim Öffnen der Seite, auch in der Bibliothek.
+    await page.evaluate(async (wav) => {
+      const url = (f) => new URL(`js/${f}.js`, location.href).href;
+      const [data, samples] = await Promise.all(['data', 'samples'].map((f) => import(url(f))));
+      const sample = { id: 'smp_altespad', name: 'Labor-Dark', peak: 0.85, decay: 20, color: '#8080ff', lab: { from: 'Hoover', chain: [] }, edited: 1 };
+      await samples.putSampleData(sample.id, new Uint8Array(wav).buffer);
+      samples.addToLibrary(sample);
+      const b = { name: 'Alt', color: '#ff4d6d', steps: 16, instruments: ['kick', 'hoover', sample.id], pattern: { kick: [1], [sample.id]: [1, 0, 0, 0, 1] } };
+      data.loadSong(data.importSong(JSON.stringify({ tempo: 150, songBars: 64, nextId: 9, sections: [], sounds: [], samples: [sample], tracks: [{ id: 'e1', name: 'Ebene 1' }], clips: [{ track: 'e1', baustein: 'b1', start: 0 }], bausteine: { b1: b } })));
+    }, wav);
+    await page.reload();
+    await page.waitForSelector('#library .card .card-title');
+    // Erst nach dem Umzug klicken, denn dabei werden die Karten neu gezeichnet. Vorher steht dort nur „Drums“.
+    await page.waitForFunction(() => document.querySelector('#library .card').textContent.includes('Drums + Synth'));
+    await page.click('#library .card .card-title');
+    await page.waitForFunction(() => document.querySelectorAll('.ed-sound').length === 2);
+    assert.equal(await page.$$eval('.ed-drums .ed-label', (all) => all.filter((x) => x.textContent.includes('Labor-Dark')).length), 0);
+    await press(page, 'Labor-Dark', '#editor');
+    await page.waitForFunction(() => document.querySelectorAll('.ed-notes .sound-block').length === 2);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1'))[0].note), 'synth');
+    await quiet(page, 'vor dem Abspielen');
+    await hears(page, 'der umgezogene Sound im Baustein', () => press(page, 'Anhören', '#editor'));
+  },
+
   'Sound-Labor: Ergebnis zuschneiden, ein- und ausfaden': async (page) => {
     const lib = () => page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')));
     const now = (label) => page.$eval(`.lab-wave [aria-label="${label}"]`, (el) => Number(el.getAttribute('aria-valuenow')));

@@ -47,14 +47,18 @@ const BUILT_IN_SYNTHS = [...SYNTHS];
 
 // Selbst angepasste Sounds: { id, base: eingebauter Sound, tune: Klang-Regler }. Bei Klang-Dateien fehlt base, sie haben eigene Daten.
 // Im Baukasten gebaute haben statt base ihren Baukasten (kit) und dessen Werte (params), siehe kits.js.
+// note: 'bass' oder 'synth' bei einer Klang-Datei, die wie ein Bass oder Synth auf Tönen gespielt wird (aus einem im Labor gemacht).
 const customs = new Map();
-export function registerCustom({ id, base, tune, kit, params }) { if (base || tune || kit) customs.set(id, { base, tune, kit, params }); }
+export function registerCustom({ id, base, tune, kit, params, note }) { if (base || tune || kit || note) customs.set(id, { base, tune, kit, params, note }); else customs.delete(id); }
 
 // Woraus wird ein Sound gemacht? Gibt den eingebauten Sound (oder die Klang-Datei, oder kit und params) und die zusammengezählten Regler zurück.
 export function sourceOf(id, tune) {
   const own = customs.get(id);
   return own ? { id: own.base || id, tune: combineTunes(own.tune, tune), kit: own.kit, params: own.params } : { id, tune };
 }
+
+// Ist es eine Klang-Datei, die auf Tönen gespielt wird? Ihre Länge steht fest, höher heißt schneller.
+export const isFileNote = (id) => !!customs.get(id)?.note;
 
 // Hi-Hats aus dem Baukasten: bis zu dieser Länge (Sekunden) gelten sie als geschlossen, danach als offen. Noch längere sind Becken.
 export const HAT_CLOSED = 0.12, HAT_OPEN = 0.6;
@@ -71,6 +75,7 @@ export function isOpenHat(id, tune) {
 
 // Wird der Sound als Ton gespielt (Bass, Synth) und nicht als Drum-Schlag?
 export const isSynth = (id) => {
+  if (isFileNote(id)) return true;
   const src = sourceOf(id);
   return src.kit ? playsNotes(src.kit) : !!SYNTH_BY_ID[src.id];
 };
@@ -105,7 +110,8 @@ export function setSongSounds(ids, samples) {
   for (const s of samples) {
     registerCustom(s);
     if (isSynth(s.id)) {
-      const syn = { ...(s.kit ? kitSynth(s.id, s.kit) : SYNTH_BY_ID[s.base]), id: s.id, name: s.name, ...(s.color && { color: s.color }), core: false, custom: true };
+      const like = s.note ? { ...kitSynth(s.id), type: s.note, tip: 'Im Labor gemacht.', file: true, lab: s.lab } : s.kit ? kitSynth(s.id, s.kit) : SYNTH_BY_ID[s.base];
+      const syn = { ...like, id: s.id, name: s.name, ...(s.color && { color: s.color }), core: false, custom: true };
       SYNTHS.push(syn);
       SYNTH_BY_ID[s.id] = syn;
     } else INSTRUMENTS.push({ id: s.id, name: s.name, peak: s.peak, decay: s.decay, color: s.color, sample: true });

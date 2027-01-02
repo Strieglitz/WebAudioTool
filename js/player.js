@@ -2,7 +2,7 @@
 // Vier Arten: den ganzen Song ab einer Stelle (auch einen Abschnitt davon im Loop oder einen Teil zum Aufnehmen), einen einzelnen Baustein in Schleife, ausgewählte Clips in Schleife,
 // oder eine freie Schleife (Baukasten).
 
-import { INSTRUMENTS } from './instruments.js';
+import { INSTRUMENTS, isFileNote } from './instruments.js';
 import { STEPS_PER_BEAT, printOf } from './data.js';
 import { cutOf, placeSteps, speedOf, volumeOf } from './placement.js';
 import { tuneKey } from './tune.js';
@@ -228,6 +228,7 @@ export class Player {
   // Was von einem Ton übrig ist, wenn die ersten `gone` Steps fehlen. Er klingt dort weiter und schlägt nicht neu an.
   _restOf(n, gone, speed) {
     const skip = (n.skip || 0) + (n.fit ? (n.fit * gone) / n.len : (gone / speed) * this.secPerStep);
+    if (n.ring === 2) return { len: Infinity, fit: undefined, skip: skip || undefined }; // klingt immer ganz aus
     return { len: (n.len - gone) / speed, fit: n.fit && n.fit * (1 - gone / n.len), skip: skip || undefined };
   }
 
@@ -302,8 +303,10 @@ export class Player {
       const onTrack = (fx, at) => (track ? combineFx(fx, trackFxAt(track, clip.start * STEPS_PER_BEAT + local + at)) : fx);
       const noteAt = (n, gone) => {
         const note = { sound: n.sound, p: n.p, ...this._restOf(n, gone, speed), vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: onTrack(paceFx(skipFx(n.fx, gone), speed), atOf(n.s + gone)), until, owner };
-        const key = `${note.sound}|${note.p}|${note.len}|${note.fit}|${note.skip}|${note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`;
-        if (note.vol > 0 && !(notes.get(key)?.until >= until)) notes.set(key, note);
+        // Klang-Dateien zählen wie Schläge nur einmal, die lauteste gewinnt.
+        const file = isFileNote(n.sound), key = `${note.sound}|${note.p}|${note.len}|${note.fit}|${note.skip}|${file ? '' : note.vol}|${note.at}|${tuneKey(note.tune)}|${fxKey(note.fx)}`;
+        const old = notes.get(key);
+        if (note.vol > 0 && !(old && (old.vol > note.vol || (old.vol === note.vol && old.until >= until)))) notes.set(key, note);
       };
       const sizeOf = (h) => h.size && { ...h.size, len: h.size.len / speed };
       // Bausteine mit Effekt-Kette, deren Klang fertig ist. Ihre Schläge und Töne sind darin schon zu hören.
@@ -339,7 +342,7 @@ export class Player {
         if (h.size?.len <= gone + 1e-5) continue;
         hitAt(h.id, atOf(cut.from), h.v * vol, h.tune, onTrack(paceFx(skipFx(h.fx, gone), speed), atOf(cut.from)), until, gone / speed, sizeOf(h));
       }
-      for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > cut.from + 1e-5 && !done.has(n.print)) noteAt(n, cut.from - n.s);
+      for (const n of b.resolvedNotes) if (n.s < from && (n.ring === 2 || n.s + n.len > cut.from + 1e-5) && !done.has(n.print)) noteAt(n, cut.from - n.s);
     };
     if (this.mode === 'baustein') {
       const range = this._barRange();
