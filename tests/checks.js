@@ -9210,6 +9210,7 @@ export const CHECKS = {
     await page.click('#library .card .card-title');
     await page.waitForFunction(() => document.querySelectorAll('.ed-sound').length === 2);
     assert.equal(await page.$$eval('.ed-drums .ed-label', (all) => all.filter((x) => x.textContent.includes('Labor-Dark')).length), 0);
+    await scrolled(page);
     await press(page, 'Labor-Dark', '#editor');
     await page.waitForFunction(() => document.querySelectorAll('.ed-notes .sound-block').length === 2);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1'))[0].note), 'synth');
