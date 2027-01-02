@@ -1532,6 +1532,66 @@ export const CHECKS = {
     assert.deepEqual(await saved(page), before, 'Mithören hat den Song verändert');
   },
 
+  'Oben ausgewählter Baustein ist unten im Editor offen': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const part = (name, color) => ({ name, color, steps: 16, instruments: ['kick'], pattern: { kick: [1] } });
+      const clip = (track, baustein, start) => ({ track, baustein, start });
+      const song = JSON.stringify({
+        tempo: 150, songBars: 8, nextId: 9, sections: [], tracks: [1, 2].map((n) => ({ id: `e${n}`, name: `Ebene ${n}` })),
+        bausteine: { kick: part('Kick', '#ff4d6d'), rest: part('Rest', '#7ee0a1') },
+        clips: [clip('e1', 'kick', 0), clip('e2', 'rest', 0), clip('e1', 'rest', 16)],
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const open = () => page.evaluate(() => (document.querySelector('#editor').hidden ? null : document.querySelector('.ed-name').value));
+    const at = (row, beat) => page.evaluate((row, beat) => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelectorAll('.track-head[data-id]')[row].getBoundingClientRect();
+      return { x: c.left + (beat / 32) * c.width, y: h.top + h.height / 2, bottom: c.bottom };
+    }, row, beat);
+    const click = async (row, beat) => { const p = await at(row, beat); await page.mouse.click(p.x, p.y); };
+    const scroll = () => page.evaluate(() => scrollY);
+    const before = await saved(page), y = await scroll();
+
+    await click(0, 2);
+    assert.equal(await open(), 'Kick', 'der ausgewählte Baustein ist unten nicht offen');
+    assert.ok(await page.$('#library [data-id="kick"].selected.editing'));
+    await click(1, 2);
+    assert.equal(await open(), 'Rest', 'der Editor geht beim nächsten Baustein nicht mit');
+    await click(0, 0.05); // ganz am Rand, wo man sonst kürzt
+    assert.equal(await open(), 'Kick', 'ein Klick am Rand zählt nicht');
+    await scrolled(page);
+    assert.equal(await scroll(), y, 'die Seite ist von selbst gescrollt');
+
+    // Verschiedene ausgewählt oder gar nichts: der bisherige bleibt offen.
+    await page.keyboard.down('Shift');
+    await click(1, 2);
+    await page.keyboard.up('Shift');
+    assert.match(await text(page, '#sel-info'), /^2 Bausteine/);
+    assert.equal(await open(), 'Kick');
+    await click(1, 12);
+    assert.equal(await open(), 'Kick', 'ohne Auswahl ist der Editor zu oder woanders');
+
+    // Nach unten gezogen kommt er zum Mithören, der offene bleibt offen.
+    const p = await at(1, 2);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x + 50, p.bottom + 30, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await open(), 'Kick', 'das Herausziehen hat den Editor gewechselt');
+    assert.deepEqual(await saved(page), before, 'das Auswählen hat den Song geändert');
+    assert.ok(await page.$eval('#undo', (el) => el.disabled), 'das Auswählen zählt als Änderung');
+
+    // Der laufende Song spielt beim Auswählen weiter.
+    await hears(page, 'Song', () => page.click('#play'));
+    await click(1, 2);
+    assert.equal(await open(), 'Rest');
+    assert.match(await text(page, '#play'), /Stop/, 'das Auswählen hat den Song gestoppt');
+    await page.click('#play');
+  },
+
   'Baustein aus der Zeitleiste ziehen: zum Mithören, ohne ihn zu verschieben': async (page) => {
     await page.evaluate(() => {
       const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
