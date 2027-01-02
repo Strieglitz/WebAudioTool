@@ -8585,6 +8585,43 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true, force: true }); }
   },
 
+  'Für Claude: gelöschte Sounds, von denen nur eine leere Zeile übrig ist, stehen nicht im Text': async (page) => {
+    await savedOnce(page);
+    // So sieht ein Song aus, in dem ein eigener Synth keine Töne mehr hat und aus der Bibliothek gelöscht ist.
+    await page.evaluate(() => {
+      const key = `webaudiotool.song.${JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current}`, song = JSON.parse(localStorage.getItem(key));
+      song.samples = [...(song.samples || []), { id: 'smp_weg1', name: 'Alter Synth', peak: 0.8, decay: 10, kit: 'synth', params: {}, edited: 1 }, { id: 'smp_da1', name: 'Neue Kick', peak: 0.8, decay: 5, kit: 'kick', params: {}, edited: 1 }];
+      song.sounds = [...(song.sounds || []), 'hat_crash'];
+      song.volumes = { ...song.volumes, smp_weg1: 0.5, smp_da1: 0.6 };
+      const b = song.bausteine.drop;
+      b.instruments = [...b.instruments, 'smp_weg1', 'smp_da1', 'hat_crash'];
+      b.soundVolumes = { ...b.soundVolumes, smp_weg1: 0.3 };
+      b.pattern = { ...b.pattern, smp_da1: Array.from({ length: b.steps }, (_, i) => (i ? 0 : 1)) };
+      localStorage.setItem(key, JSON.stringify(song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const check = (out) => {
+      assert.ok(!/smp_weg1|Alter Synth|hat_crash/.test(out), 'ein Sound ohne Töne steht noch im Text');
+      const { song } = JSON.parse(out.match(/```json\n(.*)\n```/)[1]);
+      assert.deepEqual(song.samples.map((s) => s.id), ['smp_da1']);
+      assert.ok(song.bausteine.drop.instruments.includes('smp_da1'), 'ein benutzter Sound fehlt');
+      assert.equal(song.volumes.smp_da1, 0.6);
+    };
+    await openFeedback(page, async () => { await page.click('#song-btn'); await page.click('#song-feedback'); });
+    check(await feedbackText(page));
+    await page.keyboard.press('Escape');
+    await page.click('#library .card[data-id="drop"]');
+    await scrolled(page);
+    await openFeedback(page, () => page.click('.ed-share'));
+    check(await feedbackText(page));
+    await page.keyboard.press('Escape');
+    // Der Song selbst und der normale Export behalten die leere Zeile.
+    await savedOnce(page);
+    const kept = await saved(page);
+    assert.ok(kept.bausteine.drop.instruments.includes('smp_weg1') && kept.samples.some((s) => s.id === 'smp_weg1'), 'der Export hat den Song verändert');
+  },
+
   'Für Claude: ein einzelner Baustein mit seinen Teilen': async (page) => {
     await page.click('#library .card[data-id="drop"]');
     await scrolled(page);
