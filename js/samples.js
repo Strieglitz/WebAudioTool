@@ -147,6 +147,13 @@ export function addToLibrary(meta, folder) {
   writeLibrary(list);
 }
 
+// Kopie eines Sounds direkt hinter ihn legen, in denselben Ordner.
+export function addCopyToLibrary(meta, id) {
+  const list = listLibrary(), at = list.findIndex((s) => s.id === id), folder = list[at]?.folder;
+  list.splice(at < 0 ? list.length : at + 1, 0, { ...soundMeta(meta), added: Date.now(), ...(folder && { folder }) });
+  writeLibrary(list);
+}
+
 // Gebaute Sounds, Aufnahmen, Labor-Sounds und Klang-Dateien lassen sich nachträglich ändern, und das gilt dann in allen Songs: der neueste Stand gewinnt.
 export const isNewer = (a, b) => !!(a.kit || a.fx || a.lab) && (a.edited || 0) > (b.edited || 0);
 
