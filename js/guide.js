@@ -217,6 +217,7 @@ const SECTIONS = [
     ] },
     { name: 'Sound verändern', rows: [
       ['„Edit“ am Instrument', 'Öffnet unten die Regler: tiefer / höher, kürzer / länger, weicher / härter. Gilt für die ganze Spur in diesem Baustein. `Esc` schließt sie'],
+      ['„Ausklingen lassen“ bei offenen Hi-Hats', 'Steht unter „Edit“. Sonst schneidet die nächste geschlossene Hi-Hat die offene ab, wie bei einer echten. Geht für die ganze Spur oder nur einen Schlag'],
       ['Schlag in der Leiste bei den Reglern anklicken', 'Regler gelten nur noch für diesen Schlag oder Ton. „Ganze Spur“ schaltet zurück'],
       ['Klick auf einen Schlag oder Ton', 'Dasselbe, direkt im Raster. Fangen mehrere Töne zusammen an, gilt es nur für den angeklickten'],
       ['Punkt im Kästchen', 'Dieser Schlag klingt anders als der Rest der Spur'],

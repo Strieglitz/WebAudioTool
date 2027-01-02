@@ -1,6 +1,6 @@
 import { DRUM_VARIANTS, PLAYED_INSTRUMENTS, SYNTH_VARIANTS } from './library.js';
 import { KITS, playsNotes } from './kits.js';
-import { combineTunes } from './tune.js';
+import { combineTunes, lengthFactor } from './tune.js';
 
 // Alle Klänge, die das Drum-Raster kennt: die festen (core) und die Varianten aus der Sound-Bibliothek.
 // Die festen sind in jedem Song da. Eine Variante kommt erst dazu, wenn man sie in den Song nimmt.
@@ -59,6 +59,19 @@ export function sourceOf(id, tune) {
 
 // Ist es eine Klang-Datei, die auf Tönen gespielt wird? Ihre Länge steht fest, höher heißt schneller.
 export const isFileNote = (id) => !!customs.get(id)?.note;
+
+// Hi-Hats aus dem Baukasten: bis zu dieser Länge (Sekunden) gelten sie als geschlossen, danach als offen. Noch längere sind Becken.
+export const HAT_CLOSED = 0.12, HAT_OPEN = 0.6;
+
+// Ist das eine offene Hi-Hat, die von der nächsten geschlossenen abgeschnitten wird?
+export function isOpenHat(id, tune) {
+  const src = sourceOf(id, tune), def = DRUM_BY_ID[src.id], made = src.kit ? src : def;
+  if (made?.kit) {
+    const sec = made.kit === 'hat' ? (made.params.len / 1000) * lengthFactor(src.tune) : 0;
+    return sec > HAT_CLOSED && sec <= HAT_OPEN;
+  }
+  return src.id === 'openhat' || def?.params?.choke === 'open';
+}
 
 // Wird der Sound als Ton gespielt (Bass, Synth) und nicht als Drum-Schlag?
 export const isSynth = (id) => {

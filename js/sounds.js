@@ -2,7 +2,7 @@
 // Die festen Sounds haben je eine eigene Funktion. Die Varianten der Sound-Bibliothek (library.js)
 // sind Rezepte für wenige gemeinsame Baupläne: _engine_kick, _engine_snare, _engine_clap, _engine_hat, _engine_synth.
 
-import { DRUM_BY_ID, SYNTH_BY_ID, isFileNote, isSynth, sourceOf } from './instruments.js';
+import { DRUM_BY_ID, HAT_CLOSED, HAT_OPEN, SYNTH_BY_ID, isFileNote, isSynth, sourceOf } from './instruments.js';
 import { beating, lengthFactor, pitchFactor, ringOut } from './tune.js';
 import { waveOf } from './samples.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
@@ -412,13 +412,13 @@ export class Sound {
     const t = Math.max(time ?? ctx.currentTime, ctx.currentTime);
     const from = sourceOf(id, tune);
     const smp = this.sampleBuffers[from.id];
-    const pitch = pitchFactor(from.tune) * (smp ? this._pace(id, tune, smp, fit) : 1), len = lengthFactor(from.tune), hard = from.tune?.hard;
+    const pitch = pitchFactor(from.tune) * (smp ? this._pace(id, tune, smp, fit) : 1), len = lengthFactor(from.tune), hard = from.tune?.hard, ring = !!from.tune?.ring;
     const offset = skip * pitch + (smp && head ? head * this._natural(id, tune, smp) * pitchFactor(from.tune) : 0);
     if (skip && !smp) return;
     if (offset && !(offset < smp.duration * Math.min(1, len))) return;
     if (smp) { this._sample(ctx, t, smp, pitch, len, this._cut(this._target(id, gain, hard, 'sample', fx, t, smp.duration / pitch), t, until, offset > 0), offset); return; }
     const def = DRUM_BY_ID[from.id], made = from.kit ? from : def; // made: auch manche eingebauten kommen aus dem Baukasten
-    if (made?.kit) { this._kit(ctx, t, id, made, pitch, len, this._cut(this._target(id, gain, hard, KITS[made.kit].cat, fx, t, RING_SEC * len), t, until)); return; }
+    if (made?.kit) { this._kit(ctx, t, id, made, pitch, len, this._cut(this._target(id, gain, hard, KITS[made.kit].cat, fx, t, RING_SEC * len), t, until), undefined, undefined, 0, ring); return; }
     if (!def) return; // Sample noch nicht geladen
     if (def.take) {
       const hit = percussionHit(def.take);
@@ -427,8 +427,8 @@ export class Sound {
       return;
     }
     this.dest = this._cut(this._target(id, gain, hard, def.cat, fx, t, RING_SEC * len), t, until);
-    if (def.engine) this['_engine_' + def.engine](ctx, t, tuneParams(def.engine, def.params, pitch, len));
-    else this[from.id](ctx, t, pitch, len);
+    if (def.engine) this['_engine_' + def.engine](ctx, t, tuneParams(def.engine, def.params, pitch, len), ring);
+    else this[from.id](ctx, t, pitch, len, ring);
   }
 
   // Wie viel schneller muss eine Klang-Datei laufen, damit sie in fit Sekunden passt? Die Stille an ihrem Ende zählt nicht mit.
@@ -444,7 +444,8 @@ export class Sound {
 
   // Sound aus dem Baukasten. Ein neuer Schlag schneidet den vorigen vom selben Sound ab, sonst werden lange Kicks matschig.
   // dur: Länge des Tons, nur bei Synths. Die klingen natürlich aus. pace: siehe renderKit(). gone: so viele Sekunden vom Anfang weglassen.
-  _kit(ctx, t, id, { kit, params }, pitch, len, to, dur, pace, gone = 0) {
+  // free: eine offene Hi-Hat klingt aus, geschlossene schneiden sie nicht ab.
+  _kit(ctx, t, id, { kit, params }, pitch, len, to, dur, pace, gone = 0, free = false) {
     const before = this.kitTails[id];
     if (!RECORDED.includes(kit) && !playsNotes(kit) && before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
     const src = ctx.createBufferSource();
@@ -459,7 +460,7 @@ export class Sound {
     // Wie bei den eingebauten: Kurze Hi-Hats schneiden offene ab. Noch längere sind Becken, die klingen durch.
     const ring = Math.min((params.len / 1000) * len, src.buffer.duration);
     if (ring <= HAT_CLOSED) this._chokeHat(t);
-    else if (ring <= HAT_OPEN) this.openHat = { gain, start: t, end };
+    else if (ring <= HAT_OPEN && !free) this.openHat = { gain, start: t, end };
   }
 
   // Einmal ausrechnen und merken. Beim Drehen an den Reglern kommen ständig neue dazu, deshalb fliegen die ältesten wieder raus.
@@ -981,9 +982,9 @@ export class Sound {
     this._metal(ctx, t, 0.055 * len, 0.7, pitch);
   }
 
-  openhat(ctx, t, pitch, len) {
+  openhat(ctx, t, pitch, len, free) {
     const g = this._metal(ctx, t, 0.32 * len, 0.55, pitch);
-    this.openHat = { gain: g, start: t, end: t + 0.32 * len };
+    if (!free) this.openHat = { gain: g, start: t, end: t + 0.32 * len };
   }
 
   // ---------- Baupläne für die Varianten der Sound-Bibliothek (Werte: siehe library.js) ----------
@@ -1053,7 +1054,7 @@ export class Sound {
     chain(this._noise(ctx, t, last - t + p.len), fixedFilter(ctx, 'bandpass', p.freq, p.q), g, this._output(ctx, p));
   }
 
-  _engine_hat(ctx, t, p) {
+  _engine_hat(ctx, t, p, free) {
     if (p.choke === 'closed') this._chokeHat(t);
     const g = ctx.createGain();
     const attack = Math.min(p.attack || 0.002, p.len * 0.4);
@@ -1081,7 +1082,7 @@ export class Sound {
       if (p.bp) chain(n, fixedFilter(ctx, 'bandpass', p.bp, 0.6), input); else n.connect(input);
     }
     chain(input, g, this._output(ctx, p));
-    if (p.choke === 'open') this.openHat = { gain: g, start: t, end };
+    if (p.choke === 'open' && !free) this.openHat = { gain: g, start: t, end };
   }
 
   _engine_synth(ctx, t, f, dur, p) {
@@ -1201,8 +1202,6 @@ export class Sound {
 // Tonhöhen der sechs Rechteck-Töne im Verhältnis zueinander, zusammen klingt das nach Metall.
 const METAL = [2, 3, 4.16, 5.43, 6.79, 8.21];
 
-// Selbst gebaute Hi-Hats: bis zu dieser Länge (Sekunden) gelten sie als geschlossen, danach als offen.
-const HAT_CLOSED = 0.12, HAT_OPEN = 0.6;
 const SAME_TIME = 0.002; // Sekunden, so nah beieinander gelten zwei Schläge als gleichzeitig
 
 // Steht im Speicher der ausgerechneten Sounds statt eines Baukastens: eine Solo-Stimme (solo.js).

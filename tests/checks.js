@@ -2817,6 +2817,84 @@ export const CHECKS = {
     }
   },
 
+  'Offene Hi-Hat ausklingen lassen: Schalter unter „Edit“, aus wie bisher, an schneidet keine geschlossene sie ab': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    await press(page, 'Hi-Hats', '#sound-tabs');
+    for (const id of ['hat_dirty', 'hat_openlong', 'hat_open909', 'openhat']) await intoBaustein(page, id);
+    const edit = async (id) => {
+      await page.click(`.ed-tune[data-sound="${id}"]`);
+      await page.waitForFunction((id) => document.querySelector(`.ed-tune[data-sound="${id}"]`).getAttribute('aria-expanded') === 'true' && document.querySelector('.tune-ring'), { timeout: 5000 }, id);
+    };
+    // Gespeichert wird kurz nach jeder Änderung, auf einem vollen Rechner auch mal später.
+    const stored = async (get, want) => {
+      let now;
+      for (let i = 0; i < 10; i++) if (isDeepStrictEqual(now = get(await savedBaustein(page)), want)) return;
+      assert.deepEqual(now, want);
+    };
+    const ring = () => page.$eval('.tune-ring', (el) => ({ shown: !el.hidden, on: el.firstChild.checked, fixed: el.firstChild.disabled }));
+    await page.waitForSelector('.ed-tune[data-sound="openhat"]');
+    await edit('hat_dirty');
+    assert.equal((await ring()).shown, false, 'eine geschlossene braucht den Schalter nicht');
+
+    // So laut klingt die offene nach, wenn die Dirty-Hat einen Step später kommt und schon wieder vorbei ist.
+    const rest = (id, tune, closed) => page.evaluate(async (id, tune, closed) => {
+      const { Sound } = await import('./js/sounds.js');
+      const s = new Sound(), RATE = 44100;
+      s.setupDry(new OfflineAudioContext(1, RATE, RATE));
+      s.out.connect(s.ctx.destination);
+      s.play(id, 0, 1, tune || undefined);
+      if (closed) s.play('hat_dirty', 0.1);
+      const d = (await s.ctx.startRendering()).getChannelData(0).slice(0.21 * RATE, 0.27 * RATE);
+      return Math.sqrt(d.reduce((sum, v) => sum + v * v, 0) / d.length);
+    }, id, tune, closed);
+
+    for (const id of ['hat_openlong', 'hat_open909', 'openhat']) {
+      await edit(id);
+      assert.deepEqual(await ring(), { shown: true, on: false, fixed: false }, id);
+      await page.click('.tune-ring input');
+      const tune = { ring: true };
+      await stored((b) => b.tunes?.[id], tune);
+      const [alone, off, on] = [await rest(id, null, false), await rest(id, null, true), await rest(id, tune, true)];
+      const show = `${id}: allein ${alone}, aus ${off}, an ${on}`;
+      assert.ok(off < alone / 5, `aus: wird nicht mehr abgeschnitten, alte Songs klingen anders. ${show}`);
+      assert.ok(on > alone * 0.9, `an: klingt nicht aus. ${show}`);
+    }
+
+    // „Zurücksetzen“ gilt nur für die Regler. Wieder aus heißt: nichts bleibt im Song zurück.
+    await page.focus('.tune-knobs input[data-key="len"]');
+    await page.keyboard.press('ArrowLeft');
+    await page.click('.tune-reset');
+    await stored((b) => b.tunes?.openhat, { ring: true });
+    await page.click('.tune-ring input');
+    await stored((b) => b.tunes?.openhat, undefined);
+
+    // Gilt es für die ganze Spur, ist es am einzelnen Schlag fest an. Steht die Spur auf aus, geht es auch nur für ihn.
+    const pick = async (id) => {
+      const first = async () => (await page.evaluateHandle((id) => [...document.querySelectorAll('.ed-drums .ed-row')]
+        .find((r) => r.querySelector(`.ed-tune[data-sound="${id}"]`)).querySelector('.cell'), id)).click();
+      await page.click('.tune-close'); // sonst wählt der Klick den Schlag gleich aus
+      await first();
+      await edit(id);
+      const whole = await text(page, '.tune-scope');
+      await first();
+      await page.waitForFunction((old) => document.querySelector('.tune-scope').textContent !== old, { timeout: 3000 }, whole);
+    };
+    await pick('hat_openlong');
+    assert.deepEqual(await ring(), { shown: true, on: true, fixed: true });
+    await pick('openhat');
+    assert.deepEqual(await ring(), { shown: true, on: false, fixed: false });
+    await page.click('.tune-ring input');
+    await stored((b) => b.hitTunes?.openhat, { 0: { ring: true } });
+
+    // Nach dem Neuladen noch da, auch im Text für Claude.
+    await page.reload();
+    await page.waitForSelector('#library .card[data-id]');
+    await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
+    await scrolled(page);
+    await openFeedback(page, () => press(page, 'Für Claude', '#editor'));
+    assert.match(await feedbackText(page), /Lange offene Hat.*Ausklingen lassen/);
+  },
+
   'Drums nach echten Vorbildern: laut genug, ohne Zischen, und gleich wie im Baukasten': async (page) => {
     const { sounds, plain, choked, own } = await page.evaluate(async () => {
       const { KITS, REAL_DRUMS } = await import('./js/kits.js');
