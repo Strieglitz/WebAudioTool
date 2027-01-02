@@ -3020,6 +3020,7 @@ export const CHECKS = {
     await press(page, 'Hi-Hats', '#sound-tabs');
     for (const id of ['hat_dirty', 'hat_openlong', 'hat_open909', 'openhat']) await intoBaustein(page, id);
     const edit = async (id) => {
+      await scrolled(page);
       await page.click(`.ed-tune[data-sound="${id}"]`);
       await page.waitForFunction((id) => document.querySelector(`.ed-tune[data-sound="${id}"]`).getAttribute('aria-expanded') === 'true' && document.querySelector('.tune-ring'), { timeout: 5000 }, id);
     };
