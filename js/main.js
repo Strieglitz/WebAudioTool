@@ -664,6 +664,7 @@ const timeline = new Timeline({
   onLane: () => { renderHeads(); changed(); },
   onPreview: (id) => { if (!player.playing) sound.play(id); },
   onSelect: () => renderSelection(),
+  onPick: () => followSelection(),
   // Clips unten aus der Zeitleiste ziehen: Sie bleiben im Song, wo sie sind, und kommen nur zum Mithören mit.
   canCarry: () => !!editor.id,
   onCarry: carryClip,
@@ -1284,11 +1285,22 @@ function loadSongSamples() {
 markNotes();
 loadSongSamples();
 
-function openEditor(id, behavior = 'smooth') {
+function showInEditor(id) {
   editor.open(id);
   along.render();
   renderLibrary();
   renderSounds();
+}
+
+// Was oben ausgewählt ist, liegt unten schon zum Bearbeiten bereit. Die Seite bleibt dabei, wo sie ist.
+// Bei verschiedenen Bausteinen ist nicht klar, welcher gemeint ist, dann bleibt der bisherige offen.
+function followSelection() {
+  const id = selectedType();
+  if (id && id !== editor.id) showInEditor(id);
+}
+
+function openEditor(id, behavior = 'smooth') {
+  showInEditor(id);
   editor.root.scrollIntoView({ behavior, block: 'nearest' });
 }
 
