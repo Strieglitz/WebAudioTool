@@ -1881,6 +1881,191 @@ export const CHECKS = {
     await page.click('.ed-play');
   },
 
+  'Einzelne Takte im Baustein loopen: anklicken, ziehen, ausschalten': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const song = JSON.stringify({
+        tempo: 240, songBars: 16, nextId: 4, sections: [], clips: [], tracks: [{ id: 'e1', name: 'Ebene 1' }],
+        bausteine: {
+          lang: { name: 'Lang', color: '#ff4d6d', steps: 128, instruments: ['kick', 'hoover'], pattern: { kick: [1] }, notes: [{ s: 0, p: 0, len: 128, sound: 'hoover' }] },
+          kurz: { name: 'Kurz', color: '#06d6a0', steps: 16, instruments: ['kick'], pattern: { kick: [1] } },
+          kombi: { name: 'Kombi', color: '#4da3ff', steps: 128, instruments: [], pattern: {}, children: [{ baustein: 'lang', start: 0, lane: 0 }] },
+        },
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song));
+    });
+    await page.reload();
+    await page.waitForSelector('#library [data-id="lang"] canvas');
+    const before = await saved(page);
+    await page.setViewport({ width: 2000, height: 1000 }); // so breit, dass acht Takte ohne Scrollen passen
+    const open = async (id) => {
+      await page.$eval(`#library [data-id="${id}"] canvas`, (el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      await page.click(`#library [data-id="${id}"] canvas`);
+      await scrolled(page);
+    };
+    await open('lang');
+    const play = () => text(page, '.ed-play');
+    const on = () => page.$$eval('.ed-loop-bar.on', (els) => els.map((el) => Number(el.textContent)));
+    const bar = async (n) => {
+      const r = await (await page.$(`.ed-loop-bar:nth-child(${n})`)).boundingBox();
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    };
+    const click = async (n) => page.mouse.click(...await bar(n));
+    const drag = async (a, b) => {
+      await page.mouse.move(...await bar(a));
+      await page.mouse.down();
+      await page.mouse.move(...await bar(b), { steps: 4 });
+      await page.mouse.up();
+    };
+    // Takte (ab 1), die in dieser Zeit zu sehen sind. Bei 240 BPM dauert einer eine Sekunde.
+    const barsIn = (ms) => page.evaluate(async (time) => {
+      const seen = new Set(), cells = [...document.querySelectorAll('.ed-drums .ed-row:not(.ed-numbers)')][0].querySelectorAll('.cell');
+      for (const end = performance.now() + time; performance.now() < end;) {
+        const i = [...cells].findIndex((c) => c.classList.contains('now'));
+        if (i >= 0) seen.add(Math.floor(i / 16) + 1);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return [...seen].sort();
+    }, ms);
+
+    // Jedes Feld liegt über seinem Takt, und dunkel ist genau, was nicht läuft.
+    await click(3);
+    assert.deepEqual(await on(), [3]);
+    assert.equal(await play(), '► Takt 3');
+    const off = await page.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect();
+      const bad = [], near = (a, b, what) => { if (Math.abs(a - b) > 4) bad.push(`${what}: ${a} statt ${b}`); };
+      for (const g of ['.ed-drums', '.ed-notes']) {
+        const cells = document.querySelector(g).querySelector('.ed-row:not(.ed-numbers, .ed-reach)').querySelectorAll('.cell');
+        document.querySelectorAll('.ed-loop-bar').forEach((el, i) => { near(box(el).left, box(cells[i * 16]).left, `${g} Takt ${i + 1} links`); near(box(el).right, box(cells[i * 16 + 15]).right, `${g} Takt ${i + 1} rechts`); });
+        const [a, b] = document.querySelector(g).querySelectorAll('.ed-shade');
+        near(box(a).left, box(cells[0]).left, 'dunkel ab'); near(box(a).right, box(cells[31]).right, 'dunkel bis');
+        near(box(b).left, box(cells[48]).left, 'danach ab'); near(box(b).right, box(cells[127]).right, 'danach bis');
+      }
+      return bad;
+    });
+    assert.deepEqual(off, [], 'Leiste oder Abdunklung ist gegen das Raster verschoben');
+
+    // Der Ton hat zwei Takte früher angefangen und ist trotzdem zu hören. Es läuft nur dieser Takt, auch nach der ersten Runde.
+    await hears(page, 'Takt 3 im Loop', () => page.click('.ed-play'));
+    assert.deepEqual(await barsIn(2300), [3]);
+    // Beim Laufen mehrere wählen: springt hin. Ausschalten: läuft einfach weiter.
+    await drag(6, 5);
+    assert.deepEqual(await on(), [5, 6]);
+    await wait(200);
+    assert.deepEqual(await barsIn(2500), [5, 6]);
+    await click(5);
+    await wait(200);
+    await page.click('.ed-loop-off');
+    assert.deepEqual(await on(), []);
+    assert.ok((await barsIn(1800)).includes(6), 'nach dem Ausschalten geht es nicht weiter');
+    await page.click('.ed-play');
+    assert.equal(await play(), '► Anhören');
+    assert.equal(await page.$('.ed-shade'), null);
+
+    // Mit Shift erweitern, noch ein Klick auf einen einzelnen: aus. Alle Takte sind dasselbe wie kein Loop.
+    await click(1);
+    await page.keyboard.down('Shift');
+    await click(5);
+    await page.keyboard.up('Shift');
+    assert.equal(await play(), '► Takt 1–5');
+    await click(2);
+    await click(2);
+    assert.deepEqual(await on(), []);
+    await drag(1, 8);
+    assert.deepEqual(await on(), []);
+
+    // Zahlen über dem Raster: innerhalb bleibt der Loop, außerhalb geht er aus.
+    await drag(2, 4);
+    await page.click('.ed-drums .ed-num[data-s="32"]');
+    assert.deepEqual(await on(), [2, 3, 4]);
+    assert.equal(await play(), '► Ab Takt 3');
+    await page.click('.ed-drums .ed-num[data-s="96"]');
+    assert.deepEqual(await on(), []);
+    assert.equal(await play(), '► Ab Takt 7');
+    assert.deepEqual(await saved(page), before, 'der Loop hat den Song verändert');
+
+    // Kürzer gemacht, fällt weg, was es nicht mehr gibt.
+    await click(7);
+    await page.select('.ed-len select', '64');
+    assert.deepEqual(await on(), []);
+    assert.equal(await play(), '► Anhören');
+    await ctrl(page, 'z');
+
+    // Nur ein Takt: nichts auszuwählen. Ein Baustein aus Bausteinen kann es auch.
+    await open('kurz');
+    assert.equal(await page.$eval('.ed-loop', (el) => el.offsetParent === null), true);
+    await open('kombi');
+    await click(5);
+    assert.equal(await page.$$eval('.kb-ruler .ed-shade', (els) => els.length), 2);
+    await page.click('.ed-play');
+    await page.waitForFunction(() => !document.querySelector('.kb-head').hidden);
+    await wait(1200);
+    const at = await page.$eval('.kb-head', (el) => parseFloat(el.style.left));
+    assert.ok(at >= 50 && at < 62.5, `die Kombi spielt bei ${at} %`);
+    await page.click('.ed-play');
+  },
+
+  'Geloopte Takte: lange Töne klingen jede Runde gleich, und Mitgehörtes bleibt bei seinen Takten': async (page) => {
+    const got = await page.evaluate(async () => {
+      const { Player } = await import('./js/player.js');
+      const { normalize, resolveAll } = await import('./js/data.js');
+      const song = { tempo: 150, clips: [], bausteine: {
+        a: normalize({ steps: 64, notes: [{ s: 0, p: 0, len: 64, sound: 'acid' }], pattern: { clap: Array.from({ length: 64 }, (_, i) => (i === 50 ? 1 : 0)) } }),
+        b: normalize({ steps: 128, pattern: { kick: Array.from({ length: 128 }, (_, i) => (i === 52 || i === 116 ? 1 : 0)) } }),
+        c: normalize({ steps: 16, pattern: { hat: [1] } }),
+      } };
+      resolveAll(song);
+      const ctx = { currentTime: 0 };
+      let played = [];
+      const sound = {
+        ctx, ensure: () => ctx, prepareNote() {}, silence() {},
+        play: (id, t, v, tune, fx, until, skip) => { if (!skip) played.push([id, t]); }, // mit skip ist es nur der Rest von einem früheren Schlag
+        playNote: (id, p, dur, t, v, tune, fx, until) => played.push([id, t, Math.min(dur, until - t)]),
+      };
+      const player = new Player(sound, song);
+      let loop = { from: 48, to: 64 };
+      player.bausteinLoop = () => loop;
+      player.along = () => ['b', 'c'];
+      const run = (steps) => { for (const end = ctx.currentTime + steps * player.secPerStep; ctx.currentTime < end; ctx.currentTime += 0.01) player._tick(); };
+      const heard = () => {
+        const { startTime, secPerStep } = player;
+        const out = played.map(([id, t, len]) => [id, Math.round((t - startTime) / secPerStep), ...(len === undefined ? [] : [Math.round(len / secPerStep)])]);
+        return out.sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1));
+      };
+      // Startpunkt mitten im letzten Takt: Dort geht es nur beim ersten Mal los.
+      player.playBaustein('a', 56);
+      clearInterval(player._timer);
+      run(38);
+      const round = heard();
+      // Ausgeschaltet: Der Ton hört am Ende der Takte auf und klingt genau dort weiter.
+      loop = { from: 16, to: 32 };
+      player.stop();
+      played = [];
+      player.playBaustein('a');
+      clearInterval(player._timer);
+      run(8);
+      loop = null;
+      run(12);
+      const off = heard().filter(([id]) => id === 'acid');
+      // Vorspielen: einmal diese Takte, dann Schluss.
+      loop = { from: 16, to: 32 };
+      player.stop();
+      player.playBaustein('a', 0, true);
+      clearInterval(player._timer);
+      run(20);
+      return { round, off, once: player.mode };
+    });
+    assert.deepEqual(got.round, [
+      ['acid', 0, 8],
+      ['acid', 8, 16], ['hat', 8], ['clap', 10], ['kick', 12],
+      ['acid', 24, 16], ['hat', 24], ['clap', 26], ['kick', 28],
+    ]);
+    assert.deepEqual(got.off, [['acid', 0, 16], ['acid', 16, 32]]);
+    assert.equal(got.once, null);
+  },
+
   'Springen im Baustein hält Mitgehörtes im Takt und legt nichts doppelt übereinander': async (page) => {
     const got = await page.evaluate(async () => {
       const { Player } = await import('./js/player.js');

@@ -419,6 +419,19 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-start { display: block; position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -3px; background: #7ee0a1; pointer-events: none; z-index: 3; }
 .ed-start::before { content: ''; position: absolute; top: 0; left: 0; border: 4px solid transparent; border-left-color: #7ee0a1; border-top-color: #7ee0a1; }
 .kb-ruler .ed-start { bottom: auto; margin-left: -1px; }
+/* Ein Feld pro Takt, genau über den Takten im Raster: 9px sind zwei Abstände und die schmale Spalte dazwischen (step-columns.js). */
+.ed-loop { display: grid; grid-template-columns: var(--ed-label-w) 1fr; gap: 3px; align-items: center; margin-top: 0.6rem; font-size: 12px; }
+.ed-loop[hidden] { display: none; }
+.ed-loop-head { display: flex; align-items: center; gap: 0.5rem; min-width: 0; color: #8a93a8; }
+.ed-loop-head strong { font-size: 13px; color: #dfe3ec; }
+.ed-loop .ed-loop-off { width: auto; padding: 0 0.5rem; }
+.ed-loop-bars { display: flex; flex-wrap: wrap; gap: 4px 9px; touch-action: none; user-select: none; }
+.ed-loop-bar { flex: 1 1 0; min-width: 1.5rem; padding: 3px 0; font: inherit; font-weight: 600; color: #8a93a8; background: #1b2130; border: 1px solid #2c3242; border-radius: 5px; cursor: pointer; }
+.ed-loop-bar:hover { color: #7ee0a1; border-color: #7ee0a1; }
+.ed-loop-bar.on { color: #10131a; background: #7ee0a1; border-color: #7ee0a1; }
+/* --from und --to: Anteil der Steps. Nach dem letzten Takt kommt kein Abstand mehr, deshalb 6px mehr als da ist. */
+.ed-shade { --w: calc(100% - var(--ed-label-w) + 6px); position: absolute; top: 0; bottom: 0; left: calc(var(--ed-label-w) + 3px + var(--w) * var(--from) - 3px); width: calc(var(--w) * (var(--to) - var(--from)) - 3px); background: rgba(16, 19, 26, 0.6); pointer-events: none; z-index: 2; }
+.kb-ruler .ed-shade { bottom: auto; left: calc(100% * var(--from)); width: calc(100% * (var(--to) - var(--from))); }
 .ed-num-legend { text-align: left; color: #6f788d; font-style: italic; }
 .ed-label {
   font: inherit;

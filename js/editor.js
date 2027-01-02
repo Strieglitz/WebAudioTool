@@ -76,6 +76,8 @@ export function coloredOption(b, id) {
   return option;
 }
 
+const barsText = ({ from, to }) => (to - from === 1 ? `Takt ${to}` : `Takt ${from + 1}–${to}`);
+
 export class Editor {
   constructor({ root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare, onLab, prints, onChain }) {
     Object.assign(this, { root, song, sound, player, onChange, onOpen, onClose, useCount, onAddSample, onUseSound, onBrowse, onSelectParts, onInstruments, onRenameSample, onSaveSound, onBuildSound, onRecord, onLayout, onShare, onLab, prints, onChain });
@@ -112,6 +114,7 @@ export class Editor {
     this.fxCurve = undefined; // Effekt, dessen Kurve groß zu sehen ist. null = keiner, undefined = noch nichts gewählt (dann der erste mit Kurve)
     this.probe = null;        // Effekt, der gerade nur probegehört wird: { id, what, b: Baustein, started: hat er das Abspielen angefangen? }
     this.startAt = 0;     // ab diesem Step spielt „Anhören“ (siehe _startHere)
+    this.loop = null;     // nur diese Takte laufen beim Anhören: { from, to } ab 0, to zählt nicht mehr dazu. null = alle (siehe loopSteps)
     this.lastStep = -1;
     this.view = 'curve';  // wie Teile einer Kombi gezeigt werden: 'curve' oder 'steps'
     this.back = [];       // Kombis, aus denen man per Doppelklick in ein Teil gesprungen ist
@@ -124,7 +127,7 @@ export class Editor {
     if (!keepBack) this.back = [];
     this.flash = '';
     if (this.player.mode === 'baustein' && this.player.bausteinId !== id) this.player.stop();
-    if (this.id !== id) this.startAt = 0;
+    if (this.id !== id) { this.startAt = 0; this.loop = null; }
     this.id = id;
     this._showLooks(false);
     this._showAdds(false);
@@ -188,6 +191,10 @@ export class Editor {
         <span class="muted ed-sample-msg" role="status"></span>
       </div>
       <p class="ed-empty" hidden>Noch leer. Über „＋ Hinzufügen“ holst du Drums, Bass, Synths oder eigene Sounds herein.</p>
+      <div class="ed-loop" role="group" aria-label="Takte loopen" title="Klick: nur diesen Takt loopen, noch ein Klick: aus&#10;Ziehen, oder Shift + Klick: mehrere Takte loopen">
+        <div class="ed-loop-head"><strong>⟳ Loop</strong><span class="ed-loop-what"></span><button class="mini-btn ed-loop-off" type="button" title="Wieder den ganzen Baustein hören">Aus</button></div>
+        <div class="ed-loop-bars"></div>
+      </div>
       <div class="ed-fxview" hidden><div class="ed-fxview-rows"></div><div class="ed-fxview-time"><div class="ed-fxview-head" hidden></div></div></div>
       <div class="ed-sec ed-sec-drums">
         <div class="ed-sec-head"><span class="ed-sec-title" title="Klick auf ein leeres Kästchen: Schlag setzen, Ziehen malt mehrere&#10;Kasten über mehrere Schläge ziehen: auswählen. Neben oder über dem Raster anfangen, mit Shift überall&#10;Klick auf einen Schlag: auswählen, unten erscheinen Klang und Länge nur für ihn (mit Shift mehrere). Entf löscht&#10;Schlag ziehen: verschieben, alle markierten gehen mit, auch Töne. Mit Strg oder Alt: Kopie&#10;Rechtsklick: löschen, Ziehen löscht mehrere&#10;Töne: Tonleiter dieser Drum, damit wird aus ihr eine Melodie&#10;Edit: Sound verändern (höher, kürzer, härter …)&#10;Balken unten: Lautstärke pro Schlag&#10;Weißer Griff am letzten Schlag: nach rechts ziehen führt das Muster weiter. Doppelklick: bis zum Ende&#10;Eigene Klang-Dateien: Die Linie unter den Steps zeigt, wie lang sie klingen. Schlag anklicken, dann am linken oder rechten Rand ziehen">Drums</span><button class="btn small ghost ed-tidy" type="button" title="Alle Drum-Zeilen ohne Schläge aus diesem Baustein nehmen. Über „＋ Hinzufügen“ holst du sie jederzeit zurück.">Leere Zeilen entfernen</button>
@@ -229,6 +236,7 @@ export class Editor {
     this.nameInput = r.querySelector('.ed-name');
     this.lenSelect = r.querySelector('.ed-len select');
     this.playBtn = r.querySelector('.ed-play');
+    this._buildLoop();
     this.fxBtn = r.querySelector('.ed-fx');
     this.fxBtn.addEventListener('click', () => { if (this.fxFor) this.closeTune(); else this._openFx(WHOLE); });
     this.fxView = r.querySelector('.ed-fxview');
@@ -647,6 +655,7 @@ export class Editor {
       g.style.setProperty('--cell', cell);
     }
     this.lastStep = -1;
+    this._renderLoop();
     if (this.startAt >= b.steps) this.startAt = 0; // der Baustein ist kürzer geworden
     this.drumCells = [];
     this.noteCells = [];
@@ -743,6 +752,7 @@ export class Editor {
     }
     this._onRuler(head, (e) => { const n = e.target.closest('.ed-num'); return n && Number(n.dataset.s); });
     g.appendChild(head);
+    this._shade(g);
   }
 
   // ---------- Startpunkt: ab hier wird angehört ----------
@@ -765,6 +775,10 @@ export class Editor {
   // Rastet auf Beats ein, exact: auf einzelne Steps.
   _startHere(s, exact) {
     this.startAt = exact ? s : s - (s % STEPS_PER_BEAT);
+    // Außerhalb der geloopten Takte geklickt: Dann will man dort hören, und der Loop ist vorbei.
+    const loop = this.loopSteps();
+    if (loop && (this.startAt < loop.from || this.startAt >= loop.to)) this.loop = null;
+    this._paintLoop();
     this._paintStart();
     this.updatePlayButton();
     if (this.player.mode !== 'baustein' || this.player.bausteinId !== this.id) return;
@@ -783,6 +797,113 @@ export class Editor {
     el.style.left = (s / this.baustein.steps) * 100 + '%';
     el.style.height = this.kbRuler.offsetHeight + this.kbLanes.offsetHeight + 'px';
     this.kbRuler.append(el);
+  }
+
+  // ---------- Loop: nur einzelne Takte anhören ----------
+  // Die Leiste über dem Raster hat ein Feld pro Takt. Gespeichert wird die Auswahl nicht, am Baustein ändert sich nichts.
+
+  // Die geloopten Takte in Steps, null = der ganze Baustein.
+  loopSteps(id = this.id) {
+    const b = this.baustein;
+    if (!b || id !== this.id || !this.loop) return null;
+    const from = this.loop.from * STEPS_PER_BAR, to = Math.min(this.loop.to * STEPS_PER_BAR, b.steps);
+    return from >= b.steps || (!from && to === b.steps) ? null : { from, to };
+  }
+
+  _buildLoop() {
+    const r = this.root;
+    this.loopRow = r.querySelector('.ed-loop');
+    this.loopBars = r.querySelector('.ed-loop-bars');
+    this.loopWhat = r.querySelector('.ed-loop-what');
+    this.loopOff = r.querySelector('.ed-loop-off');
+    this.loopOff.addEventListener('click', () => this._setLoop(null));
+    let drag = null; // { bar: hier gedrückt, from, to }
+    const barAt = (e) => {
+      const far = (el) => { const q = el.getBoundingClientRect(); return Math.hypot(Math.max(q.left - e.clientX, 0, e.clientX - q.right), Math.max(q.top - e.clientY, 0, e.clientY - q.bottom)); };
+      const bars = [...this.loopBars.children];
+      return bars.indexOf(bars.reduce((best, el) => (far(el) < far(best) ? el : best)));
+    };
+    const span = (a, b) => ({ from: Math.min(a, b), to: Math.max(a, b) + 1 });
+    // Noch ein Klick auf den einzigen geloopten Takt schaltet den Loop aus.
+    const pick = (next) => this._setLoop(next.to - next.from === 1 && this.loop?.from === next.from && this.loop.to === next.to ? null : next);
+    this.loopBars.addEventListener('pointerdown', (e) => {
+      if (e.button || drag) return;
+      const at = barAt(e), loop = e.shiftKey && this.loopSteps() && this.loop;
+      // Mit Shift bleibt das Ende stehen, das weiter weg ist.
+      const bar = !loop ? at : at < loop.from ? loop.to - 1 : loop.from;
+      drag = { id: e.pointerId, bar, ...span(bar, at) };
+      this._paintLoop(drag);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== drag?.id) return;
+      Object.assign(drag, span(drag.bar, barAt(e)));
+      this._paintLoop(drag);
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== drag?.id) return;
+      const { from, to } = drag;
+      drag = null;
+      if (this.baustein) pick({ from, to });
+    });
+    window.addEventListener('pointercancel', (e) => { if (e.pointerId === drag?.id) { drag = null; if (this.baustein) this._paintLoop(); } });
+    // Mit der Tastatur (Enter) kommt nur ein click ohne Maus.
+    this.loopBars.addEventListener('click', (e) => { const i = [...this.loopBars.children].indexOf(e.target); if (!e.detail && i >= 0) pick(span(i, i)); });
+  }
+
+  // Läuft der Baustein schon, springt er an den Anfang der neuen Takte. Ausschalten geht ohne Sprung.
+  _setLoop(loop) {
+    this.loop = loop;
+    if (!this.loopSteps()) this.loop = null; // alle Takte ausgewählt
+    const steps = this.loopSteps();
+    if (steps) this.startAt = 0;
+    this._paintLoop();
+    this._paintStart();
+    this.updatePlayButton();
+    if (steps && this.player.mode === 'baustein' && this.player.bausteinId === this.id) this._keepProbe(() => this.player.jumpBaustein(steps.from));
+  }
+
+  _renderLoop() {
+    const { steps } = this.baustein, bars = Math.ceil(steps / STEPS_PER_BAR);
+    if (!this.loopSteps()) this.loop = null; // der Baustein ist kürzer geworden
+    this.loopRow.hidden = bars < 2;
+    this.loopBars.replaceChildren(...Array.from({ length: bars }, (_, i) => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'ed-loop-bar';
+      el.textContent = String(i + 1);
+      el.setAttribute('aria-label', `Takt ${i + 1} loopen`);
+      el.style.flexGrow = Math.min(STEPS_PER_BAR, steps - i * STEPS_PER_BAR) / STEPS_PER_BAR;
+      return el;
+    }));
+    this._paintLoop();
+  }
+
+  // shown: beim Ziehen die Takte unter der Maus, sonst die geloopten.
+  _paintLoop(shown = this.loop) {
+    [...this.loopBars.children].forEach((el, i) => {
+      const on = !!shown && i >= shown.from && i < shown.to;
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-pressed', String(on));
+    });
+    this.loopWhat.textContent = shown ? barsText(shown) : 'ganzer Baustein';
+    this.loopOff.hidden = !this.loop;
+    for (const el of this.root.querySelectorAll('.ed-shade')) el.remove();
+    for (const g of [this.drumGrid, this.noteGrid, this.kbRuler]) if (g?.childElementCount) this._shade(g);
+  }
+
+  // Was nicht läuft, ist im Raster abgedunkelt. Bedienen lässt es sich weiter.
+  _shade(el) {
+    const loop = this.loopSteps();
+    if (!loop) return;
+    const { steps } = this.baustein;
+    for (const [from, to] of [[0, loop.from], [loop.to, steps]]) {
+      if (from === to) continue;
+      const shade = Object.assign(document.createElement('i'), { className: 'ed-shade' });
+      shade.style.setProperty('--from', from / steps);
+      shade.style.setProperty('--to', to / steps);
+      if (el === this.kbRuler) shade.style.height = this.kbRuler.offsetHeight + this.kbLanes.offsetHeight + 'px';
+      el.append(shade);
+    }
   }
 
   _renderDrums() {
@@ -3503,7 +3624,7 @@ export class Editor {
   updatePlayButton() {
     const on = this.player.mode === 'baustein' && this.player.bausteinId === this.id;
     const beat = this.startAt / STEPS_PER_BEAT;
-    this.playBtn.textContent = on ? '■ Stopp' : beat ? `► Ab ${posText(beat)}` : '► Anhören';
+    this.playBtn.textContent = on ? '■ Stopp' : beat ? `► Ab ${posText(beat)}` : this.loopSteps() ? `► ${barsText(this.loop)}` : '► Anhören';
     this.playBtn.classList.toggle('active', on);
     if (this.fx) this.fx.playBtn.textContent = this.playBtn.textContent;
   }
@@ -3610,6 +3731,7 @@ export class Editor {
     this.partsHide.hidden = b.children.length > 0;
     this._renderKombiTip();
     this._paintChildSel();
+    this._shade(this.kbRuler);
     this._paintStart();
   }
 
