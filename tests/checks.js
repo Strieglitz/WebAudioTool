@@ -3023,6 +3023,7 @@ export const CHECKS = {
       await scrolled(page);
       await page.click(`.ed-tune[data-sound="${id}"]`);
       await page.waitForFunction((id) => document.querySelector(`.ed-tune[data-sound="${id}"]`).getAttribute('aria-expanded') === 'true' && document.querySelector('.tune-ring'), { timeout: 5000 }, id);
+      await scrolled(page); // die Zeile rückt über das Feld, vorher gehen Klicks daneben
     };
     // Gespeichert wird kurz nach jeder Änderung, auf einem vollen Rechner auch mal später.
     const stored = async (get, want) => {
@@ -4041,6 +4042,69 @@ export const CHECKS = {
     await page.reload();
     await page.waitForSelector('#sound-list .card');
     assert.deepEqual((await savedBaustein(page)).hitVolumes, { kick: { 20: 0, 24: 0.5 }, clap: { 10: 0.5 } });
+  },
+
+  'Lautstärke einer ganzen Drum im Baustein': async (page) => {
+    await press(page, 'Neuer Baustein', '#library');
+    for (const name of ['Kick', 'Clap']) await addSound(page, name);
+    await scrolled(page);
+    const cell = (row, s) => `.ed-drums .ed-row:nth-child(${row + 2}) .cell:nth-child(${s + 2})`;
+    for (const s of [2, 6]) await page.click(cell(1, s));
+    for (const s of [0, 4]) await page.click(cell(0, s));
+    const slide = async (sel, v) => {
+      const r = await (await page.$(sel)).boundingBox(), knob = 16; // der Griff bleibt innerhalb des Reglers
+      await page.mouse.click(r.x + knob / 2 + (r.width - knob) * (v / 1.5), r.y + r.height / 2);
+    };
+    const GRID = '.ed-drum-vol input', EDIT = '.tune-volume input', value = (sel) => page.$eval(sel, (el) => Number(el.value));
+    const near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.04, `${what}: ${a} statt ${b}`);
+    const played = async () => (await saved(page), page.evaluate(async () => {
+      const data = await import('./js/data.js'), song = data.loadSong(JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current);
+      return Object.values(song.bausteine).at(-1).hits.map((h) => [h.id, h.s, h.v]);
+    }));
+    // Neben den Balken: nur die Kick wird leiser, alle ihre Schläge. Man hört sie gleich einmal.
+    await hears(page, 'Regler am Raster', () => slide(GRID, 0.5));
+    let b = await savedBaustein(page);
+    assert.deepEqual(Object.keys(b.soundVolumes), ['kick']);
+    const v = b.soundVolumes.kick;
+    near(v, 0.5, 'Kick');
+    assert.equal(b.hitVolumes, undefined, 'einzelne Schläge bleiben, wie sie sind');
+    for (const [id, s, loud] of await played()) near(loud, id === 'kick' ? v : 1, `${id} auf ${s}`);
+    // Unter „Edit“ steht derselbe Wert, und er gilt auch dort.
+    await page.click('.ed-tune[data-sound="kick"]');
+    await scrolled(page);
+    assert.equal(await value(EDIT), Math.round(v * 100));
+    await slide(EDIT, 1.2);
+    b = await savedBaustein(page);
+    near(b.soundVolumes.kick, 1.2, 'unter Edit');
+    assert.equal(await value(GRID), Math.round(b.soundVolumes.kick * 100), 'der Regler am Raster geht nicht mit');
+    // Nur ein Schlag: der Regler unter „Edit“ ist dann sein Balken.
+    await page.click('.tune-hits .tune-hit:nth-child(6)');
+    await page.waitForFunction(() => document.querySelector('.tune-scope').textContent.startsWith('nur'));
+    assert.equal(await value(EDIT), 100);
+    await slide(EDIT, 0.5);
+    const whole = b.soundVolumes.kick;
+    b = await savedBaustein(page);
+    assert.deepEqual([Object.keys(b.hitVolumes.kick), b.soundVolumes.kick], [['4'], whole]);
+    near((await played()).find(([id, s]) => id === 'kick' && s === 4)[2], whole * b.hitVolumes.kick[4], 'beides zusammen');
+    // Andere Drum anklicken: ihr Regler. Zurücksetzen und Rückgängig.
+    await page.click('.ed-drums .ed-row:nth-child(3) .ed-label');
+    assert.equal(await value(GRID), 100);
+    await page.click('.ed-drums .ed-row:nth-child(2) .ed-label');
+    await page.click('.tune-whole');
+    await page.click('.tune-reset');
+    assert.equal((await savedBaustein(page)).soundVolumes, undefined);
+    await ctrl(page, 'z');
+    assert.equal((await savedBaustein(page)).soundVolumes.kick, whole, 'Rückgängig');
+    // Bleibt nach dem Neuladen und verschwindet mit der Drum.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.equal((await savedBaustein(page)).soundVolumes.kick, whole);
+    const left = await page.evaluate(async () => {
+      const data = await import('./js/data.js'), song = data.loadSong(JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current), b = Object.values(song.bausteine).at(-1);
+      data.removeInstrument(song, b, 'kick');
+      return Object.keys(b.soundVolumes);
+    });
+    assert.deepEqual(left, []);
   },
 
   'Volume-Balken zurücksetzen: einzeln und alle': async (page) => {
@@ -5140,7 +5204,8 @@ export const CHECKS = {
     await page.keyboard.press('Escape');
     await press(page, 'Edit', '.ed-sec-notes');
     await scrolled(page);
-    for (const n of [1, 2, 3]) await check(`.tune-knob:nth-child(${n})`, '0');
+    await check('.tune-volume', '100');
+    for (const key of ['pitch', 'len', 'hard']) await check(`.tune-knob:has([data-key="${key}"])`, '0');
     await page.keyboard.press('Escape');
     await page.click('.ed-close');
 
@@ -9414,7 +9479,7 @@ export const CHECKS = {
         tracks: [{ id: 'e1', name: 'Ebene 1', fxCurves: { gate: [[0, 0], [144, 1]] }, fxLane: 'gate' }, { id: 'e2', name: 'Ebene 2', muted: true, fx: { room: 0.4 } }],
         bausteine: {
           b1: { name: 'Baustein', color: '#ff4d6d', steps: 16, volume: 0.7, fx: { drive: 0.3 }, pattern: { smp_a: [1, 0, 0, 0, 1], smp_b: [0, 0, 1], hat: [1], smp_weg: [1] },
-            tunes: { smp_a: { pitch: 3 } }, hitFx: { smp_a: { 4: { echo: 0.5 } } }, hitVolumes: { smp_a: { 4: 0.6 }, hat: { 0: 1, 3: 0.5 } }, hitTunes: { smp_b: { 2: { pitch: -5 } } }, hitSizes: { smp_weg: { 0: { len: 6, fit: 1 } } } },
+            tunes: { smp_a: { pitch: 3 } }, hitFx: { smp_a: { 4: { echo: 0.5 } } }, soundVolumes: { smp_a: 0.4 }, hitVolumes: { smp_a: { 4: 0.6 }, hat: { 0: 1, 3: 0.5 } }, hitTunes: { smp_b: { 2: { pitch: -5 } } }, hitSizes: { smp_weg: { 0: { len: 6, fit: 1 } } } },
           b2: { name: 'Baustein', color: '#4895ef', steps: 16, notes: [{ s: 6, p: -5, len: 2.5, sound: 'acid', v: 0.5 }], children: [{ baustein: 'b1', start: 1, lane: 0, speed: 2 }] },
         },
         clips: [{ track: 'e1', baustein: 'b1', start: 0 }, { track: 'e1', baustein: 'b1', start: 4 }, { track: 'e1', baustein: 'b2', start: 6, volume: 0.5 }, { track: 'e2', baustein: 'b1', start: 9, from: 4, to: 12 }],
@@ -9427,7 +9492,7 @@ export const CHECKS = {
     const out = await feedbackText(page);
     for (const part of [
       'Zerhacken-Kurve: 1 = aus, 10 = 100 %', '- 1 → 3: Baustein [b1] ×2', '- 2.3 → 3.3: Baustein [b2] · 50 % (überlappt mit dem davor)', '### Ebene 2 (stumm)', 'Effekte: Hall 40 %',
-      '- 3.2 → 3.4: Baustein [b1] · gekürzt: nur Steps 5 bis 12 von 16', 'Kick: 1, 1.2.2', 'Volume 70 % · Effekte: Verzerrung 30 %', '- Meine Kick [smp_a] (höher +3): `x... x...', 'Schlag 1.2: Volume 60 % · Echo 50 %', 'Schlag 1.1.3: tiefer −5',
+      '- 3.2 → 3.4: Baustein [b1] · gekürzt: nur Steps 5 bis 12 von 16', 'Kick: 1, 1.2.2', 'Volume 70 % · Effekte: Verzerrung 30 %', '- Meine Kick [smp_a] (höher +3 · Volume 40 %): `x... x...', 'Schlag 1.2: Volume 60 % · Echo 50 %', 'Schlag 1.1.3: tiefer −5',
       'Schlag 1: Länge 6 Steps gestaucht', '1.2.3: -5, 2.5 · Volume 50 %', '„Baustein [b1]“: 1.2 → 1.4 · 2×', 'im Mixer auf 80 %', 'stumm im Mixer', 'Gesamtlautstärke: im Mixer auf 90 %',
       'Klick (ausgeschaltet)', 'Starthöhe 1222 Hz', 'von 0 ms bis 264 ms', 'die Klang-Datei fehlt', '| 1 |',
     ]) assert.ok(out.includes(part), `„${part}“ fehlt im Text:\n${out.slice(0, out.indexOf('## Daten'))}`);

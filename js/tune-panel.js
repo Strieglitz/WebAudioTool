@@ -1,6 +1,7 @@
-// Feld „Sound verändern“ am unteren Rand des Baustein-Editors: drei Regler, Wellenform (grau dahinter: vorher) und Speichern als eigener Sound.
+// Feld „Sound verändern“ am unteren Rand des Baustein-Editors: Volume und drei Klang-Regler, Wellenform (grau dahinter: vorher) und Speichern als eigener Sound.
 // Es weiß nicht, ob es für die ganze Spur oder für einen einzelnen Schlag gilt, das regelt der Editor über get und set.
 
+import { MAX_LEVEL } from './data.js';
 import { isOpenHat, sourceOf } from './instruments.js';
 import { Sound } from './sounds.js';
 import { drawWave } from './preview.js';
@@ -15,8 +16,9 @@ const NAME_MAX = 24;
 // size: { get, set(Sekunden, gestaucht) }, nur bei einem einzelnen Ton oder Schlag mit eigener Länge. get gibt { sec, fit, skip, text } zurück.
 //   skip: so viele Sekunden fehlen am Anfang. whole(): den Anfang zurückholen.
 // build: { text, title, open } für den Knopf zum Umbauen, nur bei Sounds aus dem Baukasten, Aufnahmen und Klang-Dateien.
-// get/set: die Regler selbst. listen: einmal anspielen. onSave(tune, name): speichern, gibt einen Hinweis-Text zurück.
-export function tunePanel({ size, hits, id, name, color, scope, before, isFile, buffers, get, set, listen, onSave, build, onClose }) {
+// level: { get, set } für die Lautstärke (1 = normal). Sie gehört nicht zum Klang und kommt deshalb nicht mit in die Bibliothek.
+// get/set: die Klang-Regler. listen: einmal anspielen. onSave(tune, name): speichern, gibt einen Hinweis-Text zurück.
+export function tunePanel({ size, hits, id, name, color, scope, before, isFile, buffers, level, get, set, listen, onSave, build, onClose }) {
   const el = document.createElement('div');
   el.className = 'tune-panel';
   el.style.setProperty('--tc', color);
@@ -39,7 +41,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
       </div>
       <div class="tune-actions">
         <button class="btn small tune-listen" type="button">► Anhören</button>
-        <button class="btn small ghost tune-reset" type="button" title="Alle drei Regler zurück in die Mitte">↺ Zurücksetzen</button>
+        <button class="btn small ghost tune-reset" type="button" title="Alle Regler zurück auf Original, Volume auf 100 %">↺ Zurücksetzen</button>
       </div>
       <form class="tune-save">
         <input class="tune-save-name" maxlength="${NAME_MAX}" aria-label="Name für den neuen Sound">
@@ -55,6 +57,29 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
   // Gleich in voller Größe: Sonst ist das Feld zuerst zu hoch, und Chrome bricht das Scrollen zur Zeile ab, wenn es schrumpft.
   Object.assign(canvas.style, { width: `${WAVE_W}px`, height: `${WAVE_H}px` });
   const all = () => combineTunes(before, farTune(get()));
+
+  // Lautstärke, ganz oben. Dieselbe wie am Raster, deshalb auch von außen aufzufrischen (showLevel).
+  const loud = document.createElement('label');
+  loud.className = 'tune-knob tune-volume';
+  loud.title = 'Volume. Doppelklick: zurück auf 100 %.';
+  loud.innerHTML = `<span>leiser</span><input type="range" min="0" max="${MAX_LEVEL * 100}" step="1" aria-label="Volume"><span>lauter</span><output></output>`;
+  const loudInput = loud.querySelector('input');
+  const loudReset = () => { level.set(1); listen(false); };
+  const loudBack = resetButton('Volume', '100 %', loudReset);
+  loud.querySelector('output').before(loudBack.el);
+  loudInput.addEventListener('input', () => level.set(Number(loudInput.value) / 100));
+  loudInput.addEventListener('change', () => listen(false));
+  loudInput.addEventListener('dblclick', loudReset);
+  loudInput.addEventListener('pointerup', () => loudInput.blur());
+  $('.tune-knobs').appendChild(loud);
+  const paintReset = () => { $('.tune-reset').disabled = !isTuned(get()) && level.get() === 1; };
+  el.showLevel = () => {
+    const v = Math.round(level.get() * 100);
+    loudInput.value = String(v);
+    loud.querySelector('output').textContent = `${v} %`;
+    loudBack.show(v !== 100);
+    paintReset();
+  };
 
   const knobs = TUNE_KNOBS.map((k) => {
     const box = document.createElement('label');
@@ -128,7 +153,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
       back.show(t?.[k.key]);
     }
     paintRing();
-    $('.tune-reset').disabled = !isTuned(t);
+    el.showLevel();
     saveBtn.disabled = !isTuned(all());
     if (!saveName.dataset.typed) saveName.value = suggestion();
     drawWaves();
@@ -171,7 +196,7 @@ export function tunePanel({ size, hits, id, name, color, scope, before, isFile, 
   }
   $('.tune-close').addEventListener('click', onClose);
   $('.tune-listen').addEventListener('click', () => listen(true));
-  $('.tune-reset').addEventListener('click', () => { set(cleanTune({ ring: get()?.ring })); update(); listen(false); });
+  $('.tune-reset').addEventListener('click', () => { level.set(1); set(cleanTune({ ring: get()?.ring })); update(); listen(false); });
   saveName.addEventListener('input', () => { saveName.dataset.typed = '1'; });
   $('.tune-save').addEventListener('submit', async (e) => {
     e.preventDefault();

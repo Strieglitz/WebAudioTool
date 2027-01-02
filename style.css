@@ -922,6 +922,7 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-sound-vol { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 11px; color: #9aa3b8; font-variant-numeric: tabular-nums; }
 .ed-sound-vol input { width: 4.5rem; accent-color: var(--sc); cursor: pointer; }
 .ed-sound-vol span { min-width: 2.5rem; }
+.ed-drum-vol { padding-left: 0.4rem; }
 .ed-sec-parts .ed-kombi { margin-top: 0; }
 
 .sound-wave { position: relative; width: 160px; }

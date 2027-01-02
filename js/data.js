@@ -12,7 +12,7 @@
 //   - hitSizes: eigene Länge einzelner Klang-Dateien ({ smp_1: { 4: { len: 2.5 } } }, in Steps). Dort wird abgeschnitten, mit fit: 1 stattdessen gestaucht.
 //     fit unter 1: Nur so viel vom Anfang der Datei ist gestaucht, der Rest ist abgeschnitten (0.5 = die erste Hälfte).
 //     skip: Dieser Anteil fehlt am Anfang der Datei,
-//   - soundVolumes: Lautstärke pro Klangfarbe nur in diesem Baustein ({ acid: 0.6 }, fehlt = 1),
+//   - soundVolumes: Lautstärke pro Drum oder Klangfarbe nur in diesem Baustein ({ kick: 0.6 }, fehlt = 1),
 //   - tunes: Klang-Regler pro Sound nur in diesem Baustein ({ kick: { pitch: 3 } }, siehe tune.js),
 //   - hitTunes: dasselbe für einzelne Schläge ({ kick: { 4: { hard: 0.5 } } }, die Zahl ist der Step). Ein Ton hat seine Regler direkt dabei (tune),
 //   - fx: Effekte über dem ganzen Baustein ({ room: 0.4 }, siehe live-fx.js),
@@ -555,6 +555,7 @@ export function removeSongSound(song, id) {
   setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) {
     delete b.pattern[id];
+    delete b.soundVolumes[id];
     delete b.tunes[id];
     delete b.hitTunes[id];
     delete b.hitFx[id];
@@ -753,7 +754,7 @@ export function normalize(b) {
   b.soundVolumes = {};
   for (const id of b.instruments) {
     const v = cleanLevel(levels[id]);
-    if (SYNTH_BY_ID[id] && v !== 1) b.soundVolumes[id] = v;
+    if (v !== 1) b.soundVolumes[id] = v;
   }
   const tunes = b.tunes || {}, hitTunes = b.hitTunes || {}, hitFx = b.hitFx || {}, hitSizes = b.hitSizes || {}, hitVolumes = b.hitVolumes || {};
   b.tunes = {};
@@ -802,7 +803,7 @@ export function printOf(b, speed, stepSec) {
   return print?.buffer && Math.abs(print.seconds - (b.steps * stepSec) / speed) < 1e-3 ? print : undefined;
 }
 
-// Lautstärke eines Tons oder einer Klangfarbe: 0 bis 1.5, alles Ungültige ist normal laut (1).
+// Lautstärke eines Tons, einer Drum oder einer Klangfarbe: 0 bis 1.5, alles Ungültige ist normal laut (1).
 export const MAX_LEVEL = 1.5;
 function cleanLevel(v) { return Number.isFinite(v) ? Math.max(0, Math.min(MAX_LEVEL, v)) : 1; }
 
@@ -1188,7 +1189,7 @@ export function resolveAll(song) {
       if (!old || loud > old.v) byKey.set(key, { id: sound, s, v: loud, w, tune, fx, ...(size && { size }), ...(print && { print }) });
     };
     // Eigene Schläge und Töne …
-    for (const inst of INSTRUMENTS) b.pattern[inst.id].forEach((on, s) => { if (on) addHit(inst.id, s, hitLevel(b, inst.id, s), 1, hitTune(b, inst.id, s), hitFx(b, inst.id, s), b.hitSizes[inst.id]?.[s], own); });
+    for (const inst of INSTRUMENTS) b.pattern[inst.id].forEach((on, s) => { if (on) addHit(inst.id, s, hitLevel(b, inst.id, s) * soundLevel(b, inst.id), 1, hitTune(b, inst.id, s), hitFx(b, inst.id, s), b.hitSizes[inst.id]?.[s], own); });
     const notes = b.notes.map((n) => ({ ...n, ...(own && { print: own }), vol: vol * noteLevel(n) * soundLevel(b, n.sound), tune: noteTune(b, n), fx: noteFx(b, n) }));
     // … und alles aus den enthaltenen Bausteinen, mit der Lautstärke und dem Tempo ihrer Stelle.
     stack.add(id);
