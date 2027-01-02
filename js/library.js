@@ -116,7 +116,7 @@ export const DRUM_VARIANTS = [
     kit: 'hat', params: cleanParams('hat', REAL_DRUMS.hat_crisp) },
   { id: 'hat_openclassic', cat: 'hat', name: 'Classic offen', tip: 'Gehört zur Classic-Hat, klingt länger aus als die normale offene.', peak: 0.5, decay: 7,
     kit: 'hat', params: cleanParams('hat', REAL_DRUMS.hat_openclassic) },
-  { id: 'hat_openlong', cat: 'hat', name: 'Lange offene Hat', tip: 'Metallisch und lang, zieht sich bis zur nächsten geschlossenen.', peak: 0.5, decay: 8.5,
+  { id: 'hat_openlong', cat: 'hat', name: 'Lange offene Hat', tip: 'Metallisch und lang, klingt fast wie ein Becken aus.', peak: 0.5, decay: 8.5,
     kit: 'hat', params: cleanParams('hat', REAL_DRUMS.hat_openlong) },
 
   // take: eine echte Aufnahme, siehe takes.js.
