@@ -270,6 +270,7 @@ const SECTIONS = [
       ['Kicks, Snares, Claps …', 'Unter „Sounds“ gibt es von jeder Sorte mehrere Varianten'],
       ['Instrumente', 'Gitarren, Streicher, Bläser, Orgel, Glocken und mehr, alles echte Aufnahmen. Du setzt sie wie einen Synth: für einen Akkord mehrere Töne übereinander. Beim Veröffentlichen musst du niemanden nennen. Beim ersten Anhören lädt das Instrument einen Moment'],
       ['Hi-Hats & Becken', 'Sortiert nach kurzen, offenen, abgehackten und Becken. Die abgehackten brechen plötzlich ab, die Stotter-Sounds zerfallen in schnelle Stücke'],
+      ['808 und 909', 'Zwei alte Drumcomputer von Roland, aus denen sehr viele Techno-Drums stammen. Die 808 macht ihre Hi-Hats aus schiefen Tönen und klingelt fein, die 909 spielt echte Becken ab und zischt. Beide gibt es kurz und offen'],
       ['Percussion', 'Oben tiefe Trommeln wie Taiko, Floor-Tom und Ölfass, darunter Congas, Bongos, Cowbell, Gong, Amboss und mehr. Sie kommen als Zeile ins Drum-Raster'],
       ['Synths', 'Sortiert nach Melodien, Stabs & Akkorden, langen Tönen und Effekten. Eine Glocke braucht nur einen kurzen Ton, ein Pad einen langen'],
       ['Klick auf eine Karte', 'Anhören'],
