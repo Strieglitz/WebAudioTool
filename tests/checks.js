@@ -6508,8 +6508,7 @@ export const CHECKS = {
   },
 
   'Aktive Effekte und ihr Verlauf sind im Baustein zu sehen': async (page) => {
-    // getClientRects statt offsetParent: Das ist in Chrome direkt nach dem Einblenden manchmal noch leer.
-    const rows = () => page.$$eval('.ed-fxview-row', (all) => all.filter((r) => r.getClientRects().length).map((r) => r.querySelector('.ed-fxview-label').innerText.replace(/\s+/g, ' ').trim()));
+    const rows = () => page.$$eval('.ed-fxview-row', (all) => all.filter((r) => r.offsetParent).map((r) => r.querySelector('.ed-fxview-label').innerText.replace(/\s+/g, ' ').trim()));
     await press(page, 'Neuer Baustein', '#library');
     await addSound(page, 'Kick');
     await scrolled(page);
