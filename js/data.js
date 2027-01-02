@@ -28,6 +28,7 @@
 //     ein Baustein kann also auch Bausteine enthalten, die wieder Bausteine enthalten.
 // Alte Songs mit getrennten Sorten (kind 'drum', 'synth', 'kombi') werden beim Laden umgewandelt.
 // Eine Ebene ist { id, name }, dazu muted (stumm), closed (eingeklappt) und ihre Effekte (siehe track-fx.js).
+// songFx: Effekte über dem ganzen Track, mit denselben Feldern wie an einer Ebene (siehe track-fx.js). Fehlt in gespeicherten Songs, wenn es keine gibt.
 // Ein Clip ist eine Referenz auf einen Baustein an einer Stelle in einer Ebene.
 // Ändert man den Baustein, ändern sich alle Clips (und alle Kombis) mit, weil sie nur auf ihn zeigen.
 // Clips und enthaltene Bausteine dürfen eigene Werte für Lautstärke und Tempo haben (siehe placement.js).
@@ -44,7 +45,7 @@ import { REMAKE_NAME, superiorMachine } from './superior-machine.js';
 import { cleanSections } from './sections.js';
 import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, isTuned, lengthFactor, tuneKey } from './tune.js';
 import { VOLUME, blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
-import { cleanTrackFx } from './track-fx.js';
+import { cleanTrackFx, savedSongFx, songFxFrom } from './track-fx.js';
 import { activeLinks, cleanLab } from './lab-fx.js';
 import { isNewer, listLibrary, noteTypeOf, soundMeta, waveOf } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
@@ -327,6 +328,7 @@ function hydrate(raw) {
   tintSolos(song);
   song.clips = song.clips.filter((c) => song.bausteine[c.baustein]).map(cleanProps);
   song.tracks.forEach(cleanTrackFx);
+  song.songFx = songFxFrom(song.songFx);
   growSong(song);
   // Sound-Ebene: einzelne Schläge direkt im Song, ohne Baustein. Gespeichert als Liste der Schritte.
   const total = song.roomBars * STEPS_PER_BAR;
@@ -619,7 +621,7 @@ function serialize(song) {
   }
   return {
     tempo: song.tempo, songBars: song.songBars, nextId: song.nextId,
-    bausteine, tracks: song.tracks, sections: song.sections,
+    bausteine, tracks: song.tracks, songFx: savedSongFx(song.songFx), sections: song.sections,
     clips: song.clips.map((c) => ({ track: c.track, baustein: c.baustein, start: c.start, ...clipProps(c) })),
     free: Object.fromEntries(Object.entries(song.free).map(([id, row]) => [id, [...row.keys()].filter((i) => row[i])])),
     soundLane: song.soundLane,

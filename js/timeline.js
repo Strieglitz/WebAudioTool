@@ -4,6 +4,7 @@
 // Clips lassen sich auswählen (Klick, Kästchen ziehen, Doppelklick = alle vom selben Baustein),
 // ziehen (verschieben, auch mehrere auf einmal) und per Rechtsklick oder Entf entfernen.
 // Unter jeder Ebene lässt sich eine Spur für ihre Effekte aufklappen, dort malt man Kurven (siehe track-fx.js).
+// Dieselbe Spur gibt es über allen Ebenen für den ganzen Track.
 // Oben: im Lineal mit gedrückter Maus durch den Song wandern, darüber Abschnitte aufziehen und benennen.
 
 import { BEATS_PER_BAR, STEPS_PER_BEAT, snapOf, dragStart, isSolo, soundCounts } from './data.js';
@@ -14,7 +15,7 @@ import { addSectionAt, clipsIn, gapAt, insertSection, moveEdge, moveSection, mov
 import { closePointMenu, pointMenu } from './curve-menu.js';
 import { levelOf, marksOf, valueOf } from './fx-curve.js';
 import { CURVE_FX, curveAt, fxValue } from './live-fx.js';
-import { LANE_H, laneEffect, laneOpen, lanePoints, movedPoint, paintedCurve, removePoint, setTrackCurve } from './track-fx.js';
+import { LANE_H, laneEffect, laneOpen, lanePoints, movedPoint, paintedCurve, removePoint, setTrackCurve, usedFx } from './track-fx.js';
 import { badgesOf, cutOf, edgeOf, placeBeats, pullEdge, pullFill, speedOf, startEdge, startFill, twinOf, volumeOf } from './placement.js';
 
 const RULER_H = 50;       // Höhe von Abschnitten + Takt-Lineal
@@ -37,10 +38,11 @@ export const CLOSED_ROW_H = 28; // eingeklappte Ebene: nur noch Farbe und Name d
 const EDGE_SCROLL_PX = 40;      // so nah am Fensterrand scrollt die Seite beim Ziehen eines Clips mit
 const LANE_PAD = 9;             // Luft oben und unten in der Effekt-Spur
 const GRAB_PX = 11;             // so nah greift man einen Punkt der Kurve
+export const SONG_ROW_H = 28; // Zeile „Ganzer Track“ zwischen Lineal und Ebenen, darunter klappt ihre Effekt-Spur auf
 export const ADD_ROW_H = 30; // Streifen unter der letzten Ebene, links steht dort „+ Ebene“
 
 export class Timeline {
-  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect, onPick, onSeekEnd, onSection, onSectionHover, onLane, canCarry, onCarry, onCarryEnd, carryBottom }) {
+  constructor({ canvas, minimap, song, rowHeight = 76, onViewChange, onHover, onSeek, onOpen, onChange, onPreview, onSelect, onPick, onSeekEnd, onSection, onSectionHover, onLane, onSongRow, canCarry, onCarry, onCarryEnd, carryBottom }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.minimap = minimap;
@@ -55,6 +57,7 @@ export class Timeline {
     this.onSection = onSection || (() => {});           // Abschnitt angeklickt oder neu angelegt
     this.onSectionHover = onSectionHover || (() => {}); // { section (oder null), clientX, clientY, dragging }
     this.onLane = onLane || (() => {}); // Effekt-Kurve einer Ebene fertig geändert
+    this.onSongRow = onSongRow || (() => {}); // Zeile „Ganzer Track“ angeklickt
     this.canCarry = canCarry || (() => false);    // Lassen sich Clips gerade unten herausziehen?
     this.onCarry = onCarry || (() => {});         // (clip, clientX, clientY): herausgezogen, bei jeder Bewegung
     this.onCarryEnd = onCarryEnd || (() => {});   // (clip, clientX, clientY): draußen losgelassen, (null): zurück oder abgebrochen
@@ -183,10 +186,12 @@ export class Timeline {
     const rows = this.sounds.length + this.shownHidden.length;
     return Math.max(SOUND_OPEN_H, rows * this.soundRowH + (this.hiddenSounds.length ? SOUND_FOOT : 0) + SOUND_PAD * 2);
   }
-  get soundTop() { return this.song.soundLane.pos === 'top' ? RULER_H : RULER_H + this.tracksH; }
+  get bodyTop() { return RULER_H + SONG_ROW_H + (laneOpen(this.song.songFx) ? LANE_H : 0); } // unter Lineal und „Ganzer Track“
+  inSongRow(y) { return y >= RULER_H && y < RULER_H + SONG_ROW_H; }
+  get soundTop() { return this.song.soundLane.pos === 'top' ? this.bodyTop : this.bodyTop + this.tracksH; }
   get rowsH() { return this.song.tracks.reduce((h, _, i) => h + this.rowH(i), 0); }
   get tracksH() { return this.rowsH + ADD_ROW_H; }
-  get tracksTop() { return this.song.soundLane.pos === 'top' ? RULER_H + this.soundH : RULER_H; }
+  get tracksTop() { return this.song.soundLane.pos === 'top' ? this.bodyTop + this.soundH : this.bodyTop; }
   get stepPx() { return this.pxPerBeat / STEPS_PER_BEAT; }
   clipRowH(i) { return this.song.tracks[i].closed ? CLOSED_ROW_H : this.rowHeight; }
   rowH(i) { return this.clipRowH(i) + (laneOpen(this.song.tracks[i]) ? LANE_H : 0); } // mit der Effekt-Spur darunter
@@ -203,10 +208,17 @@ export class Timeline {
     const i = this.song.tracks.findIndex((_, k) => y < (bottom += this.rowH(k)));
     return i < 0 ? this.song.tracks.length : i;
   }
-  // Nummer der Ebene, deren Effekt-Spur auf dieser Höhe liegt, sonst -1.
+  // Ebene (oder songFx), deren Effekt-Spur auf dieser Höhe liegt, sonst null.
   laneAt(y) {
-    const i = this.rowAt(y);
-    return this.song.tracks[i] && y >= this.trackY(i) + this.clipRowH(i) ? i : -1;
+    if (y >= RULER_H + SONG_ROW_H && y < this.bodyTop) return this.song.songFx;
+    const t = this.song.tracks[this.rowAt(y)];
+    return t && y >= this.laneTop(t) ? t : null;
+  }
+  // Hier fängt ihre Effekt-Spur an, direkt unter ihrer Zeile.
+  laneTop(t) {
+    if (t === this.song.songFx) return RULER_H + SONG_ROW_H;
+    const i = this.trackIndex.get(t.id);
+    return this.trackY(i) + this.clipRowH(i);
   }
   inSound(y) { return y >= this.soundTop && y < this.soundTop + this.soundH; }
 
@@ -286,7 +298,7 @@ export class Timeline {
   resize() {
     this.updateSounds();
     const dpr = window.devicePixelRatio || 1;
-    const h = RULER_H + this.tracksH + this.soundH;
+    const h = this.bodyTop + this.tracksH + this.soundH;
     for (const [c, height] of [[this.canvas, h], [this.minimap, this.minimap.clientHeight || 56]]) {
       c.style.height = height + 'px';
       c.width = Math.round(c.clientWidth * dpr);
@@ -428,7 +440,11 @@ export class Timeline {
         this._startTop(e);
         return;
       }
-      if (!pointers.size && e.button === 0 && this.laneAt(e.offsetY) >= 0) {
+      if (this.inSongRow(e.offsetY) && !pointers.size) {
+        if (e.button === 0) this.onSongRow();
+        return;
+      }
+      if (!pointers.size && e.button === 0 && this.laneAt(e.offsetY)) {
         c.setPointerCapture(e.pointerId);
         this._startLane(e);
         return;
@@ -608,16 +624,16 @@ export class Timeline {
 
     // Doppelklick: auf einen Clip = alle Clips vom selben Baustein auswählen, sonst hineinzoomen.
     c.addEventListener('dblclick', (e) => {
-      if (this.laneAt(e.offsetY) >= 0) { this._removeDot(e.offsetX, e.offsetY); return; }
+      if (this.laneAt(e.offsetY)) { this._removeDot(e.offsetX, e.offsetY); return; }
       const clip = this.clipAt(e.offsetX, e.offsetY);
       if (clip) this.selectSameType(clip, e.shiftKey);
-      else if (e.offsetY >= RULER_H && !this.inSound(e.offsetY)) this.zoomAt(2.5, e.offsetX);
+      else if (e.offsetY >= this.bodyTop && !this.inSound(e.offsetY)) this.zoomAt(2.5, e.offsetX);
     });
 
     // Rechtsklick auf einen Clip: entfernen. Auf einen Abschnitt: sein Fenster öffnen. Auf einen Punkt einer Kurve: sein Menü.
     c.addEventListener('contextmenu', (e) => {
       const lane = this.laneAt(e.offsetY);
-      if (lane >= 0) {
+      if (lane) {
         e.preventDefault();
         if (!this.lane) this._openDotMenu(lane, this._dotAt(lane, e.offsetX, e.offsetY));
         return;
@@ -805,7 +821,7 @@ export class Timeline {
 
   clipAt(x, y) {
     const track = this.song.tracks[this.rowAt(y)];
-    if (!track || this.laneAt(y) >= 0) return null;
+    if (!track || this.laneAt(y)) return null;
     const beat = this.startBeat + x / this.pxPerBeat;
     for (let i = this.song.clips.length - 1; i >= 0; i--) {
       const clip = this.song.clips[i];
@@ -834,12 +850,12 @@ export class Timeline {
 
   _updateHover(x, y, clientX, clientY) {
     const lane = this.laneAt(y);
-    if (lane >= 0) {
-      const { track, points } = this._laneOf(lane), i = this._dotAt(lane, x, y);
+    if (lane) {
+      const { points } = this._laneOf(lane), i = this._dotAt(lane, x, y);
       this.canvas.style.cursor = i >= 0 ? 'grab' : 'crosshair';
       this.canvas.title = '';
       this._setHover(null);
-      this._setTip(i >= 0 ? { track, step: points[i][0], v: points[i][1] } : null);
+      this._setTip(i >= 0 ? { track: lane, step: points[i][0], v: points[i][1] } : null);
       return;
     }
     this._setTip(null);
@@ -847,7 +863,7 @@ export class Timeline {
     const sound = this.inSound(y);
     const strip = y < SECTION_H;
     const hit = strip ? this.sectionHit(x) : null;
-    this.canvas.style.cursor = hit ? (hit.part === 'move' ? 'pointer' : 'ew-resize') : strip ? 'copy' : y < RULER_H ? 'pointer' : clip ? (this.atLeftEdge(clip, x) || this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (!this.soundEdit ? 'default' : this.stepPx < MIN_CELL_PX ? 'zoom-in' : this.soundCell(x, y) ? 'cell' : 'default') : 'crosshair';
+    this.canvas.style.cursor = hit ? (hit.part === 'move' ? 'pointer' : 'ew-resize') : strip ? 'copy' : y < RULER_H || this.inSongRow(y) ? 'pointer' : clip ? (this.atLeftEdge(clip, x) || this.atRightEdge(clip, x) ? 'ew-resize' : 'move') : sound ? (!this.soundEdit ? 'default' : this.stepPx < MIN_CELL_PX ? 'zoom-in' : this.soundCell(x, y) ? 'cell' : 'default') : 'crosshair';
     this.canvas.title = sound && this.soundEdit && this.stepPx < MIN_CELL_PX ? 'Klicken zum Hineinzoomen, dann kannst du einzelne Kästchen setzen' : '';
     this._setHover(clip, clientX, clientY);
     if (strip) this.onSectionHover({ section: hit?.section || null, clientX, clientY, dragging: false });
@@ -868,17 +884,17 @@ export class Timeline {
   // ---------- Effekt-Spur unter einer Ebene ----------
   // Bedient sich wie die Kurven im Baustein: malen, klicken für einen Punkt, Punkte ziehen, Klick auf einen öffnet sein Menü, Doppelklick löscht ihn.
 
-  // Die offene Spur von Ebene i: ihr Effekt, die Punkte und der Platz zum Malen.
-  _laneOf(i) {
-    const track = this.song.tracks[i], effect = laneEffect(track);
+  // Die offene Spur einer Ebene (oder vom ganzen Track): ihr Effekt, die Punkte und der Platz zum Malen.
+  _laneOf(track) {
+    const effect = laneEffect(track);
     return {
-      track, effect, points: lanePoints(track, effect, this.endBeat * STEPS_PER_BEAT),
-      top: this.trackY(i) + this.clipRowH(i) + LANE_PAD, height: LANE_H - LANE_PAD * 2,
+      effect, points: lanePoints(track, effect, this.endBeat * STEPS_PER_BEAT),
+      top: this.laneTop(track) + LANE_PAD, height: LANE_H - LANE_PAD * 2,
     };
   }
 
-  _dotAt(i, x, y) {
-    const { track, effect, points, top, height } = this._laneOf(i);
+  _dotAt(track, x, y) {
+    const { effect, points, top, height } = this._laneOf(track);
     if (!track.fxCurves?.[effect.key]) return -1;
     let best = -1, near = GRAB_PX;
     points.forEach(([s, v], k) => {
@@ -897,10 +913,10 @@ export class Timeline {
   }
 
   _startLane(e) {
-    const i = this.laneAt(e.offsetY), { points } = this._laneOf(i);
-    const dot = this._dotAt(i, e.offsetX, e.offsetY);
+    const track = this.laneAt(e.offsetY), { points } = this._laneOf(track);
+    const dot = this._dotAt(track, e.offsetX, e.offsetY);
     this._setHover(null);
-    this.lane = { pointerId: e.pointerId, i, dot, base: points.map((p) => [...p]), from: { x: e.offsetX, y: e.offsetY }, moved: false, changed: false };
+    this.lane = { pointerId: e.pointerId, track, dot, base: points.map((p) => [...p]), from: { x: e.offsetX, y: e.offsetY }, moved: false, changed: false };
     // Auf freier Fläche sitzt der Punkt sofort, gemalt wird erst beim Ziehen.
     if (dot < 0) this._paintLane(e.offsetX, e.offsetY);
   }
@@ -909,7 +925,7 @@ export class Timeline {
     const { lane } = this;
     if (!(lane.moved ||= Math.hypot(e.offsetX - lane.from.x, e.offsetY - lane.from.y) > 3)) return;
     if (lane.dot < 0) { this._paintLane(e.offsetX, e.offsetY); return; }
-    const { track, effect, top, height } = this._laneOf(lane.i);
+    const { track } = lane, { effect, top, height } = this._laneOf(track);
     const v = valueOf(effect, 1 - (e.offsetY - top) / height);
     const { step } = this._laneStep(e.offsetX, snapOf(e) < 1 ? 0 : 6);
     const { at, points } = movedPoint(lane.base, lane.dot, step, v, this.songBeats * STEPS_PER_BEAT);
@@ -918,7 +934,7 @@ export class Timeline {
 
   _paintLane(x, y) {
     const { lane } = this;
-    const { track, effect, top, height } = this._laneOf(lane.i);
+    const { track } = lane, { effect, top, height } = this._laneOf(track);
     const v = valueOf(effect, 1 - (y - top) / height);
     // Der erste Punkt rastet gröber ein. Wird daraus ein Strich, zählt die genaue Stelle, an der er angefangen hat.
     const { grid, step } = this._laneStep(x, lane.moved ? 3 : 6);
@@ -944,15 +960,15 @@ export class Timeline {
   }
 
   _endLane(released) {
-    const { changed, moved, i, dot } = this.lane;
+    const { changed, moved, track, dot } = this.lane;
     this.lane = null;
     this._setTip(null);
     if (changed) this.onLane();
-    else if (released && !moved) this._openDotMenu(i, dot);
+    else if (released && !moved) this._openDotMenu(track, dot);
   }
 
-  _openDotMenu(lane, i) {
-    const { track, effect, points } = this._laneOf(lane);
+  _openDotMenu(track, i) {
+    const { effect, points } = this._laneOf(track);
     if (i < 0 || !track.fxCurves?.[effect.key]) return;
     const [step, v] = points[i];
     this._setTip(null);
@@ -960,7 +976,7 @@ export class Timeline {
       host: this.canvas, color: effect.color, points, i, end: Infinity, show: (x) => fxValue(effect, x), marks: marksOf(effect), bar: BEATS_PER_BAR * STEPS_PER_BEAT,
       title: `${effect.name} ${fxValue(effect, v)} · Takt ${barLabel(step / STEPS_PER_BEAT)}`,
       at: () => {
-        const r = this.canvas.getBoundingClientRect(), x = this._x(step / STEPS_PER_BEAT), { top, height } = this._laneOf(lane);
+        const r = this.canvas.getBoundingClientRect(), x = this._x(step / STEPS_PER_BEAT), { top, height } = this._laneOf(track);
         return x < 0 || x > this.width ? null : { x: r.left + x, y: r.top + top + (1 - levelOf(effect, v)) * height };
       },
       set: (next) => { setTrackCurve(track, effect.key, next); this.onLane(); },
@@ -970,8 +986,8 @@ export class Timeline {
 
   _removeDot(x, y) {
     closePointMenu(); // der erste Klick hat es geöffnet
-    const i = this.laneAt(y), { track, effect } = this._laneOf(i);
-    if (!removePoint(track, effect, this._dotAt(i, x, y))) return;
+    const track = this.laneAt(y), { effect } = this._laneOf(track);
+    if (!removePoint(track, effect, this._dotAt(track, x, y))) return;
     this._setTip(null);
     this.onLane();
   }
@@ -992,6 +1008,10 @@ export class Timeline {
     ctx.clearRect(0, 0, w, h);
 
     // Spurhintergründe
+    ctx.fillStyle = '#222735';
+    ctx.fillRect(0, RULER_H, w, SONG_ROW_H);
+    ctx.fillStyle = '#12151b';
+    ctx.fillRect(0, RULER_H + SONG_ROW_H, w, this.bodyTop - RULER_H - SONG_ROW_H);
     this.song.tracks.forEach((t, i) => {
       ctx.fillStyle = i % 2 ? '#181b22' : '#1c2029';
       ctx.fillRect(0, this.trackY(i), w, this.rowH(i));
@@ -1016,16 +1036,20 @@ export class Timeline {
 
   // Effekt-Kurven der Ebenen: in der offenen Spur groß, sonst als feine Linien über den Bausteinen, nur zum Ansehen.
   _drawTrackFx(w) {
-    const { ctx } = this;
-    this.song.tracks.forEach((t, i) => {
+    const { ctx } = this, { songFx } = this.song;
+    if (!laneOpen(songFx) && !usedFx(songFx).length) this._drawSongHint();
+    [songFx, ...this.song.tracks].forEach((t, n) => {
+      const i = n - 1; // -1 = ganzer Track
       if (t.closed || (!laneOpen(t) && !t.fxCurves)) return;
-      const y0 = this.trackY(i), rowH = this.clipRowH(i);
-      const quiet = this.solo ? this.solo !== t.id : t.muted;
+      const laneTop = this.laneTop(t);
+      const quiet = i < 0 ? false : this.solo ? this.solo !== t.id : t.muted;
       const curves = CURVE_FX.filter(({ key }) => t.fxCurves?.[key]);
       ctx.save();
       ctx.lineJoin = 'round';
       if (!laneOpen(t)) {
-        const top = y0 + this.rowPad(i) + 21, height = rowH - this.rowPad(i) * 2 - 24;
+        // Über den Bausteinen bleibt deren Name frei, die Zeile vom ganzen Track ist sonst leer.
+        const rowH = i < 0 ? SONG_ROW_H : this.clipRowH(i), pad = i < 0 ? 5 : this.rowPad(i);
+        const top = laneTop - rowH + pad + (i < 0 ? 0 : 21), height = rowH - pad * 2 - (i < 0 ? 0 : 24);
         for (const effect of curves) {
           this._traceCurve(effect, t.fxCurves[effect.key], top, height, w);
           ctx.globalAlpha = quiet ? 0.25 : 0.9;
@@ -1039,13 +1063,13 @@ export class Timeline {
         ctx.restore();
         return;
       }
-      const { effect, points, top, height } = this._laneOf(i);
+      const { effect, points, top, height } = this._laneOf(t);
       const y = (v) => top + (1 - levelOf(effect, v)) * height;
       ctx.beginPath();
-      ctx.rect(0, y0 + rowH, w, LANE_H);
+      ctx.rect(0, laneTop, w, LANE_H);
       ctx.clip();
       ctx.fillStyle = '#2b3040';
-      ctx.fillRect(0, y0 + rowH, w, 1);
+      ctx.fillRect(0, laneTop, w, 1);
       ctx.fillRect(0, Math.round(y(0)), w, 1);
       // Die anderen Kurven dieser Ebene blass dahinter.
       ctx.lineWidth = 1.5;
@@ -1093,6 +1117,14 @@ export class Timeline {
       if (this.laneTip?.track === t) this._drawLaneTip(fxValue(effect, this.laneTip.v), this._x(this.laneTip.step / STEPS_PER_BEAT), y(this.laneTip.v), top, w);
       ctx.restore();
     });
+  }
+
+  _drawSongHint() {
+    const { ctx } = this;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#8a93a8';
+    ctx.fillText('Effekte mit Kurve über den ganzen Track: hier klicken', 12, RULER_H + SONG_ROW_H / 2 + 1);
   }
 
   // Legt die Linie einer Kurve als Pfad an, vom linken bis zum rechten Rand der Ansicht.

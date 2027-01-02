@@ -4,6 +4,8 @@
 //   - fx: feste Werte ({ room: 0.4 }),
 //   - fxCurves: Verlauf über den Song ({ filter: [[Step ab Songanfang, Wert], …] }). Gilt statt des festen Werts, hinter dem letzten Punkt bleibt der Wert stehen,
 //   - fxLane: Effekt, dessen Spur unter der Ebene aufgeklappt ist.
+// Genauso geht es für den ganzen Track, über allen Ebenen und der Sound-Ebene: song.songFx hat dieselben Felder wie eine Ebene.
+// Auch dort wirkt ein Effekt auf jeden Klang einzeln, nicht erst auf die fertige Summe.
 // Die Spur selbst zeichnet timeline.js, hier steht, was dabei gerechnet wird, und ihr Kopf links.
 
 import { CURVE_FX, blockFx, cleanCurves, cleanLiveFx, fxStripes, fxValue } from './live-fx.js';
@@ -18,6 +20,17 @@ export function cleanTrackFx(t) {
   if (curves) t.fxCurves = curves; else delete t.fxCurves;
   if (!CURVE_FX.some((e) => e.key === t.fxLane)) delete t.fxLane;
 }
+
+// Die Effekte über dem ganzen Track, als wären sie eine Ebene. saved: was im Song gespeichert ist, darf fehlen oder kaputt sein.
+export function songFxFrom(saved) {
+  const { fx, fxCurves, fxLane } = saved && typeof saved === 'object' ? saved : {};
+  const t = { id: 'song', name: 'Ganzer Track', fx, fxCurves, fxLane };
+  cleanTrackFx(t);
+  return t;
+}
+
+// Davon gespeichert wird nur, was nicht von selbst feststeht. undefined, wenn nichts an und nichts aufgeklappt ist.
+export const savedSongFx = (t) => (t?.fx || t?.fxCurves || t?.fxLane ? { fx: t.fx, fxCurves: t.fxCurves, fxLane: t.fxLane } : undefined);
 
 // Effekte der Ebene für etwas, das an diesem Step des Songs anfängt. undefined, wenn sie keine hat.
 export const trackFxAt = (t, step) => (t?.fx || t?.fxCurves ? blockFx(t, step) : undefined);
@@ -111,7 +124,7 @@ export function laneHead(t, { onEffect, onValue, onRemove }) {
     input.max = '100';
     input.value = String(Math.round(fixedValue(t, effect) * 100));
     input.title = 'Überall gleich stark. Doppelklick: aus. Für einen Verlauf rechts in die Spur malen.';
-    input.setAttribute('aria-label', `${effect.name}, ganze ${t.name}`);
+    input.setAttribute('aria-label', `${effect.name}, überall auf ${t.name}`);
     const change = (v) => {
       t.fx = cleanLiveFx({ ...t.fx, [key]: both && Math.abs(v) < 5 ? 0 : v / 100 });
       if (!t.fx) delete t.fx;
