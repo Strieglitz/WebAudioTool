@@ -6596,6 +6596,77 @@ export const CHECKS = {
     assert.deepEqual(await keys('[data-more]'), ['gate', 'crush', 'flanger', 'choir', 'robot']);
   },
 
+  'Analyze: findet BPM, Kick-Muster und Bass-Töne in einem Song und spielt sie ab': async (page) => {
+    const stored = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
+    await wait(500);
+    const before = await stored();
+    // Ein Song mit bekanntem Inhalt: 8 Takte nur Hi-Hat, dann 24 Takte Kick und Bass. Das Kick-Muster ist zwei Takte lang, der Bass wechselt jeden Takt den Ton.
+    const rate = 22050, bpm = 174, step = 60 / bpm / 4, kicks = [...'x...x...x...x...x...x...x...x.xx'], tones = [0, 3, -2, 7];
+    const d = new Float32Array(Math.round(32 * 16 * step * rate) + rate);
+    const add = (s, sec, sound) => { const at = Math.round(s * step * rate); for (let i = 0; i < sec * rate; i++) d[at + i] += sound(i / rate); };
+    for (let s = 0; s < 32 * 16; s++) {
+      if (s % 4 === 2) add(s, 0.04, (t) => 0.12 * (Math.random() * 2 - 1) * Math.exp(-t * 80));
+      if (s < 128) continue;
+      if (kicks[s % 32] === 'x') add(s, 0.16, (t) => 0.7 * Math.sin(2 * Math.PI * (50 * t + 8 * (1 - Math.exp(-t * 28)))) * Math.min(1, (0.16 - t) * 40) + 0.3 * (Math.random() * 2 - 1) * Math.exp(-t * 300));
+      const hz = 55 * 2 ** (tones[Math.floor(s / 16) % 4] / 12);
+      if (s % 4 === 2 && kicks[s % 32 + 1] !== 'x' && kicks[s % 32] !== 'x') add(s, step * 1.9, (t) => { let y = 0; for (let h = 1; h < 12; h++) y += Math.sin(2 * Math.PI * hz * h * t) / h; return 0.22 * y * Math.min(1, t * 200, (step * 1.9 - t) * 100); });
+    }
+    const dir = await mkdtemp(join(tmpdir(), 'wat-analyze-'));
+    try {
+      const song = join(dir, 'Testsong.wav'), broken = join(dir, 'kaputt.mp3');
+      await writeFile(song, Buffer.from(encodeWav(d, rate)));
+      await writeFile(broken, 'kein Ton');
+      await page.keyboard.press('a');
+      await page.waitForSelector('#analyze[open]');
+      await (await page.$('#analyze input[type=file]')).uploadFile(broken);
+      await page.waitForFunction(() => document.querySelector('.an-error')?.textContent.includes('nicht öffnen'));
+      await (await page.$('#analyze input[type=file]')).uploadFile(song);
+      await page.waitForSelector('.an-grid', { timeout: 30000 });
+    } finally { await rm(dir, { recursive: true, force: true }); }
+
+    const facts = await page.$$eval('.an-fact', (all) => all.map((f) => f.textContent));
+    assert.equal(await page.$eval('.an-bpm input', (i) => i.value), '174');
+    assert.match(facts[0], /Sicher/);
+    assert.match(facts[1], /2 Takte/);
+    assert.match(facts[2], /In Takt 9/);
+    assert.match(await text(page, '.an-where'), /^Takt 9 bis 12 /);
+    const row = (n) => page.$$eval(`.an-grid .an-cells:nth-of-type(${n}) > i`, (all) => all.map((c) => (c.classList.contains('hit') ? (c.classList.contains('doubt') ? '?' : 'x') : c.classList.contains('soft') ? 'h' : '.')).join(''));
+    assert.equal(await row(2), kicks.join('').repeat(2), 'das Kick-Muster stimmt nicht');
+    assert.match(await row(3), /^(\.\.h\.){7}/, 'die Hi-Hats stimmen nicht');
+    const notes = await page.$$eval('.an-roll b', (all) => all.map((b) => [Number(b.title.match(/Takt (\d+)/)[1]), b.textContent, b.classList.contains('doubt')]));
+    for (const [i, want] of ['0', '+3', '−2', '+7'].entries()) {
+      const mine = notes.filter(([bar, , doubt]) => bar === 9 + i && !doubt).map(([, p]) => p);
+      assert.ok(mine.length >= 3 && mine.every((p) => p === want), `Takt ${9 + i}: ${mine.join(' ')} statt ${want}`);
+    }
+
+    await hears(page, 'der Song', () => page.keyboard.press('Space'));
+    await page.waitForSelector('.an-cells i.now');
+    await press(page, 'Song', '.ref-bar');
+    await hears(page, 'nur der erkannte Kick', () => press(page, 'Erkannter Kick', '#analyze'));
+    await press(page, 'Erkannter Kick', '#analyze');
+    await hears(page, 'nur der erkannte Bass', () => press(page, 'Erkannter Bass', '#analyze'));
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('.an-where').textContent.startsWith('Takt 13 bis 16'));
+    await page.keyboard.press('Space');
+    await quiet(page, 'nach dem Stoppen');
+
+    // Von Hand richtigstellen.
+    await press(page, '÷2', '#analyze');
+    await page.waitForFunction(() => document.querySelector('.an-bpm input')?.value === '87');
+    assert.match(await text(page, '.an-fact:nth-child(3)'), /In Takt 5/);
+    await press(page, '×2', '#analyze');
+    await page.waitForFunction(() => document.querySelector('.an-bpm input')?.value === '174');
+    await press(page, '1 Beat später', '#analyze');
+    await page.waitForFunction(() => document.querySelectorAll('.an-fact')[3]?.textContent.includes('verschoben'));
+    await press(page, '←', '.an-nav');
+    await page.waitForFunction(() => document.querySelector('.an-where').textContent.startsWith('Takt 9 '));
+    assert.equal(await row(2), (kicks.join('').slice(4) + kicks.join('').slice(0, 4)).repeat(2), 'der Takt fängt nicht einen Beat später an');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#analyze').open);
+    await wait(500);
+    assert.equal(await stored(), before, 'der gespeicherte Song hat sich geändert');
+  },
+
   'Referenz öffnen und schließen ändert den Song nicht': async (page) => {
     const stored = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
     // Im Song ist der Kick stumm. In der Referenz muss man ihn trotzdem hören.
