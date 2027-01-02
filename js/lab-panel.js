@@ -547,7 +547,7 @@ export class LabPanel {
     if (!id) name = freeName(name);
     this.$('.rec-problem').textContent = '';
     try {
-      const saved = await this.onSave({ id, name, raw: src.raw, lab: this._lab(), use, tune: meta?.tune, copyOf: meta?.id, color: meta?.color || src.color });
+      const saved = await this.onSave({ id, name, raw: src.raw, lab: this._lab(), use, note: meta ? meta.note : src.note, tune: meta?.tune, copyOf: meta?.id, color: meta?.color || src.color });
       this.draft = null;
       if (again) this._enter(await this.loadSource(`sound:${saved.id}`, this.tone), []);
       else {

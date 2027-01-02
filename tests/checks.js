@@ -8030,6 +8030,124 @@ export const CHECKS = {
     assert.ok((await text(page, '#sel-info')).includes('Unten'));
   },
 
+  'Menü am Kurvenpunkt: auf Ebenen, im Baustein und im Sound-Labor': async (page) => {
+    const before = await saved(page), { id } = before.tracks[0], end = before.songBars * 16;
+    const start = [[0, 0.5], [60, 0.6], [120, 1], [280, 0.9], [320, 0.95], [400, 0.2]];
+    assert.ok(end >= 400, 'der Beispiel-Song ist zu kurz für diesen Test');
+    await page.evaluate((track, points) => {
+      const key = `webaudiotool.song.${JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current}`;
+      const song = JSON.parse(localStorage.getItem(key));
+      Object.assign(song.tracks.find((t) => t.id === track), { fxLane: 'volume', fxCurves: { volume: points } });
+      window.addEventListener('pagehide', () => localStorage.setItem(key, JSON.stringify(song)), { once: true });
+    }, id, start);
+    await page.reload();
+    await page.waitForSelector('.track-lane');
+    const curve = async () => (await saved(page)).tracks[0].fxCurves?.volume;
+    const at = (step, v) => page.evaluate((sel, part, level) => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelector(sel).getBoundingClientRect();
+      return [c.left + part * c.width, h.bottom - 9 - level * (h.height - 18)];
+    }, `.track-lane[data-lane="${id}"]`, step / end, v);
+    const menu = () => page.$('.point-menu');
+    const item = (side, label) => press(page, label, `.point-menu [data-side="${side}"]`);
+    const undo = async () => { await ctrl(page, 'z'); assert.deepEqual(await curve(), start, 'Undo holt die Kurve nicht zurück'); };
+
+    // Linksklick: rechts alles weg, danach bleibt es bei 100 %. Nur Öffnen ändert nichts.
+    await page.mouse.click(...await at(120, 1));
+    assert.ok((await text(page, '.point-title')).startsWith('Volume 100 %'), await text(page, '.point-title'));
+    assert.deepEqual(await curve(), start);
+    await item('Rechts', 'Alles löschen');
+    assert.deepEqual(await curve(), start.slice(0, 3));
+    assert.equal(await menu(), null, 'das Menü bleibt offen');
+    await undo();
+
+    // Rechtsklick geht genauso. Links alles weg: bis dahin dieselbe Höhe.
+    await wait(450);
+    await page.mouse.click(...await at(280, 0.9), { button: 'right' });
+    await item('Links', 'Alles löschen');
+    assert.deepEqual(await curve(), [[0, 0.9], ...start.slice(3)]);
+    await undo();
+
+    // Sprung und Bogen zum Nachbarn, Höhe, ganzer Takt.
+    const act = async (step, v, ...how) => {
+      await wait(450);
+      await page.mouse.click(...await at(step, v), { button: 'right' });
+      if (how.length > 1) await item(...how); else await press(page, how[0], '.point-menu');
+      const now = await curve();
+      await undo();
+      return now;
+    };
+    assert.deepEqual(await act(120, 1, 'Links', 'Sprung'), [...start.slice(0, 2), [119, 0.6], ...start.slice(2)]);
+    const bow = await act(320, 0.95, 'Rechts', 'Erst langsam');
+    assert.equal(bow.length, start.length + 7);
+    assert.ok(bow.find(([s]) => s === 360)[1] > 0.7, `kein Bogen: ${JSON.stringify(bow)}`);
+    assert.equal((await act(280, 0.9, '100 %'))[3][1], 1);
+    assert.equal((await act(280, 0.9, 'Wie rechts'))[3][1], 0.95);
+    assert.equal((await act(280, 0.9, 'Auf ganzen Takt'))[3][0], 288);
+    assert.equal((await act(280, 0.9, 'Punkt löschen')).length, start.length - 1);
+
+    // Escape und daneben klicken schließen nur. Doppelklick löscht weiter sofort, und Ziehen öffnet kein Menü.
+    await wait(450);
+    await page.mouse.click(...await at(280, 0.9));
+    await page.keyboard.press('Escape');
+    assert.equal(await menu(), null);
+    assert.deepEqual(await curve(), start);
+    await wait(450);
+    await page.mouse.click(...await at(280, 0.9), { count: 2 });
+    assert.equal((await curve()).length, start.length - 1);
+    assert.equal(await menu(), null, 'nach dem Doppelklick steht das Menü noch da');
+    await undo();
+    await wait(450);
+    await page.mouse.move(...await at(280, 0.9));
+    await page.mouse.down();
+    await page.mouse.move(...await at(280, 0.3), { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await menu(), null, 'nach dem Ziehen geht ein Menü auf');
+
+    // Im Baustein dasselbe. Escape schließt dort nicht den Baustein.
+    await press(page, 'Neuer Baustein', '#library');
+    await page.click('.ed-add-btn');
+    await press(page, 'Kick', '.ed-adds');
+    await scrolled(page);
+    await page.click('.ed-drums .ed-row:nth-child(2) .cell:nth-child(2)');
+    await page.click('.ed-fx');
+    await scrolled(page);
+    await page.click('[data-fx="volume"] .fx-curve-btn');
+    await press(page, 'Rauf + runter', '.fx-curve-side');
+    const dot = async (sel, n) => {
+      await page.$eval(sel, (el) => el.scrollIntoView({ block: 'center' }));
+      await scrolled(page);
+      const box = await (await page.$(`${sel} .fx-curve-dot:nth-of-type(${n})`)).boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    const volume = async () => (await savedBaustein(page)).fxCurves.volume, hill = await volume(), [, [mid], [steps]] = hill;
+    await page.mouse.click(...await dot('.fx-panel .fx-curve', 2));
+    await page.waitForSelector('.point-menu');
+    await page.keyboard.press('Escape');
+    assert.equal(await menu(), null);
+    assert.ok(await page.$('.fx-panel .fx-curve'), 'Escape schließt auch den Baustein');
+    await wait(450);
+    await page.mouse.click(...await dot('.fx-panel .fx-curve', 2), { button: 'right' });
+    await item('Rechts', 'Alles löschen');
+    assert.deepEqual(await volume(), [[0, 0], [mid, 1], [steps, 1]]);
+    await ctrl(page, 'z');
+    assert.deepEqual(await volume(), hill);
+
+    // Im Sound-Labor liegt das Menü über dem Fenster und ist zu bedienen.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    await page.click('.lab-fx[data-id=robot] .lab-add');
+    await page.click('.lab-card .lab-curve[data-key=a]');
+    await press(page, 'Wird mehr', '.lab-lane');
+    await page.waitForFunction(() => document.querySelector('.lab-lane .fx-curve-plot').offsetWidth > 0);
+    await page.mouse.click(...await dot('.lab-lane .fx-curve', 1), { button: 'right' });
+    await item('Rechts', 'Alles löschen');
+    const tops = await page.$$eval('.lab-lane .fx-curve-dot', (all) => all.map((d) => d.getAttribute('cy')));
+    assert.ok(tops.length === 2 && tops[0] === tops[1], `im Labor nicht gerade: ${tops}`);
+    assert.ok(await page.$('#lab[open]'), 'das Labor ist zugegangen');
+  },
+
   'Effekte einer Ebene sind beim Abspielen, in der Auswahl und im Export zu hören': async (page) => {
     const got = await page.evaluate(async () => {
       const { Player } = await import('./js/player.js');
@@ -8718,6 +8836,106 @@ export const CHECKS = {
     await page.waitForSelector('#sound-list .card');
     const { samples: again } = await saved(page);
     assert.deepEqual(again, samples);
+  },
+
+  'Sound-Labor: aus einem Synth gemacht, steht der Sound als Reiter im gemeinsamen Ton-Raster': async (page) => {
+    await synthBaustein(page, 'Hoover');
+    await page.click('#lab-open');
+    await page.waitForSelector('#lab[open] .lab-src');
+    await page.select('.lab-src', 'sound:hoover');
+    await page.waitForSelector('.lab-tone:not([hidden])');
+    await press(page, 'Gabber', '#lab .kit-starts');
+    await page.waitForFunction(() => document.querySelector('.lab-wave .rec-label').textContent.startsWith('Mit Effekten'));
+    await page.click('#lab .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    await page.waitForFunction(() => document.querySelectorAll('.ed-sound').length === 2);
+    const look = () => page.evaluate(() => ({
+      drums: document.querySelectorAll('.ed-drums .ed-row .cell').length, grids: document.querySelectorAll('.ed-notes .ed-label').length > 0,
+      tabs: [...document.querySelectorAll('.ed-sound')].map((b) => b.textContent.trim()), on: document.querySelector('.ed-sound.on').textContent,
+    }));
+    const seen = await look();
+    assert.equal(seen.drums, 0, 'er hat noch eine Zeile bei den Drums');
+    assert.deepEqual(seen.tabs, ['Hoover', 'Labor-Hoover']);
+    assert.equal(seen.on, 'Labor-Hoover');
+    await page.keyboard.press('Escape');
+    await scrolled(page);
+    const at = (p, s) => page.evaluateHandle((p, s) => [...document.querySelectorAll('.ed-notes .ed-row')].filter((r) => r.querySelector('.cell'))[p].querySelectorAll('.cell')[s], p, s);
+    await hears(page, 'Ton im Raster', async () => (await at(2, 0)).click());
+    const b = await savedBaustein(page), { samples } = await saved(page);
+    assert.equal(samples[0].note, 'synth');
+    assert.equal(b.notes.length, 1);
+    assert.equal(b.notes[0].sound, samples[0].id);
+    assert.ok(b.notes[0].p > 0 && !b.pattern);
+    // Nach dem Neuladen steht er noch genauso da.
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual(await savedBaustein(page), b);
+  },
+
+  'Labor-Synths aus alten Songs ziehen ins Ton-Raster um und klingen genau wie vorher': async (page) => {
+    const wav = [...new Uint8Array(encodeWav([Float32Array.from({ length: 2 * 44100 }, (_, i) => 0.3 * Math.sin(i * 0.03 + 3 * Math.sin(i * 0.0007)) * Math.exp(-i / 50000))], 44100))];
+    const out = await page.evaluate(async (wav) => {
+      const url = (f) => new URL(`js/${f}.js`, location.href).href;
+      const [data, samples, { Sound }, { bounceSong }] = await Promise.all(['data', 'samples', 'sounds', 'bounce'].map((f) => import(url(f))));
+      const id = 'smp_altespad', row = (n, on) => Array.from({ length: n }, (_, i) => (on.includes(i) ? 1 : 0));
+      const sample = { id, name: 'Labor-Dark', peak: 0.85, decay: 20, color: '#8080ff', lab: { from: 'Hoover', chain: [] }, edited: 1 };
+      const song = {
+        tempo: 150, songBars: 64, nextId: 9, sections: [], sounds: [], samples: [sample], volumes: { [id]: 0.8 }, muted: {},
+        tracks: [1, 2].map((n) => ({ id: 'e' + n, name: 'Ebene ' + n })), free: { [id]: [250, 254] },
+        bausteine: {
+          b1: {
+            name: 'Alt', color: '#ff4d6d', steps: 32, instruments: [id], pattern: { [id]: row(32, [0, 2, 4, 8, 12, 16, 20, 24, 30]) }, tunes: { [id]: { hard: 0.2 } },
+            hitTunes: { [id]: { 4: { pitch: 5 }, 8: { pitch: -14, len: -0.5 }, 20: { pitch: 7 } } }, hitVolumes: { [id]: { 2: 0.5 } }, hitFx: { [id]: { 12: { filter: -0.5 } } },
+            hitSizes: { [id]: { 12: { len: 2.5 }, 16: { len: 6, fit: 1 }, 20: { len: 5, fit: 0.5, skip: 0.2 }, 24: { len: 3, skip: 0.1 } } },
+          },
+          b2: { name: 'Darin', color: '#06d6a0', steps: 16, instruments: [], children: [{ baustein: 'b1', start: 0, lane: 0, speed: 2 }] },
+        },
+        clips: [{ track: 'e1', baustein: 'b1', start: 0 }, { track: 'e2', baustein: 'b1', start: 16, speed: 2 }, { track: 'e1', baustein: 'b2', start: 24, volume: 0.5 }, { track: 'e1', baustein: 'b1', start: 32, from: 5, to: 27 }],
+      };
+      const sound = new Sound(), buffer = await sound.loadSample(id, new Uint8Array(wav).buffer);
+      const open = data.loadSong(data.importSong(JSON.stringify(song)));
+      const before = { hits: open.bausteine.b1.hits.length, notes: open.bausteine.b1.notes.length, moved: data.drumsToNotes(open) };
+      const old = await bounceSong(open, sound);
+      samples.rememberWave(id, buffer);
+      const moved = data.drumsToNotes(open);
+      const now = await bounceSong(open, sound);
+      let most = 0, peak = 0;
+      const n = Math.max(old.dry[0].length, now.dry[0].length);
+      for (let i = 0; i < n; i++) { const a = old.dry[0][i] || 0; peak = Math.max(peak, Math.abs(a)); most = Math.max(most, Math.abs(a - (now.dry[0][i] || 0))); }
+      const again = data.loadSong(data.importSong(JSON.stringify(data.songFile(open).song)));
+      return { before, moved, peak, most, lengths: [old.dry[0].length, now.dry[0].length], hits: open.bausteine.b1.hits.length, notes: open.bausteine.b1.notes, same: JSON.stringify(again.bausteine.b1.notes) === JSON.stringify(open.bausteine.b1.notes), clips: open.clips.length, tracks: open.tracks.length };
+    }, wav);
+    assert.deepEqual(out.before, { hits: 9, notes: 0, moved: false }, 'ohne Klang-Datei bleibt alles, wie es ist');
+    assert.ok(out.moved);
+    assert.equal(out.hits, 0);
+    assert.deepEqual(out.notes.map((n) => [n.s, n.p]), [[0, 0], [2, 0], [4, 5], [8, -14], [12, 0], [16, 0], [20, 7], [24, 0], [30, 0]]);
+    assert.ok(out.same, 'nach Speichern und Laden sind die Töne anders');
+    assert.equal(out.clips, 6, 'die Schläge aus der Sound-Ebene fehlen');
+    assert.ok(out.peak > 0.1, `zu leise: ${out.peak}`);
+    // Längen und fehlende Anfänge sind auf Zehntel-Millisekunden gerundet, das hört niemand.
+    assert.ok(out.most < out.peak * 0.03, `klingt anders als vorher: bis zu ${out.most} bei Spitze ${out.peak}, Längen ${out.lengths}`);
+    // Dasselbe beim Öffnen der Seite, auch in der Bibliothek.
+    await page.evaluate(async (wav) => {
+      const url = (f) => new URL(`js/${f}.js`, location.href).href;
+      const [data, samples] = await Promise.all(['data', 'samples'].map((f) => import(url(f))));
+      const sample = { id: 'smp_altespad', name: 'Labor-Dark', peak: 0.85, decay: 20, color: '#8080ff', lab: { from: 'Hoover', chain: [] }, edited: 1 };
+      await samples.putSampleData(sample.id, new Uint8Array(wav).buffer);
+      samples.addToLibrary(sample);
+      const b = { name: 'Alt', color: '#ff4d6d', steps: 16, instruments: ['kick', 'hoover', sample.id], pattern: { kick: [1], [sample.id]: [1, 0, 0, 0, 1] } };
+      data.loadSong(data.importSong(JSON.stringify({ tempo: 150, songBars: 64, nextId: 9, sections: [], sounds: [], samples: [sample], tracks: [{ id: 'e1', name: 'Ebene 1' }], clips: [{ track: 'e1', baustein: 'b1', start: 0 }], bausteine: { b1: b } })));
+    }, wav);
+    await page.reload();
+    await page.waitForSelector('#library .card .card-title');
+    // Erst nach dem Umzug klicken, denn dabei werden die Karten neu gezeichnet. Vorher steht dort nur „Drums“.
+    await page.waitForFunction(() => document.querySelector('#library .card').textContent.includes('Drums + Synth'));
+    await page.click('#library .card .card-title');
+    await page.waitForFunction(() => document.querySelectorAll('.ed-sound').length === 2);
+    assert.equal(await page.$$eval('.ed-drums .ed-label', (all) => all.filter((x) => x.textContent.includes('Labor-Dark')).length), 0);
+    await press(page, 'Labor-Dark', '#editor');
+    await page.waitForFunction(() => document.querySelectorAll('.ed-notes .sound-block').length === 2);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1'))[0].note), 'synth');
+    await quiet(page, 'vor dem Abspielen');
+    await hears(page, 'der umgezogene Sound im Baustein', () => press(page, 'Anhören', '#editor'));
   },
 
   'Sound-Labor: Ergebnis zuschneiden, ein- und ausfaden': async (page) => {

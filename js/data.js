@@ -7,6 +7,8 @@
 //     Töne dürfen sich überlappen und über das Ende des Bausteins hinaus klingen,
 //     len darf krumm sein (z. B. 1.37). fit: Der Ton ist gestaucht. So viele Sekunden wäre er sonst lang, jetzt läuft er so schnell, dass er in len passt,
 //     skip: So viele Sekunden seines Anfangs fehlen, gezählt in seinem eigenen Tempo (ungestaucht),
+//     ring: nur bei Klang-Dateien auf Tönen. 1 = derselbe Ton noch einmal schneidet ihn nicht ab, 2 = er klingt dazu immer ganz aus, egal wie lang len ist.
+//     So klingen Schläge von früher, die jetzt Töne sind (siehe drumsToNotes), genau wie vorher,
 //   - hitSizes: eigene Länge einzelner Klang-Dateien ({ smp_1: { 4: { len: 2.5 } } }, in Steps). Dort wird abgeschnitten, mit fit: 1 stattdessen gestaucht.
 //     fit unter 1: Nur so viel vom Anfang der Datei ist gestaucht, der Rest ist abgeschnitten (0.5 = die erste Hälfte).
 //     skip: Dieser Anteil fehlt am Anfang der Datei,
@@ -44,7 +46,7 @@ import { PITCH_MIN, PITCH_MAX, cleanTune, combineTunes, farTune, isTuned, length
 import { VOLUME, blockFx, cleanCurves, cleanLiveFx, combineFx, curveVolume, fxKey, paceFx } from './live-fx.js';
 import { cleanTrackFx } from './track-fx.js';
 import { activeLinks, cleanLab } from './lab-fx.js';
-import { isNewer, listLibrary, soundMeta, waveOf } from './samples.js';
+import { isNewer, listLibrary, noteTypeOf, soundMeta, waveOf } from './samples.js';
 import { KITS, cleanParams } from './kits.js';
 import { cleanFx } from './fx.js';
 import { cleanProps, clipProps, cutOf, placeBeats, speedOf, volumeOf } from './placement.js';
@@ -318,6 +320,8 @@ function hydrate(raw) {
   // Sounds aus der Bibliothek und eigene Samples zuerst, damit ihre Zeilen in allen Rastern ergänzt werden.
   song.sounds = usedVariants(song);
   song.samples = cleanSamples(song.samples);
+  // Liegt so ein Sound in diesem Song noch bei den Drums, bleibt er es, bis drumsToNotes() ihn umziehen kann.
+  for (const s of song.samples) if (s.note && hasHits(song, s.id)) delete s.note;
   setSongSounds(song.sounds, song.samples);
   for (const b of Object.values(song.bausteine)) normalize(b);
   tintSolos(song);
@@ -344,8 +348,61 @@ function hydrate(raw) {
   const muted = song.muted && typeof song.muted === 'object' ? song.muted : {};
   song.muted = {};
   for (const [id, m] of Object.entries(muted)) if (m) song.muted[id] = true;
+  drumsToNotes(song);
   resolveAll(song);
   return song;
+}
+
+// Hat ein Sound Schläge im Song, in einem Baustein oder in der Sound-Ebene? Geht mit der gespeicherten Form und dem Arbeits-Song.
+function hasHits(song, id) {
+  const free = song.free?.[id];
+  return Object.values(song.bausteine).some((b) => b.pattern?.[id]?.some((v) => v)) || !!(free instanceof Uint8Array ? free.includes(1) : free?.length);
+}
+
+// Labor-Sounds aus einem Bass oder Synth standen früher als Zeile bei den Drums. Jetzt gehören sie ins Ton-Raster: Aus jedem Schlag wird
+// ein Ton auf derselben Höhe, der genauso klingt. Wie lang er ist, sagt erst die geladene Klang-Datei. Solange sie fehlt, bleibt alles, wie es ist.
+// Gibt true zurück, wenn sich etwas geändert hat.
+export function drumsToNotes(song) {
+  const library = listLibrary(), moved = [], sec = stepSeconds(song);
+  song.samples = song.samples.map((s) => {
+    const note = !s.note && noteTypeOf(s, library);
+    if (!note || (hasHits(song, s.id) && !waveOf(s.id))) return s;
+    moved.push(s.id);
+    return { ...s, note };
+  });
+  if (!moved.length) return false;
+  const free = [];
+  for (const id of moved) {
+    for (const b of Object.values(song.bausteine)) {
+      (b.pattern[id] || []).forEach((on, s) => {
+        if (!on) return;
+        const { pitch = 0, ...rest } = b.hitTunes[id]?.[s] || {}, size = b.hitSizes[id]?.[s];
+        const p = Math.max(PITCH_MIN, Math.min(PITCH_MAX, Math.round(pitch))), whole = waveOf(id, hitTune(b, id, s)).seconds;
+        b.notes.push({
+          s, p, sound: id, len: size ? size.len : whole / sec, ring: size ? 1 : 2,
+          ...(size?.fit && { fit: whole * size.fit }), ...(size?.skip && { skip: whole * size.skip }),
+          v: b.hitVolumes[id]?.[s], tune: cleanTune({ ...rest, pitch: pitch - p }), fx: b.hitFx[id]?.[s],
+        });
+      });
+      for (const all of [b.pattern, ...HIT_KEYS.map((key) => b[key])]) delete all[id];
+    }
+    const steps = [...(song.free[id] || [])].flatMap((on, s) => (on ? [s] : []));
+    if (steps.length) free.push({ id, steps });
+    delete song.free[id];
+  }
+  setSongSounds(song.sounds, song.samples);
+  for (const b of Object.values(song.bausteine)) normalize(b);
+  // Töne gibt es in der Sound-Ebene nicht. Was dort lag, kommt als Baustein auf eine eigene Ebene.
+  for (const { id, steps } of free) {
+    resolveAll(song);
+    const key = newBaustein(song, null), b = song.bausteine[key], track = addTrack(song), len = soloSteps(song, id);
+    Object.assign(b, { name: SYNTH_BY_ID[id].name, solo: id, steps: len, instruments: [id], notes: [{ s: 0, p: 0, len, sound: id, ring: 2 }] });
+    normalize(b);
+    for (const s of steps) song.clips.push({ track: track.id, baustein: key, start: s / STEPS_PER_BEAT });
+  }
+  tintSolos(song);
+  resolveAll(song);
+  return true;
 }
 
 // Arbeits-Song neben dem offenen, z. B. zum Anhören. hydrate() stellt die Sounds auf ihn um, danach geht es zurück auf den offenen Song.
@@ -421,7 +478,7 @@ function cleanSamples(list) {
       tune: cleanTune(s.tune),
       ...(kit && { kit, params: cleanParams(kit, s.params), edited }),
       ...(!kit && !s.lab && s.fx && { fx: cleanFx(s.fx), edited }),
-      ...(!kit && s.lab && { lab: cleanLab(s.lab), edited }),
+      ...(!kit && s.lab && { lab: cleanLab(s.lab), note: s.note, edited }),
     }));
   }
   return out;
@@ -861,6 +918,7 @@ export function cleanNotes(notes, steps) {
     const note = { s, p, len: cleanLen(len), sound };
     if (n.fit > 0 && n.fit < Infinity) note.fit = Math.round(n.fit * 1e4) / 1e4;
     if (n.skip >= 5e-4 && n.skip < Infinity) note.skip = Math.round(n.skip * 1e4) / 1e4;
+    if ((n.ring === 1 || n.ring === 2) && SYNTH_BY_ID[sound].file) note.ring = n.ring;
     const v = cleanLevel(n.v);
     if (v !== 1) note.v = v;
     const tune = cleanTune(n.tune);
@@ -872,7 +930,7 @@ export function cleanNotes(notes, steps) {
   const out = [...byStart.values()].sort((a, b) => a.s - b.s);
   out.forEach((n, i) => {
     const next = out.slice(i + 1).find((m) => m.sound === n.sound && m.p === n.p);
-    Object.assign(n, shorten(n, next ? next.s - n.s : MAX_NOTE));
+    Object.assign(n, shorten(n, next && !n.ring ? next.s - n.s : MAX_NOTE));
   });
   return out;
 }
@@ -882,12 +940,12 @@ export function cleanNotes(notes, steps) {
 // Länge ändern. Schläge und Töne: beim Verlängern wird das Vorhandene wiederholt, beim Kürzen abgeschnitten.
 // Effekt-Kurven ziehen sich mit in die Länge, damit ein Verlauf weiter über den ganzen Baustein geht.
 // Enthaltene Bausteine hinter dem Ende bleiben gespeichert, klingen aber nicht (bis man wieder verlängert).
-// once(id, s): true für Schläge, die sich beim Verlängern nicht wiederholen.
+// once(id, s, Ton): true für Schläge und Töne, die sich beim Verlängern nicht wiederholen.
 export function setLength(b, steps, once = () => false) {
   const old = b.steps;
   const notes = [];
   for (let off = 0; off < steps; off += old) {
-    for (const n of b.notes) if (off + n.s < steps) notes.push({ ...(steps < old ? shorten(n, steps - n.s) : n), s: off + n.s });
+    for (const n of b.notes) if (off + n.s < steps && !(off && once(n.sound, n.s, n))) notes.push({ ...(steps < old ? shorten(n, steps - n.s) : n), s: off + n.s });
   }
   b.notes = notes;
   for (const inst of INSTRUMENTS) {
@@ -917,12 +975,21 @@ export function hitWave(song, { id, tune, size }) {
   return { seconds, speed, level: (from, to) => wave.level(gone + from * speed, gone + to * speed) };
 }
 
+// Dasselbe für einen Ton mit einer Klang-Datei. Höher heißt schneller, gestaucht auch.
+export function noteWave(song, n) {
+  const wave = SYNTH_BY_ID[n.sound]?.file && waveOf(n.sound, combineTunes(n.tune, { pitch: n.p, far: true }));
+  if (!wave) return null;
+  const dur = n.len * stepSeconds(song), speed = n.fit ? n.fit / dur : 1, gone = n.skip || 0;
+  const rest = Math.max(0, wave.seconds - gone) / speed;
+  return { seconds: n.ring === 2 ? rest : Math.min(rest, dur), level: (from, to) => wave.level(gone + from * speed, gone + to * speed) };
+}
+
 // So lang müsste der Baustein sein, damit alle Klang-Dateien darin ausklingen, auf ganze Beats aufgerundet. null, wenn keine darin ist.
 // Zählt auch die aus enthaltenen Bausteinen mit. Braucht das zusammengerechnete Raster (resolveAll).
 export function fitSteps(song, b) {
   let beats = 0;
-  for (const h of b.hits) {
-    const wave = hitWave(song, h);
+  for (const h of [...b.hits, ...b.resolvedNotes]) {
+    const wave = h.sound ? noteWave(song, h) : hitWave(song, h);
     if (!wave) continue;
     const end = h.s + wave.seconds / stepSeconds(song);
     beats = Math.max(beats, Math.floor(h.s / STEPS_PER_BEAT) + 1, Math.ceil(end / STEPS_PER_BEAT - 0.05));
@@ -936,7 +1003,7 @@ export function fitToAudio(song, b) {
   const steps = fitSteps(song, b);
   if (!steps) return;
   const long = Math.min(b.steps, 2 * STEPS_PER_BEAT) * stepSeconds(song);
-  setLength(b, steps, (id, s) => hitWave(song, { id, tune: hitTune(b, id, s), size: b.hitSizes[id]?.[s] })?.seconds > long);
+  setLength(b, steps, (id, s, n) => (n ? noteWave(song, { ...n, tune: noteTune(b, n) }) : hitWave(song, { id, tune: hitTune(b, id, s), size: b.hitSizes[id]?.[s] }))?.seconds > long);
   if (isSolo(b) && steps === soloSteps(song, b.solo)) delete b.fixed; // richtet sich wieder nach dem Sound, auch bei neuem Tempo
 }
 
@@ -983,7 +1050,7 @@ export function soundBaustein(song, id, name) {
   if (have) return have;
   const key = newBaustein(song, null), b = song.bausteine[key], steps = soloSteps(song, id);
   Object.assign(b, { name, solo: id, steps, instruments: [id] });
-  if (SYNTH_BY_ID[id]) b.notes = [{ s: 0, p: 0, len: steps, sound: id }];
+  if (SYNTH_BY_ID[id]) b.notes = [{ s: 0, p: 0, len: steps, sound: id, ring: 2 }]; // ring gilt nur bei Klang-Dateien
   else b.pattern = { [id]: [1] };
   ringOut(b, id);
   normalize(b);
@@ -995,6 +1062,10 @@ export function soundBaustein(song, id, name) {
 // Anderes Tempo oder ein neu zugeschnittener Sound: die Länge zieht mit.
 export function fitSolos(song) {
   for (const b of Object.values(song.bausteine)) {
+    for (const n of b.notes) {
+      const wave = n.ring === 2 && noteWave(song, { ...n, tune: noteTune(b, n) });
+      if (wave) n.len = cleanLen(Math.min(MAX_NOTE, wave.seconds / stepSeconds(song)));
+    }
     if (b.fixed || !isSolo(b) || !waveOf(b.solo)) continue;
     const steps = soloSteps(song, b.solo);
     if (steps === b.steps) continue;
@@ -1140,7 +1211,7 @@ export function resolveAll(song) {
         // Ragt der enthaltene Baustein selbst über das Ende, wird dort abgeschnitten. Sonst klingen seine Töne ganz aus.
         const inside = Math.min(n.len, song.bausteine[c.baustein].steps - n.s) / speed;
         const out = { ...n, len: n.len / speed, print: printOf(n) };
-        notes.push({ ...(s + inside > b.steps + 1e-5 ? shorten(out, b.steps - s) : out), s, vol: n.vol * cvol * vol, fx: combineFx(blockFx(b, s), paceFx(n.fx, speed)) });
+        notes.push({ ...(s + inside > b.steps + 1e-5 && !n.ring ? shorten(out, b.steps - s) : out), s, vol: n.vol * cvol * vol, fx: combineFx(blockFx(b, s), paceFx(n.fx, speed)) });
       }
     }
     stack.delete(id);
@@ -1193,6 +1264,14 @@ function curveOf(song, b) {
   for (const note of b.resolvedNotes) {
     const start = Math.floor(note.s * RES_PER_STEP);
     const end = Math.min(n, Math.max(start + 1, (note.s + note.len) * RES_PER_STEP));
+    const wave = noteWave(song, note), sec = stepSeconds(song) / RES_PER_STEP;
+    if (wave) {
+      for (let i = start; i < n && (i - start) * sec < wave.seconds; i++) {
+        const v = Math.min(1, 0.85 * note.vol) * wave.level((i - start) * sec, (i - start + 1) * sec);
+        curve[i] = Math.max(curve[i], v * curveVolume(note.fx, (i - start) / RES_PER_STEP));
+      }
+      continue;
+    }
     for (let i = start; i < end; i++) {
       const v = (0.55 - 0.15 * ((i - start) / Math.max(1, end - start)) + (i === start ? 0.1 : 0)) * Math.min(1.5, note.vol);
       curve[i] = Math.max(curve[i], v * curveVolume(note.fx, (i - start) / RES_PER_STEP));

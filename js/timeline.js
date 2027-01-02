@@ -11,6 +11,7 @@ import { INSTRUMENTS, SYNTHS } from './instruments.js';
 import { drawSteps } from './preview.js';
 import { planOf, planSounds } from './scaffold.js';
 import { addSectionAt, clipsIn, gapAt, insertSection, moveEdge, moveSection, moveWithClips, sectionAt, sectionColor } from './sections.js';
+import { closePointMenu, pointMenu } from './curve-menu.js';
 import { levelOf, marksOf, valueOf } from './fx-curve.js';
 import { CURVE_FX, curveAt, fxValue } from './live-fx.js';
 import { LANE_H, laneEffect, laneOpen, lanePoints, movedPoint, paintedCurve, removePoint, setTrackCurve } from './track-fx.js';
@@ -544,7 +545,7 @@ export class Timeline {
         return;
       }
       if (this.lane) {
-        if (this.lane.pointerId === e.pointerId) this._endLane();
+        if (this.lane.pointerId === e.pointerId) this._endLane(e.type === 'pointerup');
         return;
       }
       if (paint && paint.pointerId === e.pointerId) {
@@ -609,8 +610,14 @@ export class Timeline {
       else if (e.offsetY >= RULER_H && !this.inSound(e.offsetY)) this.zoomAt(2.5, e.offsetX);
     });
 
-    // Rechtsklick auf einen Clip: entfernen. Auf einen Abschnitt: sein Fenster öffnen.
+    // Rechtsklick auf einen Clip: entfernen. Auf einen Abschnitt: sein Fenster öffnen. Auf einen Punkt einer Kurve: sein Menü.
     c.addEventListener('contextmenu', (e) => {
+      const lane = this.laneAt(e.offsetY);
+      if (lane >= 0) {
+        e.preventDefault();
+        if (!this.lane) this._openDotMenu(lane, this._dotAt(lane, e.offsetX, e.offsetY));
+        return;
+      }
       const hit = e.offsetY < SECTION_H && this.sectionHit(e.offsetX);
       if (hit) { e.preventDefault(); this.onSection(hit.section); return; }
       const clip = this.clipAt(e.offsetX, e.offsetY);
@@ -855,7 +862,7 @@ export class Timeline {
   }
 
   // ---------- Effekt-Spur unter einer Ebene ----------
-  // Bedient sich wie die Kurven im Baustein: malen, klicken für einen Punkt, Punkte ziehen, Doppelklick löscht einen.
+  // Bedient sich wie die Kurven im Baustein: malen, klicken für einen Punkt, Punkte ziehen, Klick auf einen öffnet sein Menü, Doppelklick löscht ihn.
 
   // Die offene Spur von Ebene i: ihr Effekt, die Punkte und der Platz zum Malen.
   _laneOf(i) {
@@ -932,14 +939,33 @@ export class Timeline {
     this.requestDraw();
   }
 
-  _endLane() {
-    const { changed } = this.lane;
+  _endLane(released) {
+    const { changed, moved, i, dot } = this.lane;
     this.lane = null;
     this._setTip(null);
     if (changed) this.onLane();
+    else if (released && !moved) this._openDotMenu(i, dot);
+  }
+
+  _openDotMenu(lane, i) {
+    const { track, effect, points } = this._laneOf(lane);
+    if (i < 0 || !track.fxCurves?.[effect.key]) return;
+    const [step, v] = points[i];
+    this._setTip(null);
+    pointMenu({
+      host: this.canvas, color: effect.color, points, i, end: Infinity, show: (x) => fxValue(effect, x), marks: marksOf(effect), bar: BEATS_PER_BAR * STEPS_PER_BEAT,
+      title: `${effect.name} ${fxValue(effect, v)} · Takt ${barLabel(step / STEPS_PER_BEAT)}`,
+      at: () => {
+        const r = this.canvas.getBoundingClientRect(), x = this._x(step / STEPS_PER_BEAT), { top, height } = this._laneOf(lane);
+        return x < 0 || x > this.width ? null : { x: r.left + x, y: r.top + top + (1 - levelOf(effect, v)) * height };
+      },
+      set: (next) => { setTrackCurve(track, effect.key, next); this.onLane(); },
+      remove: i > 0 ? () => { if (removePoint(track, effect, i)) this.onLane(); } : null,
+    });
   }
 
   _removeDot(x, y) {
+    closePointMenu(); // der erste Klick hat es geöffnet
     const i = this.laneAt(y), { track, effect } = this._laneOf(i);
     if (!removePoint(track, effect, this._dotAt(i, x, y))) return;
     this._setTip(null);
