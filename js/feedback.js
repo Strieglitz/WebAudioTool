@@ -43,6 +43,8 @@ const stepPos = (step) => pos(step / STEPS_PER_BEAT);
 const curveText = (curves) => CURVE_FX.filter(({ key }) => curves?.[key])
   .map((e) => `${e.name}-Kurve: ${curves[e.key].map(([s, v]) => `${stepPos(s)} = ${fxValue(e, v)}`).join(', ')}`);
 
+const wholeText = ({ songFx: t }) => [...(t?.fx ? [`Effekte: ${fxText(t.fx)}`] : []), ...curveText(t?.fxCurves)];
+
 const soundOf = (song, id) => song.samples.find((s) => s.id === id) || SYNTH_BY_ID[id] || DRUM_BY_ID[id] || { id, name: id };
 
 // Namen können doppelt sein („Meine Aufnahme“). Dann steht die Kennung dabei.
@@ -264,6 +266,8 @@ export async function songFeedback(song, sound, options) {
   const planned = [...new Set(song.sections.map((s) => planOf(s)?.style.name).filter(Boolean))];
   if (planned.length) lines.push(`Abschnitte aus dem Song-Gerüst: ${planned.join(', ')} (Starthilfe aus der Referenz, sie können noch leer sein)`);
   lines.push('', '## Zeitleiste');
+  const whole = wholeText(song);
+  if (whole.length) lines.push('', '### Ganzer Track (gilt für alles, zusätzlich zu den Effekten der Ebenen)', ...whole);
   for (const t of song.tracks) {
     const clips = clipLines(song, song.clips.filter((c) => c.track === t.id), name);
     lines.push('', `### ${t.name}${t.muted ? ' (stumm)' : ''}`, ...(t.fx ? [`Effekte: ${fxText(t.fx)}`] : []), ...curveText(t.fxCurves), ...(clips.length ? clips : ['- leer']));
@@ -312,7 +316,7 @@ export function onlyBaustein(song, id) {
   const own = (all) => Object.fromEntries(Object.entries(all).filter(([key]) => key === 'master' || needs.has(key)));
   return {
     ...song, name: song.bausteine[id].name, bausteine, songBars: Math.ceil(song.bausteine[id].steps / STEPS_PER_BAR),
-    tracks: [{ id: 'e1', name: 'Ebene 1' }], clips: [{ track: 'e1', baustein: id, start: 0 }], sections: [],
+    tracks: [{ id: 'e1', name: 'Ebene 1' }], clips: [{ track: 'e1', baustein: id, start: 0 }], songFx: undefined, sections: [],
     free: Object.fromEntries(Object.entries(song.free).map(([key, row]) => [key, new Uint8Array(row.length)])), // die Sound-Ebene bleibt leer
     samples: song.samples.filter((s) => needs.has(s.id)), sounds: song.sounds.filter((s) => needs.has(s)), volumes: own(song.volumes), muted: own(song.muted),
   };
@@ -330,6 +334,8 @@ export async function bausteinFeedback(song, id, sound, options) {
   const inside = Object.entries(song.bausteine).filter(([, b]) => b.children.some((c) => c.baustein === id)).map(([key]) => name.baustein(key));
   if (inside.length) lines.push(`Steckt in: ${inside.join(', ')}`);
   if (lines.at(-1) === '') lines.push('Liegt noch nicht im Song.');
+  const whole = wholeText(song);
+  if (whole.length) lines.push(`Über dem ganzen Track liegt außerdem: ${list(whole)}`);
   lines.push('', '## Was darin ist', ...Object.keys(part.bausteine).flatMap((key) => ['', ...bausteinText(part, key, name)]));
   lines.push('', '## Sounds', ...soundLines(part, used, name, measured));
   lines.push('', '## So klingt er allein (gemessen)', '', ...mixTable(part, measured.mix));
