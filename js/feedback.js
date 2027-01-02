@@ -277,8 +277,30 @@ export async function songFeedback(song, sound, options) {
   lines.push('', '## Bausteine', ...Object.keys(song.bausteine).flatMap((id) => ['', ...bausteinText(song, id, name)]));
   lines.push('', '## Sounds', ...soundLines(song, used, name, measured));
   lines.push('', '## So klingt der ganze Song (gemessen)', '', ...mixTable(song, measured.mix));
-  lines.push(...dataBlock('Der ganze Song. Diese Datei lässt sich im Tool importieren. Eigene Aufnahmen und Klang-Dateien selbst sind nicht dabei, die stecken nur im normalen Export.', songFile(song)));
+  lines.push(...dataBlock('Der ganze Song. Diese Datei lässt sich im Tool importieren. Eigene Aufnahmen und Klang-Dateien selbst sind nicht dabei, die stecken nur im normalen Export. Eigene Sounds und solche aus der Bibliothek ohne einen einzigen Schlag oder Ton fehlen auch.', usedOnly(songFile(song))));
   return { title: song.name, text: lines.join('\n') };
+}
+
+// Die Daten ohne eigene Sounds und Sounds aus der Bibliothek, die nirgends einen Schlag oder Ton haben. Die festen (Kick, Clap …) bleiben. Löscht man einen Sound aus der Bibliothek, bleibt er im Song als leere Zeile stehen,
+// und Claude hielte ihn sonst für einen, der noch da ist. Nur für diesen Text: Der Song selbst und der normale Export behalten die leeren Zeilen.
+function usedOnly(file) {
+  const { song } = file, all = new Set(Object.entries(song.free).filter(([, row]) => row.length).map(([id]) => id));
+  const core = (id) => !!(DRUM_BY_ID[id] || SYNTH_BY_ID[id])?.core;
+  const only = (entries, keep) => Object.fromEntries(Object.entries(entries).filter(([id]) => keep(id)));
+  const bausteine = Object.fromEntries(Object.entries(song.bausteine).map(([key, b]) => {
+    const used = new Set([...Object.keys(b.pattern || {}), ...(b.notes || []).map((n) => n.sound)]); // im Muster stehen nur Zeilen mit Schlägen
+    for (const id of used) all.add(id);
+    const out = { ...b, instruments: b.instruments.filter((id) => used.has(id) || core(id)) };
+    for (const part of ['soundVolumes', 'tunes']) {
+      if (!b[part]) continue;
+      out[part] = only(b[part], (id) => used.has(id) || core(id));
+      if (!Object.keys(out[part]).length) delete out[part];
+    }
+    return [key, out];
+  }));
+  const inMixer = (id) => id === 'master' || all.has(id) || core(id);
+  return { ...file, song: { ...song, bausteine, free: only(song.free, (id) => all.has(id) || core(id)), volumes: only(song.volumes, inMixer), muted: only(song.muted, inMixer),
+    sounds: song.sounds.filter((id) => all.has(id)), samples: song.samples.filter((s) => all.has(s.id)) } };
 }
 
 // Ein Song, in dem nur dieser Baustein liegt, mit allem, was er enthält. Zeigt auf dieselben Bausteine, ändert also nichts daran.
@@ -317,7 +339,7 @@ export async function bausteinFeedback(song, id, sound, options) {
   lines.push('', '## Was darin ist', ...Object.keys(part.bausteine).flatMap((key) => ['', ...bausteinText(part, key, name)]));
   lines.push('', '## Sounds', ...soundLines(part, used, name, measured));
   lines.push('', '## So klingt er allein (gemessen)', '', ...mixTable(part, measured.mix));
-  lines.push(...dataBlock('Der Baustein als kleiner Song. Diese Datei lässt sich im Tool importieren. Eigene Aufnahmen und Klang-Dateien selbst sind nicht dabei.', songFile({ ...part, free: {} })));
+  lines.push(...dataBlock('Der Baustein als kleiner Song. Diese Datei lässt sich im Tool importieren. Eigene Aufnahmen und Klang-Dateien selbst sind nicht dabei, unbenutzte Sounds auch nicht.', usedOnly(songFile({ ...part, free: {} }))));
   return { title: part.name, text: lines.join('\n') };
 }
 
