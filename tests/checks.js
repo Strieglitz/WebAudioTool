@@ -2640,6 +2640,12 @@ export const CHECKS = {
       await page.click(`.ed-tune[data-sound="${id}"]`);
       await page.waitForFunction((id) => document.querySelector(`.ed-tune[data-sound="${id}"]`).getAttribute('aria-expanded') === 'true' && document.querySelector('.tune-ring'), { timeout: 5000 }, id);
     };
+    // Gespeichert wird kurz nach jeder Änderung, auf einem vollen Rechner auch mal später.
+    const stored = async (get, want) => {
+      let now;
+      for (let i = 0; i < 10; i++) if (isDeepStrictEqual(now = get(await savedBaustein(page)), want)) return;
+      assert.deepEqual(now, want);
+    };
     const ring = () => page.$eval('.tune-ring', (el) => ({ shown: !el.hidden, on: el.firstChild.checked, fixed: el.firstChild.disabled }));
     await page.waitForSelector('.ed-tune[data-sound="openhat"]');
     await edit('hat_dirty');
@@ -2661,8 +2667,8 @@ export const CHECKS = {
       await edit(id);
       assert.deepEqual(await ring(), { shown: true, on: false, fixed: false }, id);
       await page.click('.tune-ring input');
-      const tune = (await savedBaustein(page)).tunes[id];
-      assert.deepEqual(tune, { ring: true });
+      const tune = { ring: true };
+      await stored((b) => b.tunes?.[id], tune);
       const [alone, off, on] = [await rest(id, null, false), await rest(id, null, true), await rest(id, tune, true)];
       const show = `${id}: allein ${alone}, aus ${off}, an ${on}`;
       assert.ok(off < alone / 5, `aus: wird nicht mehr abgeschnitten, alte Songs klingen anders. ${show}`);
@@ -2673,9 +2679,9 @@ export const CHECKS = {
     await page.focus('.tune-knobs input[data-key="len"]');
     await page.keyboard.press('ArrowLeft');
     await page.click('.tune-reset');
-    assert.deepEqual((await savedBaustein(page)).tunes.openhat, { ring: true });
+    await stored((b) => b.tunes?.openhat, { ring: true });
     await page.click('.tune-ring input');
-    assert.equal((await savedBaustein(page)).tunes?.openhat, undefined);
+    await stored((b) => b.tunes?.openhat, undefined);
 
     // Gilt es für die ganze Spur, ist es am einzelnen Schlag fest an. Steht die Spur auf aus, geht es auch nur für ihn.
     const pick = async (id) => {
@@ -2693,7 +2699,7 @@ export const CHECKS = {
     await pick('openhat');
     assert.deepEqual(await ring(), { shown: true, on: false, fixed: false });
     await page.click('.tune-ring input');
-    assert.deepEqual((await savedBaustein(page)).hitTunes.openhat, { 0: { ring: true } });
+    await stored((b) => b.hitTunes?.openhat, { 0: { ring: true } });
 
     // Nach dem Neuladen noch da, auch im Text für Claude.
     await page.reload();
