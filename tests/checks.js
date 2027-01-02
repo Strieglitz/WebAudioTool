@@ -447,7 +447,7 @@ export const CHECKS = {
     const bar = (box.width / beats) * 4;
     assert.ok(bar < 14, `ein Takt ist für diesen Test zu breit: ${bar} px`);
     const px = (beat) => box.x + (beat / beats) * box.width;
-    const row = box.y + 54; // hier fängt Ebene 1 an, jede ist 76 px hoch
+    const row = box.y + 82; // hier fängt Ebene 1 an, jede ist 76 px hoch
     const drag = async (x, y, ...path) => {
       await page.mouse.move(x, y);
       await page.mouse.down();
@@ -515,9 +515,9 @@ export const CHECKS = {
     const box = await (await page.$('#timeline')).boundingBox();
     const px = (beat) => box.x + (beat / 64) * box.width;
     const drag = async (from, to) => {
-      await page.mouse.move(px(from), box.y + 90);
+      await page.mouse.move(px(from), box.y + 118);
       await page.mouse.down();
-      for (const beat of [].concat(to)) await page.mouse.move(px(beat), box.y + 90, { steps: 8 });
+      for (const beat of [].concat(to)) await page.mouse.move(px(beat), box.y + 118, { steps: 8 });
       await page.mouse.up();
     };
     const starts = async (want, what) => {
@@ -526,7 +526,7 @@ export const CHECKS = {
       assert.ok(clips.every((c) => c.volume === 0.5), `${what}: die Lautstärke der Stelle geht verloren`);
     };
 
-    await page.mouse.move(px(32.2), box.y + 90);
+    await page.mouse.move(px(32.2), box.y + 118);
     assert.equal(await page.$eval('#timeline', (el) => el.style.cursor), 'ew-resize', 'der Mauszeiger zeigt den linken Rand nicht an');
     await drag(32.2, 20.5);
     await starts([20, 24, 28, 32], 'nach links ziehen');
@@ -567,9 +567,9 @@ export const CHECKS = {
     const box = await (await page.$('#timeline')).boundingBox();
     const px = (beat) => box.x + (beat / 64) * box.width;
     const drag = async (from, to) => {
-      await page.mouse.move(px(from), box.y + 90);
+      await page.mouse.move(px(from), box.y + 118);
       await page.mouse.down();
-      for (const beat of [].concat(to)) await page.mouse.move(px(beat), box.y + 90, { steps: 8 });
+      for (const beat of [].concat(to)) await page.mouse.move(px(beat), box.y + 118, { steps: 8 });
       await page.mouse.up();
     };
     // Jeder Clip als [Anfang, from, to], fehlende Werte heißen: nicht gekürzt.
@@ -606,7 +606,7 @@ export const CHECKS = {
     await page.keyboard.press('Delete');
     await drag(39.8, 47.9);
     await page.keyboard.press('Escape');
-    await page.mouse.click(px(26), box.y + 90);
+    await page.mouse.click(px(26), box.y + 118);
     await length('½');
     await clips([[20, 16, 48], [32, null, null]], 'Knopf ½');
     await length('¼');
@@ -618,16 +618,16 @@ export const CHECKS = {
     await page.reload();
     await page.waitForSelector('#sound-list .card');
     await clips([[20, 16, 32], [32, null, null]], 'neu geladen');
-    await page.mouse.click(px(22), box.y + 90);
+    await page.mouse.click(px(22), box.y + 118);
     await length('Ganz');
     await clips([[16, null, null], [32, null, null]], 'Knopf Ganz');
     // Mit Strg rastet es auf Steps ein. Mitten in einer Reihe geht auch der linke Rand.
     await drag(32.2, 36.2);
     await clips([[16, null, null], [36, 16, null]], 'linker Rand mitten in der Reihe');
-    await page.mouse.move(px(47.8), box.y + 90);
+    await page.mouse.move(px(47.8), box.y + 118);
     await page.mouse.down();
     await page.keyboard.down('Control');
-    await page.mouse.move(px(45.05), box.y + 90, { steps: 5 });
+    await page.mouse.move(px(45.05), box.y + 118, { steps: 5 });
     await page.mouse.up();
     await page.keyboard.up('Control');
     const last = (await saved(page)).clips.find((c) => c.start === 36);
@@ -822,7 +822,7 @@ export const CHECKS = {
     await page.evaluate(() => window.scrollTo(0, 0));
     await scrolled(page);
     const tl = await (await page.$('#timeline')).boundingBox();
-    await page.mouse.move(tl.x + tl.width / 2, tl.y + 90);
+    await page.mouse.move(tl.x + tl.width / 2, tl.y + 118);
     await keys('v');
     assert.equal((await saved(page)).clips.length, songClips + 1, 'einfügen in die Zeitleiste');
     assert.equal(await page.$$eval('.kb-child.sel', (all) => all.length), 0, 'an zwei Stellen gleichzeitig ausgewählt');
@@ -835,7 +835,7 @@ export const CHECKS = {
     const selectAll = async () => {
       await scrollTo(0);
       const tl = await (await page.$('#timeline')).boundingBox();
-      await page.mouse.move(tl.x + tl.width / 2, tl.y + 90);
+      await page.mouse.move(tl.x + tl.width / 2, tl.y + 118);
       await page.keyboard.down('Control');
       await page.keyboard.press('a');
       await page.keyboard.up('Control');
@@ -879,7 +879,7 @@ export const CHECKS = {
     const top = (sel) => page.$eval(sel, (el) => el.getBoundingClientRect().top + window.scrollY);
     const tl = await (await page.$('#timeline')).boundingBox();
     const free = await top('.library');
-    await page.mouse.move(tl.x + tl.width / 2, tl.y + 90);
+    await page.mouse.move(tl.x + tl.width / 2, tl.y + 118);
     await page.keyboard.down('Control');
     await page.keyboard.press('a');
     await page.keyboard.up('Control');
@@ -987,7 +987,7 @@ export const CHECKS = {
     // Hellster Punkt im ersten Baustein einer Ebene.
     const bright = (row) => page.$eval('#timeline', (c, r) => {
       const k = c.width / c.getBoundingClientRect().width;
-      const d = c.getContext('2d').getImageData(10 * k, (50 + r * 76 + 8) * k, 20 * k, 12 * k).data;
+      const d = c.getContext('2d').getImageData(10 * k, (82 + r * 76 + 8) * k, 20 * k, 12 * k).data;
       return Math.max(...d.filter((_, i) => i % 4 !== 3));
     }, row);
     const before = await bright(0);
@@ -1037,7 +1037,7 @@ export const CHECKS = {
     await page.waitForSelector('#sound-list .card');
     const own = '#selbar .place-speed-own';
     const box = await (await page.$('#timeline')).boundingBox();
-    const click = (beat) => page.mouse.click(box.x + (beat / 256) * box.width, box.y + 90);
+    const click = (beat) => page.mouse.click(box.x + (beat / 256) * box.width, box.y + 118);
     const clips = async () => (await saved(page)).clips.map((c) => [c.speed ?? 1, c.start]);
     const type = async (value, key = 'Enter') => {
       await page.click(own);
@@ -1146,7 +1146,7 @@ export const CHECKS = {
     await page.reload();
     await page.waitForSelector('#sound-list .card');
     const box = await (await page.$('#timeline')).boundingBox();
-    const click = (beat) => page.mouse.click(box.x + (beat / 64) * box.width, box.y + 90);
+    const click = (beat) => page.mouse.click(box.x + (beat / 64) * box.width, box.y + 118);
     const label = () => text(page, '#sel-play');
     const kicks = async () => { // Schläge pro Sekunde, gezählt an dem, was der Player losschickt
       const n = await page.evaluate(() => window.kicks);
@@ -1334,7 +1334,7 @@ export const CHECKS = {
     // Einen Sound aus den Hinweisen in die Zeitleiste ziehen.
     await page.evaluate(() => {
       const data = new DataTransfer(), canvas = document.querySelector('#timeline'), r = canvas.getBoundingClientRect();
-      const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + 4, clientY: r.top + 90 }));
+      const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + 4, clientY: r.top + 118 }));
       fire(document.querySelector('.plan-chip[data-id="kick_tek"]'), 'dragstart');
       fire(canvas, 'dragover');
       fire(canvas, 'drop');
@@ -6659,6 +6659,7 @@ export const CHECKS = {
   'Mischung auf einen Baustein in der Zeitleiste ziehen': async (page) => {
     await page.evaluate(async () => (await import('./js/chain-mixes.js')).saveMix('Bunker', [(await import('./js/lab-fx.js')).newLink('drive')]));
     await press(page, 'Eigene Sounds', '#sound-tabs');
+    await page.evaluate(() => window.scrollTo(0, 0)); // sonst scrollt die Seite beim Ziehen am oberen Rand mit
     const done = await page.evaluate(() => {
       const canvas = document.querySelector('#timeline'), r = canvas.getBoundingClientRect(), data = new DataTransfer(), card = document.querySelector('.mix-card');
       card.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }));
@@ -8106,7 +8107,7 @@ export const CHECKS = {
     // Wie viele Punkte dieser Farbe sind in der Ebene (nicht in der Spur) zu sehen?
     const line = (rgb) => page.$eval('#timeline', (c, want) => {
       const k = c.width / c.getBoundingClientRect().width;
-      const d = c.getContext('2d').getImageData(0, 80 * k, c.width, 40 * k).data;
+      const d = c.getContext('2d').getImageData(0, 108 * k, c.width, 40 * k).data;
       let n = 0;
       for (let i = 0; i < d.length; i += 4) if (want.every((v, j) => Math.abs(d[i + j] - v) < 25)) n++;
       return n;
@@ -8355,6 +8356,89 @@ export const CHECKS = {
     assert.ok(got.tone[1] < got.tone[0] * 0.8 && got.tone[2] < got.tone[1] * 0.6, `langer Ton: ${got.tone}`);
   },
 
+  'Effekt-Kurve über den ganzen Track malen, sie gilt für alle Ebenen': async (page) => {
+    await page.evaluate(() => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const song = JSON.stringify({
+        tempo: 120, songBars: 16, nextId: 3, sections: [], free: { hat: [0, 128] },
+        tracks: [{ id: 'e1', name: 'Ebene 1', fx: { filter: -0.2 } }, { id: 'e2', name: 'Ebene 2' }],
+        bausteine: { a: { name: 'A', color: '#ff4d6d', steps: 16, pattern: { kick: [1] } }, b: { name: 'B', color: '#4dabf7', steps: 16, pattern: { snare: [1] } } },
+        clips: Array.from({ length: 16 }, (_, i) => [{ track: 'e1', baustein: 'a', start: i * 4 }, { track: 'e2', baustein: 'b', start: i * 4 }]).flat(),
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song), { once: true });
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const before = await savedOnce(page), lane = '.track-lane[data-lane="song"]';
+    assert.equal(before.songFx, undefined, 'ohne Effekte steht etwas im Song');
+    const at = (bar, level) => page.evaluate((sel, b, v) => {
+      const c = document.querySelector('#timeline').getBoundingClientRect(), h = document.querySelector(sel).getBoundingClientRect();
+      return [c.left + (b / 16) * c.width, h.bottom - 9 - v * (h.height - 18)];
+    }, lane, bar, level);
+    const fits = () => page.evaluate(() => Math.abs(document.querySelector('#timeline').getBoundingClientRect().bottom - document.querySelector('.sound-head').getBoundingClientRect().bottom) < 2);
+    assert.ok(await fits(), 'Kopf und Zeitleiste enden nicht auf gleicher Höhe');
+
+    // Klick in die Zeile klappt die Spur auf. Filter ist vorgewählt, mit Volume wird ab Takt 5 bis 9 ausgeblendet.
+    const row = await (await page.$('.song-fx-head')).boundingBox();
+    await page.mouse.click(row.x + row.width + 200, row.y + row.height / 2);
+    await page.waitForSelector(lane);
+    assert.ok(await fits());
+    await page.select(`${lane} .lane-pick`, 'volume');
+    await page.mouse.move(...await at(4, 1));
+    await page.mouse.down();
+    await page.mouse.move(...await at(8, 0), { steps: 12 });
+    await page.mouse.up();
+    const song = await saved(page), { volume } = song.songFx.fxCurves;
+    assert.ok([[64, 1], [128, 0]].every((p) => volume.some((q) => isDeepStrictEqual(p, q))), JSON.stringify(volume));
+    assert.deepEqual([song.clips, song.tracks], [before.clips, before.tracks], 'an den Ebenen hat sich etwas geändert');
+    await ctrl(page, 'z');
+    assert.equal((await saved(page)).songFx.fxCurves, undefined, 'Undo nimmt den Strich nicht zurück');
+    await ctrl(page, 'y');
+    assert.deepEqual((await saved(page)).songFx.fxCurves.volume, volume);
+
+    // Zugeklappt bleibt der Effekt an, auch nach dem Neuladen. Darunter trifft die Maus die richtige Ebene.
+    await page.click('.song-fx-head .track-fx');
+    assert.equal(await page.$(lane), null);
+    assert.ok(await fits());
+    await saved(page);
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual((await saved(page)).songFx, { fxCurves: { volume } });
+    assert.ok(await page.$('.song-fx-head.has-fx'));
+    const [x, y] = await page.$eval('.track-head[data-id="e2"]', (el) => { const r = el.getBoundingClientRect(); return [r.right + 20, r.top + 38]; });
+    await page.mouse.click(x, y);
+    assert.ok((await text(page, '#sel-info')).includes('B'));
+
+    const got = await page.evaluate(async () => {
+      const { Player } = await import('./js/player.js');
+      const { Sound } = await import('./js/sounds.js');
+      const { bounceSong } = await import('./js/bounce.js');
+      const { onlyBaustein, songFeedback } = await import('./js/feedback.js');
+      const { fxPath } = await import('./js/live-fx.js');
+      const song = (await import('./js/data.js')).loadSong();
+      const at = (step, mode = 'song', prepare = () => {}) => {
+        const out = [], player = new Player({ play: (id, t, g, tune, fx) => { const p = fx && fxPath(fx, 0.01)[0]; out.push([id, p ? Math.round(p.volume * 10) / 10 : 1, fx?.filter || 0]); } }, song);
+        player.mode = mode;
+        prepare(player);
+        player._schedule(step, 0);
+        return out.sort();
+      };
+      const planned = [at(0), at(96), at(128), at(96, 'song', (p) => { p.solo = 'e2'; }), at(0, 'clips', (p) => { p.clipLoop = p._clipLoop(song.clips.filter((c) => c.start === 24)); }),
+        at(0, 'baustein', (p) => { p.bausteinId = 'a'; })];
+      const sound = new Sound(), { dry, rate } = await bounceSong(song, sound);
+      const peak = (bar) => dry[0].slice(bar * 2 * rate, (bar * 2 + 0.3) * rate).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      const { text } = await songFeedback(song, sound, { onProgress() {}, stopped: () => false });
+      return { planned, peaks: [0, 6, 7].map(peak), alone: onlyBaustein(song, 'a').songFx, text: text.slice(0, text.indexOf('## Bausteine')) };
+    });
+    assert.deepEqual(got.planned, [
+      [['hat', 1, 0], ['kick', 1, -0.2], ['snare', 1, 0]], [['kick', 0.5, -0.2], ['snare', 0.5, 0]], [['hat', 0, 0], ['kick', 0, -0.2], ['snare', 0, 0]],
+      [['snare', 0.5, 0]], [['kick', 0.5, -0.2], ['snare', 0.5, 0]], [['kick', 1, 0]],
+    ]);
+    assert.ok(got.peaks[0] > 0.3 && got.peaks[1] < got.peaks[0] * 0.65 && got.peaks[2] < got.peaks[0] * 0.4, `Export: ${got.peaks}`);
+    assert.equal(got.alone, undefined, 'ein einzelner Baustein nimmt die Kurve vom ganzen Track mit');
+    assert.ok(got.text.includes('### Ganzer Track') && got.text.includes('Volume-Kurve: 1 = 100 %'), got.text);
+  },
+
   'Song als WAV exportieren': async (page) => {
     // Kurzer Song über mehrere Stücke des Exports hinweg: Kick auf jedem Takt, am Ende ein langer Ton mit Echo. Eine Ebene ist stumm.
     await page.evaluate(() => {
@@ -8563,6 +8647,43 @@ export const CHECKS = {
       assert.deepEqual((await saved(page)).bausteine, before.bausteine);
       assert.deepEqual((await saved(page)).clips, before.clips);
     } finally { await rm(dir, { recursive: true, force: true }); }
+  },
+
+  'Für Claude: gelöschte Sounds, von denen nur eine leere Zeile übrig ist, stehen nicht im Text': async (page) => {
+    await savedOnce(page);
+    // So sieht ein Song aus, in dem ein eigener Synth keine Töne mehr hat und aus der Bibliothek gelöscht ist.
+    await page.evaluate(() => {
+      const key = `webaudiotool.song.${JSON.parse(localStorage.getItem('webaudiotool.songs.v1')).current}`, song = JSON.parse(localStorage.getItem(key));
+      song.samples = [...(song.samples || []), { id: 'smp_weg1', name: 'Alter Synth', peak: 0.8, decay: 10, kit: 'synth', params: {}, edited: 1 }, { id: 'smp_da1', name: 'Neue Kick', peak: 0.8, decay: 5, kit: 'kick', params: {}, edited: 1 }];
+      song.sounds = [...(song.sounds || []), 'hat_crash'];
+      song.volumes = { ...song.volumes, smp_weg1: 0.5, smp_da1: 0.6 };
+      const b = song.bausteine.drop;
+      b.instruments = [...b.instruments, 'smp_weg1', 'smp_da1', 'hat_crash'];
+      b.soundVolumes = { ...b.soundVolumes, smp_weg1: 0.3 };
+      b.pattern = { ...b.pattern, smp_da1: Array.from({ length: b.steps }, (_, i) => (i ? 0 : 1)) };
+      localStorage.setItem(key, JSON.stringify(song));
+    });
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    const check = (out) => {
+      assert.ok(!/smp_weg1|Alter Synth|hat_crash/.test(out), 'ein Sound ohne Töne steht noch im Text');
+      const { song } = JSON.parse(out.match(/```json\n(.*)\n```/)[1]);
+      assert.deepEqual(song.samples.map((s) => s.id), ['smp_da1']);
+      assert.ok(song.bausteine.drop.instruments.includes('smp_da1'), 'ein benutzter Sound fehlt');
+      assert.equal(song.volumes.smp_da1, 0.6);
+    };
+    await openFeedback(page, async () => { await page.click('#song-btn'); await page.click('#song-feedback'); });
+    check(await feedbackText(page));
+    await page.keyboard.press('Escape');
+    await page.click('#library .card[data-id="drop"]');
+    await scrolled(page);
+    await openFeedback(page, () => page.click('.ed-share'));
+    check(await feedbackText(page));
+    await page.keyboard.press('Escape');
+    // Der Song selbst und der normale Export behalten die leere Zeile.
+    await savedOnce(page);
+    const kept = await saved(page);
+    assert.ok(kept.bausteine.drop.instruments.includes('smp_weg1') && kept.samples.some((s) => s.id === 'smp_weg1'), 'der Export hat den Song verändert');
   },
 
   'Für Claude: ein einzelner Baustein mit seinen Teilen': async (page) => {

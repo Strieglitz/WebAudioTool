@@ -290,7 +290,7 @@ export class Player {
     const prints = new Map(); // fertig ausgerechnete Bausteine, die jetzt klingen sollen, auch wenn sie schon früher angefangen haben
     const { secPerStep } = this;
     // Alles spielen, was von diesem Baustein in den aktuellen Step fällt. local = Steps seit seinem Start.
-    // cut: der gespielte Ausschnitt { from, to }, in Steps des Bausteins. clip: liegt er auf einer Ebene, kommen deren Effekte dazu.
+    // cut: der gespielte Ausschnitt { from, to }, in Steps des Bausteins. clip: liegt er auf einer Ebene, kommen deren Effekte und die vom ganzen Track dazu.
     const add = (b, local, speed, vol, cut = { from: 0, to: b.steps }, clip = null) => {
       // Eine Stelle kann auch mitten in einem Step anfangen (z. B. hinter einer mit Tempo 3), dann ist local erst negativ.
       // Die Grenzen liegen einen Hauch früher, damit Rundungsfehler keinen Schlag verschlucken oder verdoppeln.
@@ -298,9 +298,14 @@ export class Player {
       if (to <= from) return;
       const until = cut.to < b.steps ? (cut.to - start) / speed : Infinity;
       const atOf = (s) => Math.max(0, Math.round(((s - start) / speed) * 1e4) / 1e4);
-      // Die Kurven der Ebene zählen ab dem Anfang vom Song. at: Stelle in diesem Step.
+      // Die Kurven der Ebene und die vom ganzen Track zählen ab dem Anfang vom Song. at: Stelle in diesem Step.
       const track = clip && this.song.tracks.find((t) => t.id === clip.track);
-      const onTrack = (fx, at) => (track ? combineFx(fx, trackFxAt(track, clip.start * STEPS_PER_BEAT + local + at)) : fx);
+      // Gerundet, damit derselbe Klang auf zwei Ebenen trotz Rechenfehlern dieselben Effekte hat und nur einmal zählt.
+      const onTrack = (fx, at) => {
+        if (!clip) return fx;
+        const s = Math.round((clip.start * STEPS_PER_BEAT + local + at) * 1e3) / 1e3;
+        return combineFx(combineFx(fx, trackFxAt(track, s)), trackFxAt(this.song.songFx, s));
+      };
       const noteAt = (n, gone) => {
         const note = { sound: n.sound, p: n.p, ...this._restOf(n, gone, speed), vol: n.vol * vol, at: atOf(n.s + gone), tune: n.tune, fx: onTrack(paceFx(skipFx(n.fx, gone), speed), atOf(n.s + gone)), until, owner };
         // Klang-Dateien zählen wie Schläge nur einmal, die lauteste gewinnt.
@@ -319,7 +324,7 @@ export class Player {
         if (p.s >= to || from >= end - 2e-5 || !(p.v * vol > 0)) continue;
         // Alles ab seinem eigenen Anfang gezählt, damit es in jedem Step dasselbe ergibt. gone: so viel von ihm ist schon vorbei.
         const at = (p.s - start) / speed, gone = Math.max(0, Math.max(start, cut.from) - p.s) / speed;
-        const round = (v) => Math.round(v * 1e3) / 1e3, own = paceFx(p.fx, speed), fx = track ? combineFx(own, trackFxAt(track, round(clip.start * STEPS_PER_BEAT + local + at))) : own;
+        const round = (v) => Math.round(v * 1e3) / 1e3, fx = onTrack(paceFx(p.fx, speed), at);
         const x = { print, v: p.v * vol, fx: print.drums ? withoutPump(fx) : fx, owner, begin: round(step + at), end: round(step + (end - start) / speed), gone, at: Math.max(0, at, (cut.from - start) / speed),
           until: p.s + p.len > b.steps + 1e-5 ? Math.min(until, (b.steps - start) / speed) : until };
         const key = `${print.key}|${x.begin}|${fxKey(x.fx)}`;
@@ -375,7 +380,7 @@ export class Player {
       }
       owner = null;
       // Sound-Ebene: einzelne Schläge direkt im Song. Der Beispiel-Track in der Referenz kennt die eigenen Sounds des offenen Songs nicht.
-      if (!this.solo) for (const inst of INSTRUMENTS) if (this.song.free[inst.id]?.[step]) hitAt(inst.id, 0, 1);
+      if (!this.solo) for (const inst of INSTRUMENTS) if (this.song.free[inst.id]?.[step]) hitAt(inst.id, 0, 1, undefined, trackFxAt(this.song.songFx, step));
     }
     const sec = this.secPerStep;
     const inBeat = (this.mode === 'clips' ? step % this.clipLoop.len : step) % STEPS_PER_BEAT;
