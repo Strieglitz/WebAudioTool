@@ -2858,7 +2858,7 @@ export const CHECKS = {
     }
   },
 
-  'Offene Hi-Hat ausklingen lassen: Schalter unter „Edit“, aus wie bisher, an schneidet keine geschlossene sie ab': async (page) => {
+  'Offene Hi-Hat ausklingen lassen: bei neuen an, in alten Songs aus, Schalter unter „Edit“': async (page) => {
     await press(page, 'Neuer Baustein', '#library');
     await press(page, 'Hi-Hats', '#sound-tabs');
     for (const id of ['hat_dirty', 'hat_openlong', 'hat_open909', 'openhat']) await intoBaustein(page, id);
@@ -2872,7 +2872,7 @@ export const CHECKS = {
       for (let i = 0; i < 10; i++) if (isDeepStrictEqual(now = get(await savedBaustein(page)), want)) return;
       assert.deepEqual(now, want);
     };
-    const ring = () => page.$eval('.tune-ring', (el) => ({ shown: !el.hidden, on: el.firstChild.checked, fixed: el.firstChild.disabled }));
+    const ring = () => page.$eval('.tune-ring', (el) => ({ shown: !el.hidden, on: el.firstChild.checked }));
     await page.waitForSelector('.ed-tune[data-sound="openhat"]');
     await edit('hat_dirty');
     assert.equal((await ring()).shown, false, 'eine geschlossene braucht den Schalter nicht');
@@ -2891,8 +2891,7 @@ export const CHECKS = {
 
     for (const id of ['hat_openlong', 'hat_open909', 'openhat']) {
       await edit(id);
-      assert.deepEqual(await ring(), { shown: true, on: false, fixed: false }, id);
-      await page.click('.tune-ring input');
+      assert.deepEqual(await ring(), { shown: true, on: true }, id);
       const tune = { ring: true };
       await stored((b) => b.tunes?.[id], tune);
       const [alone, off, on] = [await rest(id, null, false), await rest(id, null, true), await rest(id, tune, true)];
@@ -2909,7 +2908,7 @@ export const CHECKS = {
     await page.click('.tune-ring input');
     await stored((b) => b.tunes?.openhat, undefined);
 
-    // Gilt es für die ganze Spur, ist es am einzelnen Schlag fest an. Steht die Spur auf aus, geht es auch nur für ihn.
+    // Ein einzelner Schlag folgt der Spur, lässt sich aber in beide Richtungen anders stellen.
     const pick = async (id) => {
       const first = async () => (await page.evaluateHandle((id) => [...document.querySelectorAll('.ed-drums .ed-row')]
         .find((r) => r.querySelector(`.ed-tune[data-sound="${id}"]`)).querySelector('.cell'), id)).click();
@@ -2921,19 +2920,35 @@ export const CHECKS = {
       await page.waitForFunction((old) => document.querySelector('.tune-scope').textContent !== old, { timeout: 3000 }, whole);
     };
     await pick('hat_openlong');
-    assert.deepEqual(await ring(), { shown: true, on: true, fixed: true });
+    assert.deepEqual(await ring(), { shown: true, on: true });
+    await page.click('.tune-ring input');
+    await stored((b) => b.hitTunes?.hat_openlong, { 0: { ring: false } });
+    const single = await page.evaluate(async () => (await import('./js/tune.js')).combineTunes({ ring: true }, { ring: false }));
+    assert.ok(await rest('hat_openlong', single, true) < await rest('hat_openlong', null, false) / 5, 'am Schlag aus: wird nicht abgeschnitten');
+    await page.click('.tune-ring input');
+    await stored((b) => b.hitTunes?.hat_openlong, undefined);
     await pick('openhat');
-    assert.deepEqual(await ring(), { shown: true, on: false, fixed: false });
+    assert.deepEqual(await ring(), { shown: true, on: false });
     await page.click('.tune-ring input');
     await stored((b) => b.hitTunes?.openhat, { 0: { ring: true } });
 
-    // Nach dem Neuladen noch da, auch im Text für Claude.
+    // Nach dem Neuladen noch da, auch im Text für Claude. Was in einem Song ohne Angabe steht, bleibt aus: So sind alle älteren.
     await page.reload();
     await page.waitForSelector('#library .card[data-id]');
     await (await page.$$('#library .card[data-id] canvas')).at(-1).click();
     await scrolled(page);
     await openFeedback(page, () => press(page, 'Für Claude', '#editor'));
     assert.match(await feedbackText(page), /Lange offene Hat.*Ausklingen lassen/);
+    const kept = await page.evaluate(async () => {
+      const { addInstrument, inLibrary, normalize, soundBaustein } = await import('./js/data.js');
+      const old = normalize({ name: 'Alt', color: '#fff', steps: 16, instruments: ['openhat'], pattern: { openhat: [1] } });
+      addInstrument(old, 'openhat'); // noch einmal hinzugefügt ändert nichts
+      addInstrument(old, 'hat');
+      const song = { bausteine: {}, clips: [], tracks: [], samples: [], sounds: [], nextId: 1, tempo: 150, volumes: {}, muted: {}, free: {}, solos: {} };
+      const key = soundBaustein(song, 'openhat', 'Offene Hi-Hat');
+      return { old: old.tunes, solo: { tunes: song.bausteine[key].tunes, card: inLibrary(song, key) } };
+    });
+    assert.deepEqual(kept, { old: {}, solo: { tunes: { openhat: { ring: true } }, card: false } });
   },
 
   'Drums nach echten Vorbildern: laut genug, ohne Zischen, und gleich wie im Baukasten': async (page) => {
