@@ -8604,6 +8604,39 @@ export const CHECKS = {
     assert.ok(same);
   },
 
+  'Sound-Labor: Stück aus der Mitte einer Hi-Hat ohne Effekte': async (page) => {
+    await page.click('#sound-list .sound-lab');
+    await page.waitForSelector('#lab[open] .lab-empty');
+    const now = (label) => page.$eval(`.lab-wave [aria-label="${label}"]`, (el) => Number(el.getAttribute('aria-valuenow')));
+    // Das Ende vom Klang ist fast still. Trotzdem müssen alle Griffe im Bild sein, bei jedem Sound.
+    for (const key of ['sound:hat', 'sound:clap', 'sound:openhat']) {
+      await page.select('.lab-src', key);
+      await page.waitForFunction((k) => document.querySelector('.lab-src').value === k && document.querySelector('.lab-wave .rec-label').textContent.startsWith('Ohne Effekte'), {}, key);
+      const outside = await page.evaluate(() => {
+        const r = document.querySelector('.lab-wave').getBoundingClientRect();
+        return [...document.querySelectorAll('.lab-wave [role="slider"]')].filter((el) => { const b = el.getBoundingClientRect(); return b.left < r.left || b.right > r.right; }).map((el) => el.getAttribute('aria-label'));
+      });
+      assert.deepEqual(outside, [], `${key}: nicht im Bild`);
+    }
+    const drag = async (label, f) => {
+      const view = await (await page.$('.lab-wave')).boundingBox(), r = await (await page.$(`.lab-wave [aria-label="${label}"]`)).boundingBox();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + (view.width - 48) * f, y, { steps: 6 });
+      await page.mouse.up();
+    };
+    const whole = await now('Ende');
+    await drag('Anfang', 0.2);
+    await hears(page, 'Stück aus der Mitte', () => drag('Ende', -0.5));
+    const from = await now('Anfang'), to = await now('Ende');
+    assert.ok(Math.abs(from / whole - 0.2) < 0.02 && Math.abs(to / whole - 0.5) < 0.02, `${from} bis ${to} von ${whole} ms`);
+    await page.click('#lab .kit-store');
+    await page.waitForFunction(() => !document.querySelector('#lab').open);
+    const [{ lab }] = await page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')));
+    assert.deepEqual(lab.cut, { from, to });
+  },
+
   'Sound-Labor: Angefangenes wartet, Text für Claude nennt die Kette': async (page) => {
     await page.click('#sound-list .sound-lab');
     await page.waitForSelector('#lab[open] .lab-empty');
