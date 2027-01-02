@@ -66,7 +66,7 @@ prints.onPrint = (b) => {
   for (const canvas of library.querySelectorAll('.card-curve')) if (song.bausteine[canvas.closest('.card')?.dataset.id] === b) drawCard(canvas);
   editor.printReady(b);
 };
-prints.onBusy = () => editor.printReady();
+prints.onBusy = () => { editor.printReady(); document.getElementById('track-heads').classList.toggle('printing', prints.busy); };
 let loadingSounds = 0; // solange noch Klang-Dateien fehlen, lohnt es sich nicht
 function syncPrints() { return loadingSounds ? Promise.resolve() : prints.sync(song); }
 // Klang-Datei geladen: ihre echte Kurve in den Bausteinen zeigen.
@@ -276,6 +276,7 @@ function fxLaneHead(t, head) {
   return laneOpen(t) ? [laneHead(t, {
     onEffect: (key) => { t.fxLane = key; layoutChanged(); },
     onValue: () => { show(); timeline.requestDraw(); saveSoon(); },
+    onDone: syncPrints,
     onRemove: () => { setTrackCurve(t, t.fxLane, null); layoutChanged(); },
   })] : [];
 }

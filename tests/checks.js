@@ -8569,6 +8569,115 @@ export const CHECKS = {
     assert.ok(got.text.includes('### Ganzer Track') && got.text.includes('Volume-Kurve: 1 = 100 %'), got.text);
   },
 
+  'Ebenen und ganzer Track bieten dieselben Effekte an wie der Baustein': async (page) => {
+    const load = (songFx) => page.evaluate((whole) => {
+      const { current } = JSON.parse(localStorage.getItem('webaudiotool.songs.v1'));
+      const song = JSON.stringify({
+        tempo: 150, songBars: 8, nextId: 3, sections: [], tracks: [{ id: 'e1', name: 'Ebene 1' }, { id: 'e2', name: 'Ebene 2' }], songFx: whole,
+        bausteine: { a: { name: 'A', color: '#ff4d6d', steps: 16, pattern: { snare: [1] } } },
+        clips: Array.from({ length: 8 }, (_, i) => ({ track: 'e1', baustein: 'a', start: i * 4 })),
+      });
+      window.addEventListener('pagehide', () => localStorage.setItem(`webaudiotool.song.${current}`, song), { once: true });
+    }, songFx);
+    await load();
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    await savedOnce(page);
+    const shelf = await page.evaluate(async () => (await import('./js/lab-fx.js')).LAB_FX.map((e) => e.name));
+    const options = (sel) => page.$$eval(`${sel} .lane-pick option`, (all) => all.map((o) => o.textContent));
+    await page.click('.track-head[data-id="e1"] .track-fx');
+    await page.click('.song-fx-head .track-fx');
+    const lane = '.track-lane[data-lane="e1"]';
+    for (const sel of [lane, '.track-lane[data-lane="song"]']) assert.deepEqual(await options(sel), [...shelf, 'Volume']);
+
+    // Beide Regler passen in die Spur, und was man einstellt, steht im Song.
+    await page.select(`${lane} .lane-pick`, 'stutter');
+    const fits = await page.$eval(lane, (el) => { const r = el.getBoundingClientRect(); return [...el.children].every((c) => { const x = c.getBoundingClientRect(); return x.top >= r.top && x.bottom <= r.bottom + 0.5 && x.right <= r.right; }); });
+    assert.ok(fits, 'die Regler ragen aus der Spur');
+    const turn = (nth, v) => page.$$eval(`${lane} input`, (all, i, value) => { all[i].value = value; all[i].dispatchEvent(new Event('input')); all[i].dispatchEvent(new Event('change')); }, nth, v);
+    await turn(0, '30');
+    await turn(1, '100');
+    assert.deepEqual(await page.$$eval(`${lane} output`, (all) => all.map((o) => o.textContent)), ['3×', 'Abstand: 1 Beat']);
+    const t = (await saved(page)).tracks[0];
+    assert.deepEqual([t.fx, t.fxB], [{ stutter: 0.3 }, { stutter: 1 }]);
+    await page.reload();
+    await page.waitForSelector('#sound-list .card');
+    assert.deepEqual((await saved(page)).tracks[0], t, 'nach dem Neuladen anders');
+    assert.ok(await page.$('.track-head[data-id="e1"].has-fx'));
+    await hears(page, 'Song mit Stottern auf der Ebene', () => page.click('#play'));
+  },
+
+  'Ausgerechnete Effekte auf Ebenen: Kurve, zweite Ebene, Sound-Ebene, Export': async (page) => {
+    const got = await page.evaluate(async () => {
+      const [D, { bounceSong }, { Sound }, { Prints }, { songFeedback }, { PRINTED_FX }] = await Promise.all(['data', 'bounce', 'sounds', 'prints', 'feedback', 'layer-fx'].map((f) => import(`./js/${f}.js`)));
+      // Eine Snare am Anfang jedes Takts von 1,6 Sekunden. Rückwärts sitzt sie am Ende.
+      const make = (edit) => {
+        const raw = {
+          tempo: 150, songBars: 4, nextId: 9, sections: [], free: {}, tracks: [{ id: 'e1', name: 'Ebene 1' }, { id: 'e2', name: 'Ebene 2' }],
+          bausteine: { a: { name: 'A', color: '#ff4d6d', steps: 16, pattern: { snare: [1] } } },
+          clips: Array.from({ length: 4 }, (_, i) => ({ track: 'e1', baustein: 'a', start: i * 4 })),
+        };
+        edit(raw);
+        return D.loadSong(D.importSong(JSON.stringify(raw), 'Test'));
+      };
+      const play = async (edit) => {
+        const song = make(edit), s = new Sound();
+        s.tempo = song.tempo;
+        s.prints = new Prints(s);
+        const { dry: [d] = [], rate, silent } = await bounceSong(song, s);
+        if (silent) return { song, s, known: 0, bars: [], whole: 0 };
+        const rms = (from, to) => { let sum = 0; for (let i = Math.round(from * rate); i < to * rate; i++) sum += (d[i] || 0) ** 2; return Math.sqrt(sum / ((to - from) * rate)); };
+        return { song, s, known: s.prints.known.size, bars: [0, 1, 2, 3].map((b) => [rms(b * 1.6, b * 1.6 + 0.1), rms(b * 1.6 + 1.45, b * 1.6 + 1.58)]), whole: rms(0, 6.4) };
+      };
+      const where = ({ bars }) => bars.map(([a, b]) => (a > b * 3 ? 'vorne' : b > a * 3 ? 'hinten' : '?'));
+      const dry = await play(() => {});
+      const all = await play((r) => { r.tracks[0].fx = { reverse: 1 }; });
+      const half = await play((r) => { r.tracks[0].fxCurves = { reverse: [[0, 0], [31, 0], [32, 1]] }; });
+      const other = await play((r) => { r.tracks[1].fx = { reverse: 1 }; });
+      const whole = await play((r) => { r.songFx = { fx: { reverse: 1 } }; r.clips.length = 2; r.free = { snare: [32, 48] }; });
+      const cut = await play((r) => { r.tracks[0].fx = { reverse: 1 }; r.clips = [{ track: 'e1', baustein: 'a', start: 0, from: 8 }]; });
+      const rise = await play((r) => { r.tracks[0].fxCurves = { eq: [[0, -1], [64, 1]] }; });
+      const silent = [];
+      for (const e of PRINTED_FX) { const x = await play((r) => { r.clips.length = 1; r.bausteine.a.pattern.snare = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]; r.tracks[0].fx = { [e.key]: 0.6 }; }); if (!(x.whole > dry.whole * 0.05) || !x.known) silent.push(e.key); }
+      const { text } = await songFeedback(half.song, half.s, { onProgress() {}, stopped: () => false });
+      return { dry: where(dry), all: where(all), known: all.known, half: where(half), other: where(other), whole: where(whole), cut: cut.bars[0], rise: [rise.known, rise.whole / dry.whole], silent, text: text.slice(0, text.indexOf('## Bausteine')) };
+    });
+    assert.deepEqual(got.dry, Array(4).fill('vorne'));
+    assert.deepEqual(got.all, Array(4).fill('hinten'));
+    assert.equal(got.known, 1, 'viermal derselbe Klang wird mehrmals gerechnet');
+    assert.deepEqual(got.half, ['vorne', 'vorne', 'hinten', 'hinten']);
+    assert.deepEqual(got.other, Array(4).fill('vorne'), 'die andere Ebene wirkt mit');
+    assert.deepEqual(got.whole, Array(4).fill('hinten'), 'ganzer Track mit Sound-Ebene');
+    assert.ok(got.cut[1] < 0.001 && got.cut[0] < 0.01, `gekürzt: ${got.cut}`);
+    assert.ok(got.rise[0] === 4 && got.rise[1] > 0.5 && got.rise[1] < 2, `EQ-Kurve: ${got.rise}`);
+    assert.deepEqual(got.silent, [], 'ohne Klang');
+    assert.ok(got.text.includes('Rückwärts-Kurve: 1 = aus') && got.text.includes('zählt der Kurvenwert am Anfang'), got.text);
+  },
+
+  'Ausgerechnete Effekte auf Ebenen im laufenden Song: ausschalten, ändern, kein Ruckeln': async (page) => {
+    const log = await page.evaluate(async () => {
+      const [{ Player }, D, { slotOf }] = await Promise.all(['player', 'data', 'layer-fx'].map((f) => import(`./js/${f}.js`)));
+      const song = D.loadSong(D.importSong(JSON.stringify({
+        tempo: 150, songBars: 8, nextId: 9, sections: [], tracks: [{ id: 'e1', name: '1', fx: { reverse: 1, room: 0.5 } }],
+        bausteine: { a: { name: 'A', color: '#fff', steps: 16, volume: 0.5, pattern: { kick: Array(16).fill(1) } } }, clips: [{ track: 'e1', baustein: 'a', start: 0 }, { track: 'e1', baustein: 'a', start: 4 }],
+      }), 'Test'));
+      const log = [], score = { play: () => log.push('Schlag'), playNote() {}, silence: () => log.push('aus'), playPrint: (p, time, gain, fx) => log.push(`${p.key}@${Math.round(time * 10)}*${gain} ${Object.keys(fx).filter((k) => fx[k])}`) };
+      const player = new Player(score, song), print = (key) => ({ key, seconds: 1.6, buffer: { duration: 3 } }), put = (key) => { song.layered = new Map(song.clips.map((c) => [slotOf(c, 0), print(key)])); };
+      player.mode = 'song';
+      let step = 0;
+      const go = (n, name) => { log.push(name); for (let i = 0; i < n; i++, step++) player._schedule(step, step * player.secPerStep); };
+      go(1, 'noch nicht gerechnet');
+      put('x');
+      go(3, 'fertig');
+      put('y');
+      go(2, 'geändert');
+      delete song.tracks[0].fx;
+      go(1, 'ausgeschaltet');
+      return log;
+    });
+    assert.deepEqual(log, ['noch nicht gerechnet', 'Schlag', 'fertig', 'x@1*0.5 room', 'geändert', 'y@4*0.5 room', 'aus', 'ausgeschaltet', 'Schlag', 'aus']);
+  },
+
   'Song als WAV exportieren': async (page) => {
     // Kurzer Song über mehrere Stücke des Exports hinweg: Kick auf jedem Takt, am Ende ein langer Ton mit Echo. Eine Ebene ist stumm.
     await page.evaluate(() => {

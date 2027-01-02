@@ -800,7 +800,14 @@ export const heardChain = (b) => activeLinks(b.trial || b.chain);
 export const pace = (speed) => Math.round(speed * 1e6) / 1e6;
 export function printOf(b, speed, stepSec) {
   const print = b.printed?.get(pace(speed));
-  return print?.buffer && Math.abs(print.seconds - (b.steps * stepSec) / speed) < 1e-3 ? print : undefined;
+  return printFits(print, b, speed, stepSec) ? print : undefined;
+}
+export const printFits = (print, b, speed, stepSec) => !!print?.buffer && Math.abs(print.seconds - (b.steps * stepSec) / speed) < 1e-3;
+
+// Ein Baustein als Ganzes fertig ausgerechnet (ein Eintrag von b.prints). Seine Lautstärke und Volume-Kurve kommen erst beim Abspielen dazu.
+export function ownPrint(b, id) {
+  const volume = b.fxCurves?.[VOLUME.key];
+  return { b, id, s: 0, speed: 1, v: b.volume, len: b.steps, fx: volume && { curves: [{ key: VOLUME.key, points: volume, at: 0, rate: 1 }] } };
 }
 
 // Lautstärke eines Tons, einer Drum oder einer Klangfarbe: 0 bis 1.5, alles Ungültige ist normal laut (1).
@@ -1186,8 +1193,7 @@ export function resolveAll(song) {
     // Ganz leise gestellte Schläge behalten einen winzigen Wert, damit man sie im Raster noch sieht.
     const byKey = new Map();
     // Hat er selbst eine Kette, gehört alles darin dazu. Sonst zählen die Ketten der enthaltenen Bausteine.
-    const volume = b.fxCurves?.[VOLUME.key];
-    const own = heardChain(b).length ? { b, id, s: 0, speed: 1, v: vol, len: b.steps, fx: volume && { curves: [{ key: VOLUME.key, points: volume, at: 0, rate: 1 }] } } : undefined;
+    const own = heardChain(b).length ? ownPrint(b, id) : undefined;
     const prints = own ? [own] : [];
     const addPrint = (p) => {
       const same = prints.find((x) => x.b === p.b && x.s === p.s && x.speed === p.speed && fxKey(x.fx) === fxKey(p.fx));
