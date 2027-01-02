@@ -77,6 +77,11 @@ body {
 .track-lane input { width: 100%; margin: 0; accent-color: var(--fc); }
 .lane-value { font-size: 12px; color: #c7cddb; }
 .lane-foot { display: flex; align-items: center; justify-content: space-between; min-height: 16px; }
+/* Mit zweitem Regler wird es eng: alles etwas dichter. */
+.track-lane:has(.lane-second) { gap: 2px; }
+.track-lane:has(.lane-second) input { height: 13px; }
+.track-lane:has(.lane-second) .lane-value { font-size: 11px; line-height: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.printing .track-lane:has(.lane-second) .lane-foot .lane-value::after { content: ' · rechnet …'; color: #8a93a8; }
 .lane-del { padding: 0.2rem 0.3rem; font-size: 11px; white-space: nowrap; }
 .track-head.muted-row .track-name { opacity: 0.45; }
 .track-del { margin-left: auto; opacity: 0; }

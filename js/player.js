@@ -3,15 +3,17 @@
 // oder eine freie Schleife (Baukasten).
 
 import { INSTRUMENTS, isFileNote } from './instruments.js';
-import { STEPS_PER_BEAT, printOf } from './data.js';
+import { STEPS_PER_BAR, STEPS_PER_BEAT, ownPrint, printFits, printOf } from './data.js';
 import { cutOf, placeSteps, speedOf, volumeOf } from './placement.js';
 import { tuneKey } from './tune.js';
 import { combineFx, fxKey, paceFx, skipFx } from './live-fx.js';
 import { trackFxAt } from './track-fx.js';
+import { barClip, hasPrinted, slotOf } from './layer-fx.js';
 
 const LOOKAHEAD = 0.12; // Sekunden im Voraus planen
 const TICK_MS = 25;
 const CLIPS = Symbol('clips'); // daran erkennt sound.silence() die Klänge der Clip-Schleife
+const BAR = { steps: STEPS_PER_BAR, volume: 1, hits: [], hitsAt: [], resolvedNotes: [], notesAt: [] }; // ein Takt der Sound-Ebene, zu hören ist nur sein fertiger Klang
 const BAUSTEIN = Symbol('baustein'); // und daran die vom Baustein, den man gerade anhört
 
 // Daran erkennt sound.silence() die Klänge einer Ebene, wenn man sie mitten im Song stummschaltet.
@@ -268,6 +270,14 @@ export class Player {
     while (this.queue.length > 2 && this.queue[1].time <= ctx.currentTime) this.queue.shift();
   }
 
+  // Fertiger Klang mit den Effekten der Ebene und vom ganzen Track, die nicht live gehen (siehe layer-fx.js). undefined, wenn es keinen gibt.
+  _layerPrint(b, clip, from) {
+    const { song } = this;
+    if (!song.layered?.size || !(hasPrinted(song.songFx) || hasPrinted(song.tracks.find((t) => t.id === clip.track)))) return undefined;
+    const print = song.layered.get(slotOf(clip, from));
+    return printFits(print, b, speedOf(clip), this.secPerStep) ? print : undefined;
+  }
+
   _schedule(step, time) {
     if (this.mode === 'loop') { this.loop(step, time); return; }
     const { bausteine, clips } = this.song;
@@ -315,9 +325,10 @@ export class Player {
       };
       const sizeOf = (h) => h.size && { ...h.size, len: h.size.len / speed };
       // Bausteine mit Effekt-Kette, deren Klang fertig ist. Ihre Schläge und Töne sind darin schon zu hören.
-      const done = new Set();
-      for (const p of b.prints || []) {
-        const print = printOf(p.b, p.speed * speed, secPerStep);
+      const done = new Set(), layer = clip && this._layerPrint(b, clip, cut.from);
+      const isDone = (x) => !!layer || done.has(x.print);
+      for (const p of layer ? [ownPrint(b, clip.baustein)] : b.prints || []) {
+        const print = layer || printOf(p.b, p.speed * speed, secPerStep);
         if (!print) continue;
         done.add(p);
         const end = Math.min(p.s + p.len, cut.to);
@@ -332,10 +343,10 @@ export class Player {
       }
       for (let i = Math.max(0, Math.floor(from)); i < to && i < b.steps; i++) {
         for (const h of b.hitsAt[i] || []) {
-          if (h.s >= from && h.s < to && !done.has(h.print)) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, onTrack(paceFx(h.fx, speed), atOf(h.s)), until, 0, sizeOf(h));
+          if (h.s >= from && h.s < to && !isDone(h)) hitAt(h.id, atOf(h.s), h.v * vol, h.tune, onTrack(paceFx(h.fx, speed), atOf(h.s)), until, 0, sizeOf(h));
         }
         for (const n of b.notesAt[i] || []) {
-          if (n.s >= from && n.s < to && !done.has(n.print)) noteAt(n, 0);
+          if (n.s >= from && n.s < to && !isDone(n)) noteAt(n, 0);
         }
       }
       // Fehlt der Anfang, klingt am Schnitt weiter, was davor angefangen hat: lange Töne und Aufnahmen.
@@ -343,11 +354,11 @@ export class Player {
       for (const h of b.hits) {
         if (h.s >= from) break;
         const gone = cut.from - h.s;
-        if (done.has(h.print)) continue;
+        if (isDone(h)) continue;
         if (h.size?.len <= gone + 1e-5) continue;
         hitAt(h.id, atOf(cut.from), h.v * vol, h.tune, onTrack(paceFx(skipFx(h.fx, gone), speed), atOf(cut.from)), until, gone / speed, sizeOf(h));
       }
-      for (const n of b.resolvedNotes) if (n.s < from && (n.ring === 2 || n.s + n.len > cut.from + 1e-5) && !done.has(n.print)) noteAt(n, cut.from - n.s);
+      for (const n of b.resolvedNotes) if (n.s < from && (n.ring === 2 || n.s + n.len > cut.from + 1e-5) && !isDone(n)) noteAt(n, cut.from - n.s);
     };
     if (this.mode === 'baustein') {
       const range = this._barRange();
@@ -380,7 +391,9 @@ export class Player {
       }
       owner = null;
       // Sound-Ebene: einzelne Schläge direkt im Song. Der Beispiel-Track in der Referenz kennt die eigenen Sounds des offenen Songs nicht.
-      if (!this.solo) for (const inst of INSTRUMENTS) if (this.song.free[inst.id]?.[step]) hitAt(inst.id, 0, 1, undefined, trackFxAt(this.song.songFx, step));
+      const at = step % STEPS_PER_BAR, bar = barClip((step - at) / STEPS_PER_BAR);
+      if (!this.solo && this._layerPrint(BAR, bar, 0)) add(BAR, at, 1, 1, undefined, bar);
+      else if (!this.solo) for (const inst of INSTRUMENTS) if (this.song.free[inst.id]?.[step]) hitAt(inst.id, 0, 1, undefined, trackFxAt(this.song.songFx, step));
     }
     const sec = this.secPerStep;
     const inBeat = (this.mode === 'clips' ? step % this.clipLoop.len : step) % STEPS_PER_BEAT;

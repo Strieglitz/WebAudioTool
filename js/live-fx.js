@@ -38,9 +38,10 @@ export const VOLUME = { key: 'volume', name: 'Volume', color: '#ffb84d', rest: 1
 // Alles, was am ganzen Baustein eine Kurve haben kann.
 export const CURVE_FX = [...LIVE_FX, VOLUME];
 
-export function cleanLiveFx(fx) {
+// list: welche Effekte es hier gibt, auf Ebenen sind es mehr (siehe layer-fx.js).
+export function cleanLiveFx(fx, list = LIVE_FX) {
   const out = {};
-  for (const { key, both } of LIVE_FX) {
+  for (const { key, both } of list) {
     const v = fx && Number.isFinite(fx[key]) ? Math.round(Math.max(both ? -1 : 0, Math.min(1, fx[key])) * 100) / 100 : 0;
     if (v) out[key] = v;
   }
@@ -60,9 +61,9 @@ const stack = ({ both, rest }, x, y) => (rest ? x * y : both ? x + y : 1 - (1 - 
 
 // Aufräumen: sortiert, im erlaubten Bereich, und immer mit einem Punkt ganz am Anfang und ganz am Ende.
 // steps: Infinity für Kurven ohne festes Ende (auf Ebenen, der Song wächst ja mit).
-export function cleanCurves(curves, steps) {
+export function cleanCurves(curves, steps, list = CURVE_FX) {
   const out = {};
-  for (const { key, both } of CURVE_FX) {
+  for (const { key, both } of list) {
     const at = new Map();
     for (const p of Array.isArray(curves?.[key]) ? curves[key] : []) {
       if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
@@ -144,13 +145,15 @@ export function fxPath(fx, sec) {
 export const fxKey = (fx) => (fx ? LIVE_FX.map(({ key }) => fx[key] || 0).join('/')
   + (fx.curves || []).map((c) => `/${c.key}@${c.at}*${c.rate}:${c.points.join(' ')}`).join('') : '');
 
-export function fxValue({ both, rest }, v) {
+// show: eigene Anzeige des Effekts, z. B. „3×“.
+export function fxValue({ both, rest, show }, v) {
   if (!v && !rest) return 'aus';
+  if (show) return show(v);
   const n = Math.round(Math.abs(v) * 100) + ' %';
   return both ? `${both[v > 0 ? 1 : 0]} ${n}` : n;
 }
 
-export const fxText = (fx) => LIVE_FX.filter(({ key }) => fx?.[key]).map((e) => `${e.name} ${fxValue(e, fx[e.key])}`).join(' · ');
+export const fxText = (fx, list = LIVE_FX) => list.filter(({ key }) => fx?.[key]).map((e) => `${e.name} ${fxValue(e, fx[e.key])}`).join(' · ');
 
 // Farben der benutzten Effekte als Streifen.
 export function fxStripes(fx) {

@@ -111,8 +111,9 @@ const SECTIONS = [
     ] },
     { name: 'Effekte auf Ebenen', rows: [
       ['„FX“ unter dem Namen', 'Klappt unter der Ebene eine Spur für Effekte auf und wieder zu. Sie gelten für alles auf dieser Ebene, zusätzlich zu den Effekten in den Bausteinen'],
+      ['Dieselbe Auswahl wie im Baustein', 'Was nicht live geht, z. B. Rückwärts oder Auto-Tune, rechnet das Tool kurz aus und legt es auf jeden Baustein einzeln, vor den anderen Effekten. Bei Effekten wie Stottern oder Tape-Stop zählt dafür der Wert der Kurve am Anfang vom Baustein. Auf der Sound-Ebene gilt jeder Takt als Baustein'],
       ['Auswahl links in der Spur', 'Welcher Effekt. ● heißt: ist an. Mehrere gleichzeitig gehen, die anderen Kurven sieht man blass dahinter'],
-      ['Regler links in der Spur', 'Überall gleich stark. Doppelklick: aus'],
+      ['Regler links in der Spur', 'Überall gleich stark. Doppelklick: aus. Manche Effekte haben darunter einen zweiten Regler, z. B. für den Abstand beim Stottern'],
       ['In die Spur malen', 'Verlauf über den Song. Klicken setzt einen Punkt, Punkte lassen sich ziehen, Doppelklick löscht einen. Punkte rasten ein, je näher herangezoomt, desto feiner, mit Strg auf Sechzehntel'],
       ['Klick oder Rechtsklick auf einen Punkt der Kurve', 'Öffnet sein Menü: links oder rechts davon alles löschen, dann bleibt es dort gleich. Oder zum Nachbarpunkt springen oder im Bogen gehen, die Höhe genau einstellen, den Punkt löschen'],
       ['Linien über den Bausteinen', 'Ist die Spur zu, siehst du dort die Kurven dieser Ebene'],
