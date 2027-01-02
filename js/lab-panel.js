@@ -495,7 +495,8 @@ export class LabPanel {
     const { $, run, out, src } = this, canvas = $('.lab-wave canvas'), w = $('.lab-wave').clientWidth - 2 * PAD;
     const ghost = this.ghost && this.ghostStage, e = ghost && LAB_BY_ID[this.ghost];
     const before = run.start.sides[0], after = (ghost || this.stages.at(-1)).sides[0];
-    const length = Math.max(before.length, after.length), on = ghost || this.chain.some((l) => !l.off);
+    // Ohne Effekte ist der fertige Klang die ganze Datei, mit dem leisen Rest am Ende. Auch der muss ins Bild, sonst fehlt der Griff für das Ende.
+    const length = Math.max(before.length, after.length, this.full.buffer.length), on = ghost || this.chain.some((l) => !l.off);
     this.shownSeconds = length / run.rate;
     drawWave(canvas, before, on ? RAW_COLOR : src.color || '#ffd166', { w, h: WAVE_H, length, peak: 1 });
     if (on) drawWave(canvas, after, e ? e.color : src.color || '#ffd166', { w, h: WAVE_H, length, peak: 1, keep: true });
