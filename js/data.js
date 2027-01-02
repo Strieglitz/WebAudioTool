@@ -1100,12 +1100,13 @@ function freshColor(song) {
   return COLORS.reduce((best, c) => (used(c) < used(best) ? c : best));
 }
 
-// „Kick“ -> „Kick Kopie“ -> „Kick Kopie 2“, auch wenn man eine Kopie kopiert.
-function copyName(song, name) {
-  const base = name.replace(/ Kopie( \d+)?$/, '') + ' Kopie';
-  const names = new Set(Object.values(song.bausteine).map((b) => b.name));
-  if (!names.has(base)) return base;
-  for (let n = 2; ; n++) if (!names.has(`${base} ${n}`)) return `${base} ${n}`;
+// „Kick“ -> „Kick Kopie“ -> „Kick Kopie 2“, auch wenn man eine Kopie kopiert. others: alle mit Namen, max: so lang darf er höchstens sein.
+export function copyName(name, others, max = Infinity) {
+  const root = name.replace(/ Kopie( \d+)?$/, ''), names = new Set(others.map((x) => x.name));
+  for (let n = 1; ; n++) {
+    const end = n > 1 ? ` Kopie ${n}` : ' Kopie', next = root.slice(0, max - end.length).trimEnd() + end;
+    if (!names.has(next)) return next;
+  }
 }
 
 // Neuer leerer Baustein ganz hinten, oder eine eigenständige Kopie von `from` direkt dahinter. Gibt die id zurück.
@@ -1115,7 +1116,7 @@ export function newBaustein(song, from) {
   const count = Object.keys(song.bausteine).length + 1;
   let b;
   if (from) {
-    b = { name: copyName(song, from.name), color: freshColor(song), steps: from.steps,
+    b = { name: copyName(from.name, Object.values(song.bausteine)), color: freshColor(song), steps: from.steps,
       instruments: [...from.instruments], pattern: structuredClone(from.pattern), children: structuredClone(from.children),
       notes: structuredClone(from.notes), soundVolumes: { ...from.soundVolumes }, tunes: structuredClone(from.tunes), hitTunes: structuredClone(from.hitTunes), fx: structuredClone(from.fx), fxCurves: structuredClone(from.fxCurves), chain: structuredClone(from.chain), hitFx: structuredClone(from.hitFx), hitSizes: structuredClone(from.hitSizes), hitVolumes: structuredClone(from.hitVolumes), volume: from.volume, solo: from.solo, fixed: from.fixed, painted: !!from.solo };
   } else {
