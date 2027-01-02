@@ -20,7 +20,7 @@ body {
   border-right: 1px solid #232733;
   background: #13161d;
 }
-.head-spacer { height: 50px; border-bottom: 1px solid #2b3040; }
+.head-spacer { height: 54px; border-bottom: 1px solid #2b3040; }
 .section-add {
   display: block;
   width: 100%;
@@ -35,7 +35,7 @@ body {
   border: none;
   cursor: pointer;
 }
-.scaffold-btn { height: 26px; border-top: 1px solid #13161d; }
+.scaffold-btn { height: 30px; border-top: 1px solid #13161d; }
 .section-add:hover { color: #ffffff; background: #1f2330; }
 .track-head {
   display: flex;

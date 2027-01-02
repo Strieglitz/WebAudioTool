@@ -185,6 +185,55 @@ export const CHECKS = {
     await quiet(page, 'nach dem Stoppen');
   },
 
+  'Lineal: oben groß die Sekunden, darunter klein die Takte': async (page) => {
+    // Mitlesen, was ins Lineal geschrieben wird. Jedes neue Bild fängt mit clearRect an.
+    await page.evaluate(() => {
+      const proto = CanvasRenderingContext2D.prototype, { fillText, clearRect } = proto;
+      proto.clearRect = function (...a) { if (this.canvas.id === 'timeline') window.ruler = []; return clearRect.apply(this, a); };
+      proto.fillText = function (t, x, y, ...a) {
+        if (this.canvas.id === 'timeline' && y > 24 && y < 54) window.ruler.push({ t, x, y, size: parseFloat(this.font.match(/([\d.]+)px/)[1]) });
+        return fillText.call(this, t, x, y, ...a);
+      };
+    });
+    const box = await (await page.$('#timeline')).boundingBox();
+    const tempo = async (bpm) => {
+      await page.$eval('#tempo', (el, v) => { el.value = v; el.dispatchEvent(new Event('change')); }, bpm);
+      await wait(300);
+    };
+    const read = async () => {
+      const all = await page.evaluate(() => window.ruler);
+      return { times: all.filter((l) => /^\d+:\d\d(,\d)?$/.test(l.t)), bars: all.filter((l) => /^\d+(\.\d)*$/.test(l.t)) };
+    };
+    const sec = (t) => { const [m, s] = t.replace(',', '.').split(':'); return m * 60 + Number(s); };
+    // Jede Zeit steht dort, wo diese Sekunde im Song ist: gemessen an den Takten, einer dauert 240 / BPM Sekunden.
+    const fits = async (bpm) => {
+      const { times, bars } = await read();
+      assert.ok(times.length >= 3 && bars.length >= 2, `zu wenig Zahlen: ${JSON.stringify({ times, bars })}`);
+      assert.ok(Math.min(...times.map((l) => l.size)) > Math.max(...bars.map((l) => l.size)), 'die Zeit ist nicht größer als die Takte');
+      assert.ok(Math.max(...times.map((l) => l.y)) < Math.min(...bars.map((l) => l.y)), 'die Zeit steht nicht über den Takten');
+      const whole = bars.filter((l) => !l.t.includes('.')), a = whole[0], b = whole.at(-1);
+      const perBar = (b.x - a.x) / (b.t - a.t);
+      for (const l of times) {
+        const want = a.x + (sec(l.t) / (240 / bpm) + 1 - a.t) * perBar;
+        assert.ok(Math.abs(l.x - want) < 4, `${bpm} BPM: ${l.t} steht bei ${l.x} statt ${want}`);
+      }
+      for (let i = 1; i < times.length; i++) assert.ok(times[i].x - times[i - 1].x > 50, 'die Zeiten kleben aneinander');
+      return times.map((l) => l.t);
+    };
+    await tempo(120);
+    const wide = await fits(120);
+    assert.equal(wide[0], '0:00');
+    await tempo(200);
+    assert.notDeepEqual(await fits(200), wide, 'beim Tempo ändern bleiben die Zeiten stehen');
+    // Nah dran stehen sie enger, am Ende mit Zehnteln.
+    await page.mouse.move(box.x + box.width / 2, box.y + 46);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 60 && !(await read()).times.some((l) => l.t.includes(',')); i++) { await page.mouse.wheel({ deltaY: -240 }); await wait(60); }
+    await page.keyboard.up('Control');
+    await wait(200);
+    assert.ok((await fits(200)).every((t) => t.includes(',')), 'ganz nah fehlen die Zehntel');
+  },
+
   'Im Lineal mit gedrückter Maus wandern': async (page) => {
     const bar = async () => Number((await text(page, '#position')).match(/Takt (\d+)/)[1]);
     const box = await (await page.$('#timeline')).boundingBox();
@@ -366,7 +415,7 @@ export const CHECKS = {
     const bar = (box.width / beats) * 4;
     assert.ok(bar < 14, `ein Takt ist für diesen Test zu breit: ${bar} px`);
     const px = (beat) => box.x + (beat / beats) * box.width;
-    const row = box.y + 50; // hier fängt Ebene 1 an, jede ist 76 px hoch
+    const row = box.y + 54; // hier fängt Ebene 1 an, jede ist 76 px hoch
     const drag = async (x, y, ...path) => {
       await page.mouse.move(x, y);
       await page.mouse.down();

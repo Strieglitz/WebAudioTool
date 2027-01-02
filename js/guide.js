@@ -48,6 +48,7 @@ const SECTIONS = [
       ['`Strg` + Mausrad', 'Zoomen, dort wo die Maus steht'],
       ['`Shift` + Mausrad', 'Seitlich verschieben (oder mit dem Touchpad seitlich wischen)'],
       ['Mittlere Maustaste ziehen', 'Seitlich verschieben'],
+      ['Zahlen im Lineal', 'Oben groß die Zeit in Minuten und Sekunden, darunter klein die Takte. Zoomst du hinein, werden beide feiner. Änderst du das Tempo, rücken die Zeiten mit'],
       ['Klick ins Lineal', 'Startpunkt setzen (grüne Linie). Er bleibt nach dem Stoppen dort. Läuft der Song, springt er hin'],
       ['Im Lineal ziehen', 'Mit gedrückter Maus durch den Song wandern. Am Rand läuft die Ansicht mit'],
       ['Klick in die Übersicht', 'Stelle zeigen und dort den Startpunkt setzen. Ziehen verschiebt nur die Ansicht'],
