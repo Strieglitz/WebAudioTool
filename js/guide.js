@@ -161,7 +161,7 @@ const SECTIONS = [
       ['Farbfeld neben dem Namen anklicken', 'Farbe aussuchen, daran erkennst du den Baustein überall wieder. Klick daneben oder `Esc` klappt die Auswahl wieder zu'],
     ] },
     { name: 'Instrumente', rows: [
-      ['„＋ Hinzufügen“', 'Ein neuer Baustein ist leer, hier fängst du an. Auswahl aufklappen: Drums, Bass, Synths, eigene Sounds oder andere Bausteine dazunehmen. Klick daneben oder `Esc` klappt sie zu'],
+      ['Karte auf den offenen Baustein ziehen', 'So füllst du einen neuen, leeren Baustein: Drums, Bass, Synths und eigene Sounds aus „Sounds“, andere Bausteine aus der Bausteinbibliothek. Klang-Dateien gehen direkt vom Computer'],
       ['✕ am Instrument', 'Aus diesem Baustein nehmen. Andere Bausteine bleiben, wie sie sind'],
     ] },
     { name: 'Drums', rows: [
@@ -264,7 +264,6 @@ const SECTIONS = [
       ['„✓ 12× im Song“ auf der Karte', 'So oft kommt der Sound im ganzen Song dran. „0×“: Er gehört zum Song, ist aber nirgends gesetzt'],
       ['Karte in die Zeitleiste ziehen', 'Sound direkt einsetzen, ohne erst einen Baustein zu bauen. Er liegt dann als eigener kleiner Baustein da, so lang wie der Sound. In der Bausteinbibliothek steht er nicht: zum Ändern anklicken und „✎ Bearbeiten“. Rastet auf Takte ein, mit `Shift` auf Beats, mit `Strg` auf Steps'],
       ['Karte auf den offenen Baustein ziehen', 'Nimmt den Sound als Zeile hinein'],
-      ['„＋ Hinzufügen“ → „Mehr …“ im Baustein', 'Springt zur passenden Sorte in der Bibliothek'],
     ] },
     { name: 'Kick, Clap, Snare, Hi-Hat, Bass und Synth selbst bauen', rows: [
       ['Sounds → Kicks, Snares, Claps, Hi-Hats, Bässe oder Synths → „… selbst bauen“', 'Öffnet den Baukasten'],
@@ -288,7 +287,7 @@ const SECTIONS = [
       ['„Edit“ am selbst gebauten Sound', 'Gespeicherten Sound umbauen. Ändert ihn überall, wo du ihn benutzt'],
     ] },
     { name: 'Selbst aufnehmen', rows: [
-      ['„● Aufnehmen“ unter „Eigene Sounds“', 'Einsprechen oder reinsingen. Steht auch im Baustein unter „＋ Hinzufügen“'],
+      ['„● Aufnehmen“ unter „Eigene Sounds“', 'Einsprechen oder reinsingen'],
       ['`Leertaste`', 'Aufnahme starten und stoppen, danach Loop an / aus'],
       ['„Track dabei hören“', 'Ein Teil vom Song läuft beim Aufnehmen mit. Takte eintippen oder einen Abschnitt nehmen, vorher zählen vier Klicks ein. Am Ende stoppt die Aufnahme von allein. Am besten mit Kopfhörern'],
       ['„⟳ Mit Track loopen“', 'Deine Aufnahme zusammen mit dem Teil vom Song. Beim Speichern legt sie sich auf Wunsch gleich an die richtige Stelle in der Zeitleiste'],
