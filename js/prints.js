@@ -4,13 +4,17 @@
 // Ein fertiger Klang heißt hier Abdruck. Er liegt am Baustein selbst (b.printed: Tempo der Stelle -> Abdruck), der Player holt ihn dort ab.
 // Solange er fehlt, klingen die Schläge ohne Kette, und während neu gerechnet wird, der vorige. Zu jedem gehört ein Schlüssel aus allem,
 // was man darin hört. Ändert sich nichts davon, wird auch nichts gerechnet.
+//
+// Genauso geht es mit Effekten auf Ebenen und dem ganzen Track, die nicht live gehen (layer-fx.js). Diese Abdrücke liegen in song.layered.
 
 import { bounceSong } from './bounce.js';
-import { STEPS_PER_BAR, STEPS_PER_BEAT, heardChain, pace, resolveAll, stepSeconds } from './data.js';
-import { DRUM_BY_ID, sourceOf } from './instruments.js';
+import { STEPS_PER_BAR, STEPS_PER_BEAT, heardChain, normalize, pace, resolveAll, stepSeconds } from './data.js';
+import { DRUM_BY_ID, INSTRUMENTS, sourceOf } from './instruments.js';
 import { KITS } from './kits.js';
-import { activeLinks } from './lab-fx.js';
+import { activeLinks, cleanLab } from './lab-fx.js';
+import { barClip, hasPrinted, layerLinks, originOf, slotOf } from './layer-fx.js';
 import { LIVE_FX, VOLUME } from './live-fx.js';
+import { cutOf, speedOf } from './placement.js';
 import { chainOf, peeksOf } from './print-chain.js';
 
 const SPARE_SECONDS = 240;  // so viel Klang bleibt gemerkt, der gerade nirgends gebraucht wird (für Strg+Z und Ausprobieren)
@@ -18,6 +22,8 @@ const SOURCES = 3;          // so viele Bausteine ohne Kette bleiben gemerkt
 const SPARED = LIVE_FX.find((e) => e.key === 'pump').spares;
 
 const spared = (id) => { const src = sourceOf(id); return SPARED.includes(src.kit ? KITS[src.kit].cat : DRUM_BY_ID[src.id]?.cat); };
+
+const hasDrums = (root) => root.hits.some((h) => (h.print ? h.print.b.printed?.get(pace(h.print.speed))?.drums : spared(h.id)));
 
 const numbers = new WeakMap();
 let lastNumber = 0;
@@ -67,9 +73,9 @@ export class Prints {
   _next(song) {
     this.used = new Set();
     this.keys = new Map();
+    this.plans = new Map();
     const { bausteine } = song, all = Object.keys(bausteine).filter((id) => bausteine[id].prints.length), look = this.look();
     if (song === this.song && bausteine[look] && !heardChain(bausteine[look]).length) { const job = this._want(song, look, bausteine[look], 1); if (job) return job; }
-    if (!all.length) return null;
     const first = this.first(), rank = (id) => (id === first ? 0 : song.clips.some((c) => c.baustein === id) ? 1 : 2);
     for (const id of all.sort((x, y) => rank(x) - rank(y))) {
       const speeds = new Set([1, ...song.clips.filter((c) => c.baustein === id).map((c) => c.speed ?? 1)]);
@@ -78,25 +84,79 @@ export class Prints {
         if (job) return job;
       }
     }
+    return this._nextLayer(song);
+  }
+
+  // Dasselbe für alles, was unter einem Effekt der Ebene oder vom ganzen Track liegt. Klingt es an mehreren Stellen gleich, wird es nur einmal gerechnet.
+  _nextLayer(song) {
+    const whole = hasPrinted(song.songFx) && song.songFx, old = song.layered, now = song.layered = new Map(), places = [];
+    const tracks = new Map(song.tracks.map((t) => [t.id, t]));
+    for (const c of song.clips) {
+      const t = tracks.get(c.track), b = song.bausteine[c.baustein];
+      if (!b || !(whole || hasPrinted(t))) continue;
+      const { from } = cutOf(song, c), speed = speedOf(c), origin = originOf(c, from);
+      places.push({ song, id: c.baustein, b, speed, slot: slotOf(c, from), layers: [t, song.songFx], place: { from: origin, to: origin + b.steps / speed, at: c.start * STEPS_PER_BEAT } });
+    }
+    if (whole) places.push(...this._bars(song));
+    for (const { slot } of places) if (old?.has(slot)) now.set(slot, old.get(slot)); // bis der neue fertig ist, klingt der vorige
+    places.sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : x.speed - y.speed)); // derselbe Baustein hintereinander, dann muss er nur einmal in den Hintergrund
+    for (const { song: part, id, b, speed, slot, layers, place } of places) {
+      const plan = this._base(part, id, b, speed);
+      if (plan.wait) return plan.wait;
+      const links = layerLinks(layers, place, hasDrums(plan.root));
+      if (!links.length) { now.delete(slot); continue; }
+      const job = this._settle({ ...plan, chain: cleanLab({ chain: [...plan.chain, ...links] }).chain, now: now.get(slot), put: (print) => { now.set(slot, print); } });
+      if (job) return job;
+    }
     return null;
+  }
+
+  // Jeder Takt der Sound-Ebene, in dem etwas liegt, als eigener kleiner Baustein.
+  _bars(song) {
+    const rows = INSTRUMENTS.filter(({ id }) => song.free[id]?.includes(1)).map(({ id }) => [id, song.free[id]]), out = [], made = new Map();
+    for (let bar = 0; rows.length && bar < song.songBars; bar++) {
+      const from = bar * STEPS_PER_BAR, pattern = Object.fromEntries(rows.map(([id, row]) => [id, [...row.slice(from, from + STEPS_PER_BAR)]]).filter(([, row]) => row.includes(1)));
+      if (!Object.keys(pattern).length) continue;
+      const id = `~${JSON.stringify(pattern)}`;
+      if (!made.has(id)) made.set(id, normalize({ name: '', color: '', steps: STEPS_PER_BAR, instruments: Object.keys(pattern), pattern }));
+      const b = made.get(id);
+      out.push({ song: { ...song, bausteine: { [id]: b } }, id, b, speed: 1, slot: slotOf(barClip(bar), 0), layers: [song.songFx], place: { from, to: from + STEPS_PER_BAR, at: from } });
+    }
+    return out;
   }
 
   // null, wenn alles da ist. Sonst der erste Abdruck, der dafür gerechnet werden muss: Enthaltene Bausteine kommen vor denen, in denen sie stecken.
   _want(song, id, b, speed) {
     const s = pace(speed), memo = `${id}|${s}`;
     if (this.keys.has(memo)) return null;
-    const job = this._plan(song, id, b, speed);
-    for (const p of job.root.prints) { const inner = this._want(song, p.id, song.bausteine[p.id], p.speed * speed); if (inner) return inner; }
-    job.source = JSON.stringify([job.heard, job.root.prints.map((p) => [this.keys.get(`${p.id}|${pace(p.speed * speed)}`), p.s, p.v, p.fx])]);
-    job.key = `${job.source}#${JSON.stringify(job.chain)}`;
+    const plan = this._base(song, id, b, speed);
+    if (plan.wait) return plan.wait;
+    const job = { ...plan, now: b.printed.get(s), put: (print) => this._put(b, s, print) }, missing = this._settle(job);
     this.keys.set(memo, job.key);
+    return missing;
+  }
+
+  // Der Baustein ohne Kette und woran man ihn erkennt (source). wait: Das muss vorher gerechnet werden, weil es darin steckt.
+  _base(song, id, b, speed) {
+    const memo = `${id}|${pace(speed)}`, known = this.plans.get(memo);
+    if (known) return known;
+    const plan = this._plan(song, id, b, speed);
+    for (const p of plan.root.prints) { const wait = this._want(song, p.id, song.bausteine[p.id], p.speed * speed); if (wait) return { wait }; }
+    plan.source = JSON.stringify([plan.heard, plan.root.prints.map((p) => [this.keys.get(`${p.id}|${pace(p.speed * speed)}`), p.s, p.v, p.fx])]);
+    this.plans.set(memo, plan);
+    return plan;
+  }
+
+  // Liegt der passende Abdruck schon da oder ist er noch gemerkt? Sonst kommt der Auftrag zurück. now: der jetzige, put(Abdruck): an seinen Platz legen.
+  _settle(job) {
+    job.key = `${job.source}#${JSON.stringify(job.chain)}`;
     this.used.add(job.key);
-    const now = b.printed.get(s), known = this.known.get(job.key);
-    if (now?.key === job.key) return null;
+    if (job.now?.key === job.key) return null;
+    const known = this.known.get(job.key);
     if (!known) return job;
     this.known.delete(job.key);
     this.known.set(job.key, known);
-    this._put(b, s, known);
+    job.put(known);
     return null;
   }
 
@@ -137,7 +197,7 @@ export class Prints {
   // ---------- Rechnen ----------
 
   async _make(job) {
-    const { b, key, speed, chain, seconds } = job, print = { key, seconds, buffer: null };
+    const { b, key, chain, seconds } = job, print = { key, seconds, buffer: null };
     try {
       const source = await this._source(job);
       if (source) {
@@ -148,12 +208,12 @@ export class Prints {
       }
     } catch (err) { console.error('Effekte vom Baustein:', err); } // dann klingt er ohne Kette
     this.known.set(key, print);
-    this._put(b, pace(speed), print);
+    job.put(print);
   }
 
   // Der Baustein ohne Kette. null, wenn nichts darin zu hören ist.
   async _source({ source: key, part, root, chain, seconds }) {
-    const drums = root.hits.some((h) => (h.print ? h.print.b.printed?.get(pace(h.print.speed))?.drums : spared(h.id)));
+    const drums = hasDrums(root);
     const spare = drums && chain.some((l) => l.id === 'pump');
     let source = this.sources.get(key);
     if (!source || (spare && !source.spare)) {

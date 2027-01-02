@@ -15,6 +15,7 @@ import { DRUM_BY_ID, INSTRUMENTS, SYNTH_BY_ID, isFileNote, isSynth } from './ins
 import { KITS, cleanParams } from './kits.js';
 import { LAB_BY_ID, SPOTS, cleanLab, knobValue } from './lab-fx.js';
 import { CURVE_FX, fxText, fxValue } from './live-fx.js';
+import { LAYER_FX, PRINTED_FX, isUsed, secondKnob } from './layer-fx.js';
 import { HIGH, LOW, measure, measureSound } from './measure.js';
 import { badgesOf, cutOf, placeBeats } from './placement.js';
 import { NOTE_SEC, Sound, soundsLoaded } from './sounds.js';
@@ -40,10 +41,16 @@ const stepPos = (step) => pos(step / STEPS_PER_BEAT);
 
 // ---------- Teile vom Text ----------
 
-const curveText = (curves) => CURVE_FX.filter(({ key }) => curves?.[key])
+const curveText = (curves, list = CURVE_FX) => list.filter(({ key }) => curves?.[key])
   .map((e) => `${e.name}-Kurve: ${curves[e.key].map(([s, v]) => `${stepPos(s)} = ${fxValue(e, v)}`).join(', ')}`);
 
-const wholeText = ({ songFx: t }) => [...(t?.fx ? [`Effekte: ${fxText(t.fx)}`] : []), ...curveText(t?.fxCurves)];
+// Effekte einer Ebene oder vom ganzen Track. Manche werden für jeden Baustein einzeln ausgerechnet (siehe layer-fx.js).
+function layerText(t) {
+  const printed = PRINTED_FX.filter((e) => t && isUsed(t, e)), cuts = printed.filter((e) => e.cuts && t.fxCurves?.[e.key]);
+  return [...(t?.fx ? [`Effekte: ${fxText(t.fx, LAYER_FX)}`] : []), ...curveText(t?.fxCurves, LAYER_FX),
+    ...(printed.length ? [`Zweite Regler: ${printed.map((e) => `${e.name}: ${e.b[0]} ${e.b[2] ? e.b[2](secondKnob(t, e)) : pct(secondKnob(t, e))}`).join(' · ')}`,
+      `${printed.map((e) => e.name).join(', ')}: für jeden Baustein einzeln und vor den anderen Effekten${cuts.length ? `. Bei ${cuts.map((e) => e.name).join(', ')} zählt der Kurvenwert am Anfang vom Baustein` : ''}`] : [])];
+}
 
 const soundOf = (song, id) => song.samples.find((s) => s.id === id) || SYNTH_BY_ID[id] || DRUM_BY_ID[id] || { id, name: id };
 
@@ -266,11 +273,11 @@ export async function songFeedback(song, sound, options) {
   const planned = [...new Set(song.sections.map((s) => planOf(s)?.style.name).filter(Boolean))];
   if (planned.length) lines.push(`Abschnitte aus dem Song-Gerüst: ${planned.join(', ')} (Starthilfe aus der Referenz, sie können noch leer sein)`);
   lines.push('', '## Zeitleiste');
-  const whole = wholeText(song);
+  const whole = layerText(song.songFx);
   if (whole.length) lines.push('', '### Ganzer Track (gilt für alles, zusätzlich zu den Effekten der Ebenen)', ...whole);
   for (const t of song.tracks) {
     const clips = clipLines(song, song.clips.filter((c) => c.track === t.id), name);
-    lines.push('', `### ${t.name}${t.muted ? ' (stumm)' : ''}`, ...(t.fx ? [`Effekte: ${fxText(t.fx)}`] : []), ...curveText(t.fxCurves), ...(clips.length ? clips : ['- leer']));
+    lines.push('', `### ${t.name}${t.muted ? ' (stumm)' : ''}`, ...layerText(t), ...(clips.length ? clips : ['- leer']));
   }
   const free = Object.entries(song.free).filter(([, row]) => row.includes(1));
   if (free.length) lines.push('', '### Sound-Ebene (einzelne Schläge ohne Baustein)', ...free.map(([id, row]) => `- ${name.sound(id)}: ${[...row.keys()].filter((i) => row[i]).map(stepPos).join(', ')}`));
@@ -329,12 +336,12 @@ export async function bausteinFeedback(song, id, sound, options) {
   const lines = [...head(`Baustein „${part.name}“`, 'ein Baustein'), '', `Aus dem Song „${song.name}“, ${song.tempo} BPM.`, '', '## Wo er liegt', ''];
   for (const t of song.tracks) {
     const clips = clipLines(song, song.clips.filter((c) => c.track === t.id && c.baustein === id), name);
-    if (clips.length) lines.push(list([`${t.name}${t.muted ? ' (stumm)' : ''}`, t.fx && `Effekte: ${fxText(t.fx)}`, ...curveText(t.fxCurves)]), ...clips);
+    if (clips.length) lines.push(list([`${t.name}${t.muted ? ' (stumm)' : ''}`, ...layerText(t)]), ...clips);
   }
   const inside = Object.entries(song.bausteine).filter(([, b]) => b.children.some((c) => c.baustein === id)).map(([key]) => name.baustein(key));
   if (inside.length) lines.push(`Steckt in: ${inside.join(', ')}`);
   if (lines.at(-1) === '') lines.push('Liegt noch nicht im Song.');
-  const whole = wholeText(song);
+  const whole = layerText(song.songFx);
   if (whole.length) lines.push(`Über dem ganzen Track liegt außerdem: ${list(whole)}`);
   lines.push('', '## Was darin ist', ...Object.keys(part.bausteine).flatMap((key) => ['', ...bausteinText(part, key, name)]));
   lines.push('', '## Sounds', ...soundLines(part, used, name, measured));

@@ -14,7 +14,8 @@ import { planOf, planSounds } from './scaffold.js';
 import { addSectionAt, clipsIn, gapAt, insertSection, moveEdge, moveSection, moveWithClips, sectionAt, sectionColor } from './sections.js';
 import { closePointMenu, pointMenu } from './curve-menu.js';
 import { levelOf, marksOf, valueOf } from './fx-curve.js';
-import { CURVE_FX, curveAt, fxValue } from './live-fx.js';
+import { curveAt, fxValue } from './live-fx.js';
+import { LAYER_FX } from './layer-fx.js';
 import { LANE_H, laneEffect, laneOpen, lanePoints, movedPoint, paintedCurve, removePoint, setTrackCurve, usedFx } from './track-fx.js';
 import { badgesOf, cutOf, edgeOf, placeBeats, pullEdge, pullFill, speedOf, startEdge, startFill, twinOf, volumeOf } from './placement.js';
 
@@ -1048,7 +1049,7 @@ export class Timeline {
       if (t.closed || (!laneOpen(t) && !t.fxCurves)) return;
       const laneTop = this.laneTop(t);
       const quiet = i < 0 ? false : this.solo ? this.solo !== t.id : t.muted;
-      const curves = CURVE_FX.filter(({ key }) => t.fxCurves?.[key]);
+      const curves = LAYER_FX.filter(({ key }) => t.fxCurves?.[key]);
       ctx.save();
       ctx.lineJoin = 'round';
       if (!laneOpen(t)) {
