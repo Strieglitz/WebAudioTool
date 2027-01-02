@@ -419,6 +419,19 @@ body.drag-card, body.drag-card * { cursor: grabbing !important; }
 .ed-start { display: block; position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -3px; background: #7ee0a1; pointer-events: none; z-index: 3; }
 .ed-start::before { content: ''; position: absolute; top: 0; left: 0; border: 4px solid transparent; border-left-color: #7ee0a1; border-top-color: #7ee0a1; }
 .kb-ruler .ed-start { bottom: auto; margin-left: -1px; }
+/* Ein Feld pro Takt, genau über den Takten im Raster: 9px sind zwei Abstände und die schmale Spalte dazwischen (step-columns.js). */
+.ed-loop { display: grid; grid-template-columns: var(--ed-label-w) 1fr; gap: 3px; align-items: center; margin-top: 0.6rem; font-size: 12px; }
+.ed-loop[hidden] { display: none; }
+.ed-loop-head { display: flex; align-items: center; gap: 0.5rem; min-width: 0; color: #8a93a8; }
+.ed-loop-head strong { font-size: 13px; color: #dfe3ec; }
+.ed-loop .ed-loop-off { width: auto; padding: 0 0.5rem; }
+.ed-loop-bars { display: flex; flex-wrap: wrap; gap: 4px 9px; touch-action: none; user-select: none; }
+.ed-loop-bar { flex: 1 1 0; min-width: 1.5rem; padding: 3px 0; font: inherit; font-weight: 600; color: #8a93a8; background: #1b2130; border: 1px solid #2c3242; border-radius: 5px; cursor: pointer; }
+.ed-loop-bar:hover { color: #7ee0a1; border-color: #7ee0a1; }
+.ed-loop-bar.on { color: #10131a; background: #7ee0a1; border-color: #7ee0a1; }
+/* --from und --to: Anteil der Steps. Nach dem letzten Takt kommt kein Abstand mehr, deshalb 6px mehr als da ist. */
+.ed-shade { --w: calc(100% - var(--ed-label-w) + 6px); position: absolute; top: 0; bottom: 0; left: calc(var(--ed-label-w) + 3px + var(--w) * var(--from) - 3px); width: calc(var(--w) * (var(--to) - var(--from)) - 3px); background: rgba(16, 19, 26, 0.6); pointer-events: none; z-index: 2; }
+.kb-ruler .ed-shade { bottom: auto; left: calc(100% * var(--from)); width: calc(100% * (var(--to) - var(--from))); }
 .ed-num-legend { text-align: left; color: #6f788d; font-style: italic; }
 .ed-label {
   font: inherit;
@@ -1568,3 +1581,49 @@ label.kit-group-head { cursor: pointer; }
 .mix-effects span { color: var(--kc); }
 .mix-effects .off { opacity: 0.45; text-decoration: line-through; }
 .mix-over { outline: 3px solid #ffffff; outline-offset: 2px; }
+
+/* ---------- Analyze: einen fertigen Song ausmessen ---------- */
+.analyze { width: min(84rem, calc(100vw - 1.5rem)); }
+.an-drop { display: flex; flex-direction: column; align-items: center; gap: 0.8rem; padding: 2.5rem 1rem; text-align: center; border: 2px dashed #3a4152; border-radius: 8px; }
+.an-drop strong { font-size: 17px; overflow-wrap: anywhere; }
+.an-drop p { margin: 0; }
+.an-drop progress { width: min(24rem, 100%); accent-color: #ff4d6d; }
+.an-error { color: #ff8fa3; }
+.an-title { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.an-title strong { font-size: 16px; overflow-wrap: anywhere; }
+.an-title .btn { flex: none; }
+.an-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 0.6rem; }
+.an-fact { padding: 0.6rem 0.8rem; background: #1c2029; border: 1px solid #3a4152; border-left: 4px solid #3f9d63; border-radius: 6px; }
+.an-fact.doubt { border-left-color: #ffd166; }
+.an-fact p { margin: 0.2rem 0 0; font-size: 13px; color: #aab2c5; }
+.an-big, .an-bpm { min-height: 2.1rem; }
+.an-big { display: flex; align-items: center; font-size: 20px; }
+.an-bpm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.an-bpm input { width: 5.6rem; font: inherit; font-size: 20px; font-weight: 700; color: #e6e9f0; background: #10131a; border: 1px solid #3a4152; border-radius: 4px; padding: 0.05rem 0.3rem; }
+.an-map { position: relative; height: 96px; background: #10131a; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.an-map canvas { display: block; width: 100%; height: 100%; }
+.an-view { position: absolute; top: 0; bottom: 16px; min-width: 4px; background: rgb(255 255 255 / 0.16); border: 1px solid #e6e9f0; border-radius: 3px; pointer-events: none; }
+.an-needle { position: absolute; top: 0; bottom: 16px; width: 2px; background: #ffffff; pointer-events: none; }
+.an-nav { display: flex; align-items: center; gap: 0.4rem; margin-left: auto; }
+.an-where { min-width: 11.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+.an-rows { display: grid; gap: 1.1rem; overflow-x: auto; }
+.an-grid { display: grid; grid-template-columns: 6.2rem minmax(46rem, 1fr); gap: 4px 0.6rem; align-items: center; }
+.an-name { position: sticky; left: 0; z-index: 3; align-self: stretch; display: flex; align-items: center; background: #151820; font-size: 12px; font-weight: 600; line-height: 1.2; }
+.an-cells { position: relative; display: grid; grid-template-columns: repeat(16, 1fr) 4px repeat(16, 1fr) 4px repeat(16, 1fr) 4px repeat(16, 1fr); gap: 1px; }
+.an-cells i { grid-row: 1; height: 24px; min-width: 0; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 12px; font-weight: 700; background: #232836; border-radius: 3px; }
+.an-cells i.lit { background: #2b3142; }
+.an-cells i.hit { background: var(--rc); }
+.an-cells i.hit.doubt { color: var(--rc); background: none; box-shadow: inset 0 0 0 1px var(--rc); }
+.an-cells i.soft { background: color-mix(in srgb, var(--rc) calc(var(--v) * 100%), #2b3142); }
+.an-cells.an-count i { height: 15px; justify-content: flex-start; overflow: visible; white-space: nowrap; font-weight: 400; color: #9aa3b8; background: none; }
+.an-cells.an-count i.one { font-weight: 700; color: #ffffff; }
+.an-roll i { height: 100%; }
+.an-cells i.covered, .an-mark.covered { background: repeating-linear-gradient(135deg, #3a4152 0 2px, #1c2029 2px 6px); }
+.an-cells i.now { box-shadow: inset 0 0 0 2px #ffffff; }
+.an-roll b { position: absolute; z-index: 1; left: 0; right: 0; height: 15px; font-size: 11px; line-height: 15px; text-align: center; white-space: nowrap; overflow: hidden; color: #10121a; background: var(--rc); border-radius: 3px; }
+.an-roll b.doubt { color: var(--rc); background: #151820; box-shadow: inset 0 0 0 1px var(--rc); }
+.an-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 12px; }
+.an-legend p { flex-basis: 100%; margin: 0.2rem 0 0; line-height: 1.45; }
+.an-item { display: inline-flex; align-items: center; gap: 0.4rem; }
+.an-mark { width: 16px; height: 14px; border-radius: 3px; background: var(--rc); }
+.an-mark.doubt { background: none; box-shadow: inset 0 0 0 1px var(--rc); }

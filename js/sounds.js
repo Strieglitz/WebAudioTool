@@ -1,4 +1,4 @@
-// Synthetische Drum-, Bass- und Synth-Klänge mit der Web Audio API. Fast alles wird live erzeugt, nur die Stimmen sind Aufnahmen (singers.js, solo.js).
+// Synthetische Drum-, Bass- und Synth-Klänge mit der Web Audio API. Fast alles wird live erzeugt, nur die Stimmen und die echten Instrumente sind Aufnahmen (singers.js, solo.js, piano.js, takes.js).
 // Die festen Sounds haben je eine eigene Funktion. Die Varianten der Sound-Bibliothek (library.js)
 // sind Rezepte für wenige gemeinsame Baupläne: _engine_kick, _engine_snare, _engine_clap, _engine_hat, _engine_synth.
 
@@ -8,6 +8,9 @@ import { waveOf } from './samples.js';
 import { KITS, playsNotes, renderKit } from './kits.js';
 import { haveSingers, singersLoaded } from './singers.js';
 import { haveSolo, singSolo, soloLoaded } from './solo.js';
+import { havePiano, playPiano, pianoLoaded } from './piano.js';
+import { haveTakes, loadTakes, percussionHit, playInstrument, takesFailed } from './takes.js';
+import { SPARE_SYNTHS } from './library.js';
 import { renderTake, takeUsesTempo } from './lab-fx.js';
 import { LIVE_FX, SENDS, beatShape, crushCurve, crushLevel, crushMix, driveAmount, dullHz, echoSeconds, filter, fxPath, sendSeconds, thinHz, thinTopHz } from './live-fx.js';
 
@@ -130,10 +133,12 @@ export class Sound {
   static async wave(id, tune, buffers = {}) {
     await singersLoaded;
     await soloLoaded;
+    if (isPiano(id)) await pianoLoaded;
+    await soundsLoaded([id]);
     const rate = 44100;
     const src = sourceOf(id, tune);
-    const file = buffers[src.id];
-    const seconds = file ? file.duration / pitchFactor(src.tune) : 2 * Math.max(1, lengthFactor(src.tune));
+    const file = buffers[src.id], hit = percussionOf(src);
+    const seconds = file ? file.duration / pitchFactor(src.tune) : (hit ? hit.duration / pitchFactor(src.tune) : 2 * Math.max(1, lengthFactor(src.tune)));
     const s = new Sound();
     s._setup(new OfflineAudioContext(1, Math.ceil(seconds * rate), rate));
     s.sampleBuffers = buffers;
@@ -150,8 +155,10 @@ export class Sound {
   static async dry(id, sound, dur) {
     await singersLoaded;
     await soloLoaded;
-    const rate = sound.create().sampleRate, src = sourceOf(id), file = sound.sampleBuffers[src.id], note = isSynth(id) && !isFileNote(id);
-    const seconds = file ? file.duration / pitchFactor(src.tune) : (note ? dur : 0) + 2 * Math.max(1, lengthFactor(src.tune));
+    if (isPiano(id)) await pianoLoaded;
+    await soundsLoaded([id]);
+    const rate = sound.create().sampleRate, src = sourceOf(id), file = sound.sampleBuffers[src.id], hit = percussionOf(src), note = isSynth(id) && !isFileNote(id);
+    const seconds = file ? file.duration / pitchFactor(src.tune) : (note ? dur : 0) + (hit ? hit.duration / pitchFactor(src.tune) : 2 * Math.max(1, lengthFactor(src.tune)));
     const s = new Sound();
     s.setupDry(new OfflineAudioContext(2, Math.ceil(seconds * rate), rate));
     s.out.gain.value = 1;
@@ -167,6 +174,8 @@ export class Sound {
   async noteShape(id, p, dur, tune, fit, count, skip) {
     await singersLoaded;
     await soloLoaded;
+    if (isPiano(id)) await pianoLoaded;
+    await soundsLoaded([id]);
     const rate = this.ctx?.sampleRate || 44100;
     const all = behind(dur, fit, skip), first = Math.round((count * all.gone) / dur);
     if (skip && this.ctx) this.prepareNote(id, p, dur, tune, fit, skip); // gleich wird er auch zu hören sein
@@ -411,6 +420,12 @@ export class Sound {
     const def = DRUM_BY_ID[from.id], made = from.kit ? from : def; // made: auch manche eingebauten kommen aus dem Baukasten
     if (made?.kit) { this._kit(ctx, t, id, made, pitch, len, this._cut(this._target(id, gain, hard, KITS[made.kit].cat, fx, t, RING_SEC * len), t, until)); return; }
     if (!def) return; // Sample noch nicht geladen
+    if (def.take) {
+      const hit = percussionHit(def.take);
+      if (hit) this._sample(ctx, t, hit, pitch, len, this._cut(this._target(id, gain, hard, 'perc', fx, t, hit.duration / pitch), t, until));
+      else this._whenLoaded('percussion', time, () => this.play(id, time, gain, tune, fx, until, skip, fit, head));
+      return;
+    }
     this.dest = this._cut(this._target(id, gain, hard, def.cat, fx, t, RING_SEC * len), t, until);
     if (def.engine) this['_engine_' + def.engine](ctx, t, tuneParams(def.engine, def.params, pitch, len));
     else this[from.id](ctx, t, pitch, len);
@@ -431,7 +446,7 @@ export class Sound {
   // dur: Länge des Tons, nur bei Synths. Die klingen natürlich aus. pace: siehe renderKit(). gone: so viele Sekunden vom Anfang weglassen.
   _kit(ctx, t, id, { kit, params }, pitch, len, to, dur, pace, gone = 0) {
     const before = this.kitTails[id];
-    if (kit !== SOLO && !playsNotes(kit) && before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
+    if (!RECORDED.includes(kit) && !playsNotes(kit) && before && before.start < t && before.end > t) before.gain.gain.setTargetAtTime(0, t, 0.004);
     const src = ctx.createBufferSource();
     src.buffer = this._kitBuffer(ctx, kit, params, pitch, len, dur, pace);
     if (gone >= src.buffer.duration) return;
@@ -453,7 +468,9 @@ export class Sound {
     let buffer = this.kitBuffers.get(key);
     if (buffer) this.kitBuffers.delete(key);
     else {
-      const sides = kit === SOLO ? singSolo(params, ctx.sampleRate, pitch, len, dur, pace || 1) : [renderKit(kit, params, ctx.sampleRate, pitch, len, dur, pace).data];
+      const sides = kit === SOLO ? singSolo(params, ctx.sampleRate, pitch, len, dur, pace || 1)
+        : kit === TAKE ? playInstrument(params.take, ctx.sampleRate, params.root * pitch, len, dur, pace || 1)
+        : kit === PIANO ? playPiano(ctx.sampleRate, pitch, len, dur, pace || 1) : [renderKit(kit, params, ctx.sampleRate, pitch, len, dur, pace).data];
       buffer = ctx.createBuffer(sides.length, sides[0].length, ctx.sampleRate);
       sides.forEach((data, c) => buffer.copyToChannel(data, c));
     }
@@ -513,7 +530,7 @@ export class Sound {
   playNote(soundId, p, dur, time, gain = 1, tune = undefined, fx = undefined, until = Infinity, fit = undefined, skip = 0) {
     if (isFileNote(soundId)) { this._fileNote(soundId, p, dur, time, gain, tune, fx, until, fit, skip); return; }
     const ctx = this.ensure();
-    const from = sourceOf(soundId, tune);
+    const from = recorded(sourceOf(soundId, tune));
     const heard = { dur, fit }, whole = behind(dur, fit, skip), { gone } = whole;
     ({ dur, fit } = whole);
     const { stretch, pace, full, all } = fitted(dur, lengthFactor(from.tune), fit);
@@ -521,13 +538,18 @@ export class Sound {
     // Selbst gebaut oder ein eingebauter, der im Baukasten gemacht ist.
     // Solo-Stimmen werden ausgerechnet und gemerkt wie im Baukasten. Fehlen ihre Aufnahmen (noch), singt so lange der Computer.
     const solo = !from.kit && syn?.solo && (haveSolo(syn.solo.singer) ? { kit: SOLO, params: syn.solo } : SYNTH_BY_ID.syn_aaah);
-    const { kit, params } = solo || (from.kit ? from : syn) || {};
+    const taken = solo || (!from.kit && syn?.piano && { kit: PIANO, params: {} }) || (!from.kit && syn?.take && { kit: TAKE, params: { take: syn.take, root: syn.root } });
+    if (taken?.kit === TAKE && !haveTakes(syn.take)) {
+      this._whenLoaded(syn.take, time, () => this.playNote(soundId, p, heard.dur, time, gain, tune, fx, until, heard.fit, skip));
+      return;
+    }
+    const { kit, params } = taken || (from.kit ? from : syn) || {};
     if (kit) {
       const pitch = Math.pow(2, p / 12) * pitchFactor(from.tune);
       const start = Math.max(time ?? ctx.currentTime, ctx.currentTime);
       // Auf Millisekunden gerundet, damit gleich lange Töne nur einmal ausgerechnet werden.
       const sec = fit ? full : Math.max(0.05, Math.round(dur * 1000) / 1000);
-      this._kit(ctx, start, soundId, { kit, params }, pitch, stretch, this._cut(this._target(soundId, gain, from.tune?.hard, solo ? 'synth' : KITS[kit].cat, fx, start, (fit ? all : (sec + RING_SEC) * stretch) - gone), start, until, gone > 0), sec, fit && pace, gone);
+      this._kit(ctx, start, soundId, { kit, params }, pitch, stretch, this._cut(this._target(soundId, gain, from.tune?.hard, taken ? syn.type : KITS[kit].cat, fx, start, (fit ? all : (sec + RING_SEC) * stretch) - gone), start, until, gone > 0), sec, fit && pace, gone);
       return;
     }
     if (!syn) return;
@@ -548,6 +570,22 @@ export class Sound {
       return;
     }
     this._synth(ctx, t, from, p, { stretch, pace, full }, to);
+  }
+
+  // Wird etwas gespielt, dessen Aufnahmen noch fehlen, kommt es, sobald sie da sind. Im Takt aber nur, wenn es dann noch pünktlich ist.
+  // Beim Rechnen ohne Lautsprecher muss vorher alles geladen sein (siehe soundsLoaded).
+  _whenLoaded(name, time, again) {
+    const { ctx, owner, beat } = this, asked = ctx.currentTime;
+    const ready = loadTakes(name);
+    if (takesFailed(name) || this.unheard || ctx instanceof OfflineAudioContext) return;
+    ready.then(() => {
+      if (takesFailed(name) && name === 'percussion') return;
+      if (time === undefined ? ctx.currentTime - asked > PATIENCE : time < ctx.currentTime) return;
+      const now = { owner: this.owner, beat: this.beat };
+      Object.assign(this, { owner, beat });
+      again();
+      Object.assign(this, now);
+    });
   }
 
   // Eingebauter Synth, der live gespielt wird. Die Zeiten kommen aus fitted().
@@ -597,8 +635,8 @@ export class Sound {
 
   // Einen Ton, dessen Anfang fehlt, schon vor dem Spielen ausrechnen. Fertig, wenn das Promise fertig ist. Parameter wie bei playNote().
   async prepareNote(id, p, dur, tune, fit, skip) {
-    const from = sourceOf(id, tune), syn = SYNTH_BY_ID[from.id];
-    if (skip && syn && !isFileNote(id) && !from.kit && !syn.kit && !syn.solo) await this._tail(from, p, dur, fit, skip).ready;
+    const from = recorded(sourceOf(id, tune)), syn = SYNTH_BY_ID[from.id];
+    if (skip && syn && !isFileNote(id) && !from.kit && !syn.kit && !syn.solo && !syn.piano && !syn.take) await this._tail(from, p, dur, fit, skip).ready;
   }
 
   // Bis wann ein Schlag oder Ton mit seinen Effekten höchstens zu hören ist. Parameter wie bei play() und playNote().
@@ -1169,6 +1207,32 @@ const SAME_TIME = 0.002; // Sekunden, so nah beieinander gelten zwei Schläge al
 
 // Steht im Speicher der ausgerechneten Sounds statt eines Baukastens: eine Solo-Stimme (solo.js).
 const SOLO = 'solo';
+// Genauso das Klavier (piano.js).
+const PIANO = 'piano';
+// Und die anderen echten Instrumente (takes.js).
+const TAKE = 'take';
+const RECORDED = [SOLO, PIANO, TAKE];
+// So viele Sekunden nach einem Klick darf ein Klang noch kommen, wenn er erst geladen werden muss.
+const PATIENCE = 4;
+// Auf das Klavier wartet nur, wer es braucht. Sonst kämen beim Start alle Bilder später.
+const isPiano = (id) => { const from = sourceOf(id); return !from.kit && !!SYNTH_BY_ID[from.id]?.piano; };
+// Fehlen die Aufnahmen vom Klavier (noch), spielt so lange das berechnete Rave-Piano.
+// Genauso springt für die anderen Instrumente ein Synth ein, aber erst, wenn das Laden nicht geklappt hat.
+function recorded(from) {
+  const syn = !from.kit && SYNTH_BY_ID[from.id];
+  if (syn?.piano && !havePiano()) return { ...from, id: 'syn_piano' };
+  return syn?.take && takesFailed(syn.take) ? { ...from, id: SPARE_SYNTHS[syn.group] } : from;
+}
+
+// Die Datei mit Aufnahmen, die dieser Sound braucht (siehe takes.js). undefined, wenn er keine hat.
+function takesOf(id) {
+  const from = sourceOf(id);
+  return from.kit ? undefined : DRUM_BY_ID[from.id]?.take ? 'percussion' : SYNTH_BY_ID[from.id]?.take;
+}
+const percussionOf = (from) => (from.kit ? undefined : percussionHit(DRUM_BY_ID[from.id]?.take));
+
+// Aufnahmen für diese Sounds laden. Fertig, wenn alle da sind (oder feststeht, dass es nicht geht).
+export const soundsLoaded = (ids) => Promise.all([...new Set([...ids].map(takesOf))].filter(Boolean).map(loadTakes));
 
 // So viele Sekunden ausgerechnete Baukasten-Sounds bleiben höchstens im Speicher.
 const KIT_SECONDS = 120;
@@ -1190,6 +1254,7 @@ const HARDNESS = {
   snare:  { drive: 20, louder: 4.5, top: 12000, dull: 2200 },
   clap:   { drive: 20, louder: 6.4, top: 9000, dull: 1300 },
   hat:    { drive: 25, louder: 9, top: 18000, dull: 6500 },
+  perc:   { drive: 20, louder: 4, top: 12000, dull: 500 },
   bass:   { drive: 14, louder: 2.4, top: 6000, dull: 160 },
   synth:  { drive: 20, louder: 4, top: 9000, dull: 450 },
   sample: { drive: 14, louder: 3, top: 10000, dull: 500 },

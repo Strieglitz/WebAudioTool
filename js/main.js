@@ -18,12 +18,14 @@ const kindText = (b) => {
   return parts.join(' + ');
 };
 import { Timeline, ADD_ROW_H, CLOSED_ROW_H, SOUND_FOOT } from './timeline.js';
-import { Sound, NOTE_SEC } from './sounds.js';
+import { Sound, NOTE_SEC, soundsLoaded } from './sounds.js';
+import { takePicture } from './takes.js';
 import { cleanTune, lengthFactor, tuneText } from './tune.js';
 import { SectionPanel } from './section-panel.js';
 import { addSectionAt, removeSection, sectionAt, sectionColor, sectionText } from './sections.js';
 import { Player, trackOwner } from './player.js';
 import { laneHead, laneOpen, setTrackCurve, trackStripes, usedFx } from './track-fx.js';
+import { AnalyzePanel } from './analyze-panel.js';
 import { Guide } from './guide.js';
 import { Reference } from './reference.js';
 import { PlanBar, ScaffoldPanel } from './scaffold-panel.js';
@@ -746,6 +748,7 @@ const along = new Along({
   onSilence: (id) => sound.silence(id),
 });
 player.along = (id) => along.audible(id);
+player.bausteinLoop = (id) => editor.loopSteps(id);
 new ResizeObserver(() => along.layout()).observe(editor.root);
 
 // ---------- Eigene Samples ----------
@@ -1454,6 +1457,14 @@ const reference = new Reference({
   onOwnSong: (kind) => { flushSave(); openSong(createSong(kind)); },
 });
 
+// ---------- Analyze: fertige Songs ausmessen ----------
+
+const analyze = new AnalyzePanel({
+  button: document.getElementById('analyze-btn'),
+  dialog: document.getElementById('analyze'),
+  onOpen: () => player.stop(),
+});
+
 // ---------- Tasten ----------
 
 const zoomCenter = (f) => timeline.zoomAt(f, timeline.width / 2);
@@ -1462,6 +1473,7 @@ window.addEventListener('keydown', (e) => {
   if (bounceBox.open) return; // solange exportiert wird, darf sich nichts am Song ändern
   if (scaffoldPanel.dialog.open) return;
   if (reference.open) { reference.key(e); return; } // sonst würde hinter dem Fenster der Song bedient
+  if (analyze.open) { analyze.key(e); return; }
   if (e.key === ' ') {
     e.preventDefault();
     if (player.playing && player.mode !== 'song') { player.stop(); updateTransport(); } else toggleSong();
@@ -1469,6 +1481,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '-') zoomCenter(1 / 1.6);
   else if (e.key === '?') guide.toggle();
   else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) reference.toggle();
+  else if ((e.key === 'a' || e.key === 'A') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) analyze.toggle();
   else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) setLoop(!looping);
   else if (e.key === '0') timeline.fit();
   else if (e.key === 'Home') { e.preventDefault(); rewind(); }
@@ -2349,7 +2362,7 @@ function renderMixer() {
     if (inst.color) row.style.setProperty('--sc', inst.color);
     mixerPanel.appendChild(row);
   }
-  title('Bass & Synth');
+  title('Bass, Synth & Instrumente');
   for (const syn of SYNTHS.filter((x) => x.core || inSong(song, x.id))) {
     const row = mixerRow(syn.id, syn.name, 'Klicken zum Anhören', () => sound.playNote(syn.id, 0, (60 / song.tempo) * 0.75));
     row.style.setProperty('--sc', syn.color);
@@ -2809,6 +2822,7 @@ function countSoon() {
   countFrame ||= requestAnimationFrame(() => {
     countFrame = 0;
     uses = soundCounts(song);
+    preload();
     for (const card of ownCards()) showUses(card);
     if (soundTab === OWN_TAB && ownBar.by === 'song' && !soundDrag && !soundList.querySelector('.card-rename')) sortOwn();
   });
@@ -2837,8 +2851,12 @@ function filterOwn() {
 
 let knownOwn = null; // Sounds beim letzten Zeichnen, um neue zu erkennen
 
+// Aufnahmen für alle Instrumente in diesem Song holen, damit sie beim Abspielen schon da sind.
+const preload = () => soundsLoaded([...uses.keys(), ...Object.values(song.bausteine).flatMap((b) => b.instruments)]);
+
 function renderSounds() {
   uses = soundCounts(song);
+  preload();
   const own = listLibrary();
   for (const meta of own) registerCustom(meta);
   const sounds = [...DRUMS, ...SYNTHS.filter((x) => !x.custom)];
@@ -2875,7 +2893,7 @@ function renderSounds() {
   }
   const { color } = CATEGORIES.find((c) => c.id === soundTab);
   const defs = inTab(soundTab);
-  const sorted = soundTab === 'synth' ? SYNTH_GROUPS.flatMap((g) => defs.filter((d) => d.group === g.id)) : defs;
+  const sorted = defs.some((d) => d.group) ? SYNTH_GROUPS.flatMap((g) => defs.filter((d) => d.group === g.id)) : defs;
   let group;
   for (const def of sorted) {
     if (def.group !== group) {
@@ -2890,7 +2908,7 @@ function renderSounds() {
       name: def.name,
       color: def.color || color,
       shape: def.peak ? def : { peak: 0.8, decay: 10 },
-      wave: () => soundWave(def.id),
+      wave: async () => (def.take ? takePicture(def.take) : soundWave(def.id)), // für das Bild allein wird keine Aufnahme geladen
       listen: () => (def.type ? sound.playNote(def.id, 0, NOTE_SEC) : sound.play(def.id)),
     });
     card.title = 'Klicken: anhören · In die Zeitleiste ziehen: direkt einsetzen · Auf den offenen Baustein ziehen: hineinnehmen';
@@ -2954,6 +2972,7 @@ function soundCard({ id, name, color, shape, wave, listen }) {
   card.addEventListener('click', async () => {
     const w = await wave();
     if (!w) return;
+    await soundsLoaded([id]);
     listen();
     runPlayhead(head, w.seconds);
   });

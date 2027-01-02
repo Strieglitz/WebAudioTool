@@ -31,6 +31,7 @@ export class Player {
     this.queue = [];        // geplante Schritte { step, time }
     this.running = new Map(); // fertig ausgerechnete Bausteine, die gerade klingen (siehe _playPrints)
     this.repeat = () => null; // Abschnitt, der beim Abspielen vom Song immer wieder läuft: { from, to } in Takten, null = keiner
+    this.bausteinLoop = () => null; // Takte, die beim Anhören von diesem Baustein immer wieder laufen: { from, to } in seinen Steps, null = ganz
     this.along = () => [];  // Bausteine, die beim Anhören von diesem mitlaufen (siehe along.js)
     this.onStart = () => {};
     this.onStop = () => {};
@@ -59,6 +60,15 @@ export class Player {
     const steps = this.song.BEATS_PER_BAR * STEPS_PER_BEAT, range = { from: s.from * steps, to: s.to * steps };
     return !solo || this.song.clips.some((c) => c.track === solo && this._within(c, range)) ? range : null;
   }
+
+  // Dasselbe für die geloopten Takte im Baustein. Gezählt ab dem Start der Schleife, denn mitgehörte längere Bausteine sind vielleicht schon weiter.
+  // Die Runde bleibt so lange dieselbe. So hört man auch von ihnen immer dieselben Takte.
+  _barRange() {
+    const loop = this.bausteinLoop(this.bausteinId), steps = this.song.bausteine[this.bausteinId]?.steps;
+    return loop && steps ? { from: this.round * steps + loop.from, to: this.round * steps + loop.to } : null;
+  }
+
+  _loopRange() { return this.mode === 'song' ? this._range() : this.mode === 'baustein' ? this._barRange() : null; }
 
   _into(range, step) { return range && (step < range.from || step >= range.to) ? range.from : step; }
 
@@ -111,7 +121,7 @@ export class Player {
   jumpBaustein(to) {
     if (this.mode !== 'baustein') return;
     const { steps } = this.song.bausteine[this.bausteinId];
-    const round = Math.floor((this.currentStep() ?? 0) / steps);
+    const round = this.looped ? this.round : Math.floor((this.currentStep() ?? 0) / steps);
     for (const owner of [BAUSTEIN, ...this.along(this.bausteinId)]) this.sound.silence(owner);
     this._start('baustein', round * steps + to);
   }
@@ -172,6 +182,11 @@ export class Player {
     this.mode = mode;
     this.solo = solo;
     this.part = part;
+    if (mode === 'baustein') {
+      this.round = this._roundOf(step);
+      step = this._into(this._barRange(), step);
+    }
+    this.looped = null; // die geloopten Takte vom letzten Mal, siehe _tick
     this.step = step;
     this.firstStep = step;
     // Töne ohne Anfang werden vorher ausgerechnet, damit sie pünktlich da sind.
@@ -183,7 +198,9 @@ export class Player {
     this.onStart();
   }
 
-  _prepare(range = this.mode === 'song' ? this._range() : null) {
+  _roundOf(step) { return Math.floor(step / (this.song.bausteine[this.bausteinId]?.steps || 1)); }
+
+  _prepare(range = this._loopRange()) {
     this.prepared = range && `${range.from}-${range.to}`;
     const { bausteine, clips } = this.song;
     const prepare = (n, gone, speed) => {
@@ -193,12 +210,15 @@ export class Player {
     for (const b of Object.values(bausteine ?? {})) for (const n of b.resolvedNotes) prepare(n, 0, 1);
     if (this.mode === 'baustein') {
       for (const id of [this.bausteinId, ...this.along(this.bausteinId)]) {
-        const b = bausteine[id], from = b ? this.firstStep % b.steps : 0;
-        if (from) for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > from) prepare(n, from - n.s, 1);
+        const b = bausteine[id];
+        for (const step of new Set([this.firstStep, range?.from ?? 0])) {
+          const from = b ? step % b.steps : 0;
+          if (from) for (const n of b.resolvedNotes) if (n.s < from && n.s + n.len > from) prepare(n, from - n.s, 1);
+        }
       }
     }
     for (const c of clips ?? []) {
-      const played = this._within(c, range);
+      const played = this._within(c, this.mode === 'song' ? range : null);
       if (!played) continue;
       const { clip, cut: { from } } = played;
       if (from) for (const n of bausteine[clip.baustein].resolvedNotes) if (n.s < from && n.s + n.len > from) prepare(n, from - n.s, speedOf(clip));
@@ -216,8 +236,16 @@ export class Player {
     const ctx = this.sound.ctx;
     if (ctx.currentTime >= this.endTime) { this.stop(true); return; }
     while (this.nextTime < ctx.currentTime + LOOKAHEAD && this.endTime === Infinity) {
-      const range = this.mode === 'song' ? this._range() : null;
-      if (range?.once && this.step >= range.to) {
+      const range = this._loopRange();
+      if (this.mode === 'baustein') {
+        // Loop mittendrin ausgeschaltet: Lange Töne hören noch am Ende der Takte auf und klingen von dort aus weiter.
+        if (!range && this.looped) { this.firstStep = this.looped.to; this._prepare(null); }
+        this.looped = range;
+        if (!range) this.round = this._roundOf(this.step);
+        // Ab der zweiten Runde gilt als Anfang der erste geloopte Takt und nicht mehr die Stelle, an der es losging.
+        else if (this._into(range, this.step) !== this.step) this.firstStep = range.from;
+      }
+      if ((range?.once || (range && this.mode === 'baustein' && this.once)) && this.step >= range.to) {
         this.endTime = this.nextTime; // Teil zu Ende
         break;
       } else if (range) {
@@ -317,10 +345,12 @@ export class Player {
       for (const n of b.resolvedNotes) if (n.s < from && (n.ring === 2 || n.s + n.len > cut.from + 1e-5) && !done.has(n.print)) noteAt(n, cut.from - n.s);
     };
     if (this.mode === 'baustein') {
+      const range = this._barRange();
       // Geht es mittendrin los, fehlt der Anfang: Lange Töne und Aufnahmen von davor klingen dort weiter.
       const play = (b) => {
-        const at = step % b.steps;
-        if (step === this.firstStep) add(b, 0, 1, 1, { from: at, to: b.steps }); else add(b, at, 1, 1);
+        const at = step % b.steps, start = step - at;
+        const from = step === this.firstStep ? at : range ? Math.max(0, range.from - start) : 0;
+        add(b, at - from, 1, 1, { from, to: range ? Math.min(b.steps, range.to - start) : b.steps });
       };
       owner = BAUSTEIN;
       if (bausteine[this.bausteinId]) play(bausteine[this.bausteinId]);

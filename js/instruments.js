@@ -1,4 +1,4 @@
-import { DRUM_VARIANTS, SYNTH_VARIANTS } from './library.js';
+import { DRUM_VARIANTS, PLAYED_INSTRUMENTS, SYNTH_VARIANTS } from './library.js';
 import { KITS, playsNotes } from './kits.js';
 import { combineTunes } from './tune.js';
 
@@ -6,7 +6,7 @@ import { combineTunes } from './tune.js';
 // Die festen sind in jedem Song da. Eine Variante kommt erst dazu, wenn man sie in den Song nimmt.
 // peak und decay beschreiben nur, wie der Klang in der Mini-Vorschau aussieht
 // (wie laut er anfängt und wie schnell er abklingt). cat ist das Fach in der Sound-Bibliothek.
-const DRUM_ORDER = ['kick', 'clap', 'snare', 'hat'];
+const DRUM_ORDER = ['kick', 'clap', 'snare', 'hat', 'perc'];
 export const DRUMS = [
   { id: 'kick',    cat: 'kick', core: true, name: 'Kick',          peak: 1.0,  decay: 7, tip: 'Rund und kräftig, der Allrounder.' },
   { id: 'hardkick', cat: 'kick', core: true, name: 'Hard-Kick',    peak: 1.0,  decay: 9, tip: 'Harter Schlag, danach rollt ein tiefes Grollen bis zum nächsten Beat.' },
@@ -37,7 +37,10 @@ export const SYNTHS = [
   { id: 'acid',   type: 'bass', core: true,  name: 'Acid',        color: '#a4e22e', root: 110, tip: 'Quietschender, zwitschernder Synth-Bass. Klingt am besten mit vielen kurzen Tönen.' },
   { id: 'hoover', type: 'synth', group: 'long', core: true, name: 'Hoover',      color: '#b48cff', root: 220, tip: 'Der fette, schräge Rave-Sound aus Gabber und Hardcore. Gut mit langen Tönen.' },
   { id: 'stab',   type: 'synth', group: 'chord', core: true, name: 'Rave-Stab',   color: '#ffe14d', root: 220, tip: 'Kurzer, harter Akkord-Schlag. Ein Klick klingt gleich nach mehreren Tönen.' },
+  // Echte Aufnahmen, siehe piano.js.
+  { id: 'syn_grand', cat: 'inst', type: 'synth', group: 'keys', core: true, piano: true, name: 'Piano', color: '#5b7cff', root: 220, tip: 'Ein echter Flügel. Für Melodien und Akkorde, im Break ganz allein oder hart über dem Beat.' },
   ...SYNTH_VARIANTS,
+  ...PLAYED_INSTRUMENTS,
 ];
 export const SYNTH_BY_ID = Object.fromEntries(SYNTHS.map((s) => [s.id, s]));
 const BUILT_IN_SYNTHS = [...SYNTHS];

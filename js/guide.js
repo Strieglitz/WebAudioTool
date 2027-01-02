@@ -16,6 +16,7 @@ const SECTIONS = [
       ['`V`', 'Kurve oder Raster in den Bausteinen'],
       ['`M`', 'Mixer auf / zu'],
       ['`R`', 'Referenz auf / zu: wie die Stile gebaut sind. Mit dem Techno-Guide: wie ein Loop, ein Drop und ein ganzer Track funktionieren, einem ganzen Beispiel-Track mit Erklärungen und einem nachgebauten echten Track'],
+      ['`A`', 'Analyze auf / zu: einen fertigen Song öffnen und seine BPM, das Kick-Muster und die Bass-Töne sehen'],
       ['`?`', 'Diesen Guide auf / zu'],
     ] },
     { name: 'Rückgängig', rows: [
@@ -143,6 +144,11 @@ const SECTIONS = [
       ['Klick auf die Zahlen über dem Raster', 'Startpunkt setzen (grüne Linie). Er rastet auf Beats ein, mit `Strg` oder `Alt` auf einzelne Steps. Läuft der Baustein, springt er sofort hin. Am Ende geht es ganz von vorn weiter'],
       ['Klick auf die 1', 'Wieder vom Anfang an hören'],
     ] },
+    { name: 'Einzelne Takte loopen', rows: [
+      ['Takt in der Leiste „⟳ Loop“ anklicken', 'Beim Anhören läuft nur dieser Takt immer wieder. Läuft der Baustein schon, springt er sofort hin. Noch ein Klick oder „Aus“: wieder der ganze Baustein'],
+      ['Über mehrere Takte ziehen', 'Alle zusammen loopen, zum Beispiel 1 bis 5. Oder den ersten anklicken und den letzten mit `Shift`'],
+      ['Klick auf die Zahlen über dem Raster', 'Innerhalb der geloopten Takte springt er nur dorthin. Außerhalb geht der Loop aus'],
+    ] },
     { name: 'Mithören', rows: [
       ['„Mithören“ oben im Baustein', 'Öffnet eine Fläche über dem Baustein. Was darin liegt, läuft beim Anhören im Takt mit. Am Baustein und am Song ändert sich nichts'],
       ['Karte auf die Fläche ziehen', 'Diesen Baustein mithören, auch mehrere. Beim Ziehen erscheint die Fläche von selbst. Oder über „＋ Baustein…“ auswählen'],
@@ -250,6 +256,8 @@ const SECTIONS = [
   { id: 'sounds', title: 'Sounds & Mixer', groups: [
     { name: 'Sound-Bibliothek', rows: [
       ['Kicks, Snares, Claps …', 'Unter „Sounds“ gibt es von jeder Sorte mehrere Varianten'],
+      ['Instrumente', 'Gitarren, Streicher, Bläser, Orgel, Glocken und mehr, alles echte Aufnahmen. Du setzt sie wie einen Synth: für einen Akkord mehrere Töne übereinander. Beim Veröffentlichen musst du niemanden nennen. Beim ersten Anhören lädt das Instrument einen Moment'],
+      ['Percussion', 'Congas, Bongos, Toms, Cowbell, Gong, Amboss und mehr. Sie kommen als Zeile ins Drum-Raster'],
       ['Synths', 'Sortiert nach Melodien, Stabs & Akkorden, langen Tönen und Effekten. Eine Glocke braucht nur einen kurzen Ton, ein Pad einen langen'],
       ['Klick auf eine Karte', 'Anhören'],
       ['„✓ 12× im Song“ auf der Karte', 'So oft kommt der Sound im ganzen Song dran. „0×“: Er gehört zum Song, ist aber nirgends gesetzt'],
@@ -267,6 +275,8 @@ const SECTIONS = [
       ['Song mit „Rave-Aaah“ oder „Rave-Uuuh“ veröffentlichen', 'Bitte dazuschreiben: „Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, doi.org/10.5281/zenodo.1442513, epic-choir by thepok“'],
       ['„Warm“, „Druck“, „Punch“, „Hall“, „Classic“, „Crisp“', 'Drums, die nach Messwerten echter Samples eingestellt sind. Fertig stehen sie auch in der Bibliothek, z. B. als „Warm-Kick“'],
       ['„Dreck-Länge“ bei der Kick', 'Wie lange die Verzerrung bleibt. Schnarrt eine lange Kick hinten, zieh den Regler nach links: der Anschlag bleibt hart, der Rest wird sauber'],
+      ['„Halten“ bei der Kick', 'So lange bleibt sie voll laut, erst danach wird sie leiser. Macht eine saubere Kick druckvoll, ganz ohne Verzerrung'],
+      ['„Klick-Höhe“ und „Klick-Länge“ bei der Kick', 'Nach links wird der Klick ein hohles „Tok“ statt eines Zischens. Zum Ausprobieren: Startpunkt „Bounce“'],
       ['Punkte im Bild ziehen', 'Nur bei Kicks: Starthöhe, Fallzeit und Länge direkt in der Welle ändern'],
       ['Grüne Griffe links und rechts', 'Nur den Bereich dazwischen nehmen, z. B. die ersten 5 ms weglassen. Doppelklick auf einen Griff: zurück. Genauer mit `←` `→`'],
       ['Weißer Punkt „Fade-out“', 'Erscheint, sobald das Ende abgeschnitten ist. Knackt es am Schnitt, zieh ihn ein Stück nach links: der Sound wird dann kurz davor leiser. Doppelklick: ohne Fade'],
