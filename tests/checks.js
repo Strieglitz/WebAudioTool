@@ -6882,6 +6882,7 @@ export const CHECKS = {
   'Effekte im Baustein: einzelne Sounds stehen hinter einem Knopf, benutzte bleiben zu sehen': async (page) => {
     const scopes = () => page.$$eval('.fx-scopes [data-scope]', (all) => all.map((b) => b.dataset.scope));
     await page.click('#library .card[data-id] .card-curve');
+    await scrolled(page);
     await page.click('.ed-fx');
     await scrolled(page);
     assert.deepEqual(await scopes(), ['*']);
