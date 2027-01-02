@@ -199,7 +199,7 @@ export function fxPanel({ scope, sounds, steps, vars, color, hitAt, get, set, cu
       btn.hidden = id !== WHOLE && id !== scope && empty(id);
     }
     reset.disabled = !marked(scope);
-    hint.textContent = drawn ? 'Mit der Maus malen oder klicken für einen Punkt. Punkte lassen sich ziehen, Doppelklick löscht einen.' : whole ? '' : empty(scope) ? 'Hier gibt es noch keine Schläge oder Töne. Setz zuerst welche im Raster.' : '';
+    hint.textContent = drawn ? 'Mit der Maus malen oder klicken für einen Punkt. Punkte lassen sich ziehen, ein Klick darauf öffnet ein Menü, Doppelklick löscht einen.' : whole ? '' : empty(scope) ? 'Hier gibt es noch keine Schläge oder Töne. Setz zuerst welche im Raster.' : '';
     for (const { effect, input, val, mini, open, back } of sliders) {
       const { rest } = effect;
       const v = rest ?? (get()?.[effect.key] || 0), points = curves()?.[effect.key];
