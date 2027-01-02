@@ -6525,6 +6525,7 @@ export const CHECKS = {
     assert.deepEqual(await rows(), [], 'bei offenem Feld stehen sie doppelt da');
     await page.click('.fx-close');
     const want = ['Filter Kurve', 'Echo 50 %', 'Volume Kurve'];
+    await page.waitForFunction(() => document.querySelector('.ed-fxview-row')?.offsetParent, { timeout: 3000 }); // auf einem vollen Rechner kommt der Klick etwas später an
     assert.deepEqual(await rows(), want);
 
     // Auch nach dem Neuladen, und die Zeilen sind so breit wie das Raster.
