@@ -6508,7 +6508,8 @@ export const CHECKS = {
   },
 
   'Aktive Effekte und ihr Verlauf sind im Baustein zu sehen': async (page) => {
-    const rows = () => page.$$eval('.ed-fxview-row', (all) => all.filter((r) => r.offsetParent).map((r) => r.querySelector('.ed-fxview-label').innerText.replace(/\s+/g, ' ').trim()));
+    // getClientRects statt offsetParent: Das ist in Chrome direkt nach dem Einblenden manchmal noch leer.
+    const rows = () => page.$$eval('.ed-fxview-row', (all) => all.filter((r) => r.getClientRects().length).map((r) => r.querySelector('.ed-fxview-label').innerText.replace(/\s+/g, ' ').trim()));
     await press(page, 'Neuer Baustein', '#library');
     await addSound(page, 'Kick');
     await scrolled(page);
@@ -6525,7 +6526,6 @@ export const CHECKS = {
     assert.deepEqual(await rows(), [], 'bei offenem Feld stehen sie doppelt da');
     await page.click('.fx-close');
     const want = ['Filter Kurve', 'Echo 50 %', 'Volume Kurve'];
-    await page.waitForFunction(() => document.querySelector('.ed-fxview-row')?.offsetParent, { timeout: 3000 }); // auf einem vollen Rechner kommt der Klick etwas später an
     assert.deepEqual(await rows(), want);
 
     // Auch nach dem Neuladen, und die Zeilen sind so breit wie das Raster.
