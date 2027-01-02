@@ -1,4 +1,4 @@
-import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, drumsToNotes, renameSampleSound, colorSampleSound, copyName, COLORS, updateSampleSound, resolveAll, snapOf, setChain, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
+import { loadSong, saveSong, snapshot, fromSnapshot, listSongs, createSong, deleteSong, exportSong, importSong, parseSongFile, newBaustein, normalize, deleteBaustein, kombiUses, addTrack, removeTrack, addSampleSound, addVariant, removeEmptyRows, inSong, soundCounts, inLibrary, isSolo, soloSteps, soundBaustein, fitSolos, drumsToNotes, renameSampleSound, colorSampleSound, copyName, COLORS, updateSampleSound, resolveAll, snapOf, setChain, setClipBaustein, lengthText, lengthFull, posText, fitLength, BEATS_PER_BAR, MAX_BARS, STEPS_PER_BEAT } from './data.js';
 import { drawPreview, drawWave } from './preview.js';
 import { badgesOf, clipProps, cutOf, placeBeats, placementControls, placeSteps, speedOf } from './placement.js';
 import { INSTRUMENTS, DRUMS, DRUM_BY_ID, SYNTHS, SYNTH_BY_ID, isFileNote, isSynth, kitSynth, registerCustom, sourceOf } from './instruments.js';
@@ -3059,7 +3059,7 @@ function ownCard(meta) {
   del.type = 'button';
   del.className = 'mini-btn sound-del';
   del.textContent = '✕';
-  del.title = 'Aus der Sound-Bibliothek nehmen. Songs, die den Sound benutzen, behalten ihn.';
+  del.title = 'Aus der Sound-Bibliothek nehmen. Wo er in Songs Schläge oder Töne hat, bleibt er. Leere Zeilen im offenen Song verschwinden.';
   let armed = false;
   del.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3071,9 +3071,13 @@ function ownCard(meta) {
       return;
     }
     removeFromLibrary(meta.id);
-    soundNote(`„${meta.name}" ist aus der Bibliothek raus.${inSong(song, meta.id) ? ' In diesem Song bleibt er als Zeile, bis du ihn in den Bausteinen mit ✕ entfernst.' : ''}`);
-    renderSounds();
-    if (editor.id) editor.render();
+    const tidied = removeEmptyRows(song, meta.id);
+    soundNote(`„${meta.name}" ist aus der Bibliothek raus.${inSong(song, meta.id) ? ' Wo er in diesem Song Schläge oder Töne hat, bleibt er und klingt weiter.' : ''}`);
+    if (tidied) soundsChanged();
+    else {
+      renderSounds();
+      if (editor.id) editor.render();
+    }
   });
   const dup = document.createElement('button');
   dup.type = 'button';

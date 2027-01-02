@@ -349,6 +349,7 @@ const SECTIONS = [
       ['„↑ Hochladen“', 'Klang-Dateien (WAV, MP3, OGG …) dazuholen. Du kannst sie auch auf „Sounds“ ziehen, oder gleich in die Zeitleiste'],
       ['Klick', 'Anhören'],
       ['✎', 'Umbenennen, ohne den Sound abzuspielen'],
+      ['✕, dann „weg?“', 'Aus der Bibliothek nehmen. Wo er Schläge oder Töne hat, bleibt er im Song und klingt weiter. Seine leeren Zeilen verschwinden aus allen Bausteinen im offenen Song'],
       ['„⧉ Duplicate“', 'Eigenständige Kopie direkt daneben, in einer neuen Farbe. Änderungen daran lassen das Original, wie es ist'],
       ['„Sortieren:“ Hinzugefügt, Farbe, Name, Länge, Im Song', 'Reihenfolge der Karten. Der Pfeil daneben dreht sie um. Bei „Im Song“ stehen die am häufigsten benutzten vorn'],
       ['„Alle Ordner durchsuchen“', 'Zeigt nur Sounds, in deren Namen der Text vorkommt, nach Ordnern gruppiert. `Escape` oder ✕ zeigt wieder alle'],
