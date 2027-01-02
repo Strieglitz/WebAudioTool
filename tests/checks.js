@@ -5442,6 +5442,71 @@ export const CHECKS = {
     } finally { await rm(dir, { recursive: true }); }
   },
 
+  'Eigene Sounds duplizieren': async (page) => {
+    const cards = () => page.$$eval('#sound-list .sound-card', (all) => all.filter((c) => c.offsetParent).map((c) => ({
+      id: c.dataset.id, name: c.querySelector('.card-name').textContent, color: c.style.getPropertyValue('--c'),
+    })));
+    const names = async () => (await cards()).map((c) => c.name);
+    const library = () => page.evaluate(() => JSON.parse(localStorage.getItem('webaudiotool.sounds.v1')));
+    const dup = async (id, count) => {
+      await page.click(`#sound-list [data-id="${id}"] .card-dup`);
+      await page.waitForFunction((n) => document.querySelectorAll('#sound-list .sound-card .sound-len').length === n, {}, count);
+      await scrolled(page);
+    };
+    const same = ({ id, name, color, added, ...rest }) => rest;
+
+    // Eine Aufnahme und eine Klang-Datei mit langem Namen.
+    await record(page);
+    await press(page, 'Monster', '#rec');
+    await page.click('.kit-store');
+    await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 1);
+    await page.evaluate((base64) => {
+      const data = new DataTransfer(), input = document.querySelector('#sound-file');
+      data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], 'Harte Kick mit viel Bass.wav', { type: 'audio/wav' }));
+      input.files = data.files;
+      input.dispatchEvent(new Event('change'));
+    }, sineWav().toString('base64'));
+    await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 2);
+    await scrolled(page);
+    await savedOnce(page);
+    await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 2);
+    const song = JSON.stringify(await saved(page)), [take, file] = await cards();
+
+    // Die Kopie liegt direkt daneben, in eigener Farbe, mit denselben Effekten, und der Klick spielt nichts ab.
+    await quiet(page, 'vor dem Duplizieren');
+    await dup(take.id, 3);
+    assert.ok(await page.evaluate(() => window.heard) < 0.001, 'Duplizieren spielt den Sound ab');
+    const copy = (await cards())[1];
+    assert.deepEqual(await names(), [take.name, `${take.name} Kopie`, file.name]);
+    assert.notEqual(copy.color, take.color, 'die Kopie hat dieselbe Farbe');
+    let lib = await library();
+    assert.ok(lib[0].fx, 'die Aufnahme hat keine Effekte zum Vergleichen');
+    assert.deepEqual(same(lib[1]), same(lib[0]), 'in der Kopie ist etwas anderes drin');
+    await hears(page, 'Kopie', () => page.click(`#sound-list [data-id="${copy.id}"] .card-curve`));
+
+    // Kopie einer Kopie, und ein langer Name wird vorn gekürzt. Ein angefangenes Umbenennen geht nicht verloren.
+    await page.click(`#sound-list [data-id="${copy.id}"] .card-pen`);
+    await page.keyboard.type('Ansage Kopie');
+    await dup(copy.id, 4);
+    await dup(file.id, 5);
+    assert.deepEqual(await names(), [take.name, 'Ansage Kopie', 'Ansage Kopie 2', file.name, 'Harte Kick mit vie Kopie']);
+
+    // Beim Suchen bleibt der Suchtext stehen.
+    await page.type('#own-bar input', 'ansage');
+    await dup(copy.id, 6);
+    assert.deepEqual(await names(), ['Ansage Kopie', 'Ansage Kopie 3', 'Ansage Kopie 2']);
+    await page.click('.own-clear');
+
+    // Eigenständig: Ohne das Original klingt die Kopie weiter, auch nach dem Neuladen. Der Song hat sich nicht geändert.
+    await page.click(`#sound-list [data-id="${take.id}"] .sound-del`);
+    await page.click(`#sound-list [data-id="${take.id}"] .sound-del`);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll('#sound-list .sound-card .sound-len').length === 5);
+    assert.deepEqual(await names(), ['Ansage Kopie', 'Ansage Kopie 3', 'Ansage Kopie 2', file.name, 'Harte Kick mit vie Kopie']);
+    await hears(page, 'Kopie ohne Original', () => page.click(`#sound-list [data-id="${copy.id}"] .card-curve`));
+    assert.equal(JSON.stringify(await saved(page)), song, 'Duplizieren hat den Song geändert');
+  },
+
   'Karten haben keine Knöpfe mehr für „in Song“ und „aus Song“': async (page) => {
     const feet = () => page.$$eval('#sound-list .sound-foot', (all) => all.map((f) => f.textContent).join('|'));
     for (const tab of ['Kicks', 'Synths']) {
